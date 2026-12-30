@@ -12,11 +12,7 @@
 // `form_urlencoded` does, with a space as `%20`.
 
 import { describe, expect, it } from '@rstest/core';
-import {
-  bundleStyleSheetURL,
-  sectionURL,
-  styleSheetURL,
-} from '../src/section-url.ts';
+import { sectionURL, styleSheetURL } from '../src/section-url.ts';
 
 const BUNDLE = 'https://cdn.test/app/card.web.bundle';
 
@@ -42,22 +38,5 @@ describe('the container URL rule', () => {
     );
     expect(styleSheetURL('A &/中', `${BUNDLE}/#entry`))
       .toBe(`${BUNDLE}/custom_section/A%20%26%2F%E4%B8%AD.css#entry`);
-  });
-
-  it('names the page\'s own StyleInfo style-info.css', () => {
-    expect(bundleStyleSheetURL(BUNDLE)).toBe(`${BUNDLE}/style-info.css`);
-    expect(bundleStyleSheetURL(`${BUNDLE}?rev=1`)).toBe(
-      `${BUNDLE}/style-info.css?rev=1`,
-    );
-    expect(bundleStyleSheetURL(`${BUNDLE}/#f`)).toBe(
-      `${BUNDLE}/style-info.css#f`,
-    );
-    // Written as a `<frame src>` names it: a relative container stays
-    // relative, for the realm's base to resolve.
-    expect(bundleStyleSheetURL('./card.web.bundle?rev=2'))
-      .toBe('./card.web.bundle/style-info.css?rev=2');
-    expect(sectionURL('root', './card.web.bundle?rev=2')).toBe(
-      './card.web.bundle/root.js?rev=2',
-    );
   });
 });

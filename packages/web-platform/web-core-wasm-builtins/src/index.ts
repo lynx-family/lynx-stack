@@ -15,7 +15,6 @@ export { createCrossThreadContexts } from './cross-thread-context.js';
 export { createDiagnostics, type Diagnostics } from './diagnostics.js';
 export { createElementPapi } from './element-papi.js';
 export { createEventTargets } from './event-target.js';
-export { createFrameBoot } from './frame-boot.js';
 export { createRealmFutures } from './future.js';
 export {
   createMainThreadRuntime,

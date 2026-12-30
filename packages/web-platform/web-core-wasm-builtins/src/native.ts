@@ -32,11 +32,7 @@ export interface WebCoreWasmNative {
     enableJSDataProcessor: boolean,
     enableCssInheritance: boolean,
   ): number;
-  /**
-   * Returns the `NodeId` of the document's permanent `page`, in every realm.
-   * A frame's `ShadowRealm` child does not call it: its `__CreatePage`
-   * answers the nested page `frame-boot.ts` named.
-   */
+  /** Returns the `NodeId` of the document's permanent `page`. */
   createPage(): number;
   /** Creates a detached element and returns its `NodeId`. */
   createElement(tag: string): number;
@@ -245,10 +241,8 @@ export interface WebCoreWasmNative {
    * The host may answer a `Promise` of the finished
    * `{code, data}` instead, whose codes and data are that host's: `data` goes
    * to the caller as it is, and the caller hears of it when the promise
-   * settles. The two callers inside `element-papi.ts` that need a rectangle in
-   * the same call (a list sizing its next run, a frame's card reading its
-   * origin) read a promise as an element with no box. Any other host never
-   * answers one.
+   * settles. A list sizing its next run (`element-papi.ts`) needs a rectangle in
+   * the same call and reads a promise as an element with no box.
    */
   callElementMethod(
     nodeId: number,
@@ -405,8 +399,7 @@ export interface WebCoreWasmNative {
    * for any other element: one that is not a `list-item` carrying
    * `l-list-placeholder`, or one with element children. The check cannot
    * tell whether a handle names the placeholder, so the caller passes only
-   * one it holds no handle for. In a child that called `closeRealm` it does
-   * nothing.
+   * one it holds no handle for.
    */
   releaseElement(nodeId: number): void;
   /**
@@ -414,12 +407,10 @@ export interface WebCoreWasmNative {
    * is freed and its element children are unlinked into detached roots;
    * inside one its element children are freed with it. What no handle could
    * name — the text node a
-   * `raw-text` reflects — goes with it. A `frame` takes its shadow tree with
-   * it, as every element does. `placeholders`, packed native-endian `f64`s,
-   * names element children no handle names, a list's placeholders; each has
-   * to be a child of `nodeId`, and each that `nodeId`'s drop left a detached
-   * root is freed after it. In a child that called `closeRealm` it does
-   * nothing and answers `undefined`.
+   * `raw-text` reflects — goes with it. `placeholders`, packed native-endian
+   * `f64`s, names element children no handle names, a list's placeholders;
+   * each has to be a child of `nodeId`, and each that `nodeId`'s drop left a
+   * detached root is freed after it.
    */
   dropElement(nodeId: number, placeholders?: ArrayBuffer): void;
   /**
@@ -427,8 +418,7 @@ export interface WebCoreWasmNative {
    *
    * The first call waits for every author stylesheet the view listed and
    * mounts them in listed order before anything is styled; a sheet that
-   * failed to load throws `loading stylesheet <url>: <reason>`. The same in every realm, a frame's `ShadowRealm` child
-   * included.
+   * failed to load throws `loading stylesheet <url>: <reason>`.
    *
    * `pipelineId` is the `pipelineOptions.pipelineID` the flush was called
    * with, as a number (`0` for none), and `timingFlag` its
@@ -536,18 +526,6 @@ export interface WebCoreWasmNative {
   initData(): unknown;
   /** The view's global props, handed over like `initData`. */
   globalProps(): unknown;
-  /**
-   * The specifiers, `lynx:<name>`, of the native modules whose MTS ES module
-   * (`NativeModule::esm_mts`) the view flagged `import_before_entry`, in the
-   * order the view was given its modules, as one record payload: one
-   * `<utf16Length>:<text>` field per specifier, empty for none. The page's
-   * boot module carries the same list as literals; a `<frame>` card's boot
-   * (`frame-boot.ts`) reads it, handed down by `frame.ts`, and
-   * imports each one before the card's `root`. Answers once, like
-   * `initData`, and `undefined` after that and in a `ShadowRealm`
-   * child, which is handed the page realm's list instead.
-   */
-  nativeModuleEsmsBeforeEntry(): string | undefined;
   /** Initial processor name, handed over once as a plain string. */
   initialProcessor(): string | undefined;
   requestScriptFrame(pending: boolean): void;
@@ -561,12 +539,10 @@ export interface WebCoreWasmNative {
   preloadStyleSheet(url: string): void;
   /**
    * Requests the stylesheet at `url`, waits for it inside the job and mounts
-   * it: on the shadow root `shadowRoot` names (a frame's, which
-   * `frame-boot.ts` mounts its card's page CSS on), or on the document
-   * without one, behind the view's listed sheets. Throws for a
-   * `shadowRoot` that is no live shadow root, and for a sheet that fails.
+   * it on the document, behind the view's listed sheets. Throws for a sheet
+   * that fails.
    */
-  adoptStyleSheet(url: string, shadowRoot?: number): void;
+  adoptStyleSheet(url: string): void;
   /**
    * Reports one diagnostic to the page,
    * named by this realm. `diagnostics.ts` passes `"warn"`, `"error"` or
@@ -633,27 +609,6 @@ export interface WebCoreWasmNative {
   /** The card's background thread, as functions of the host (`background-calls.ts`). */
   background(): import('./background-calls.js').BackgroundCalls;
   /**
-   * The `NodeId` of the nested page (`page[part=page]`) the `frame` element
-   * `frame` holds in its shadow root now, which belongs to the card rendered
-   * under it until `resetFrame` frees it. Read-only. Throws for a node that is not a live frame, and for a frame
-   * that sits more than eight frames deep.
-   */
-  framePage(frame: number): number;
-  /**
-   * Lets go of the card the `frame` element `frame` shows: frees its nested
-   * page with its whole subtree, removes every sheet mounted on the frame's
-   * shadow root, and builds a fresh nested page, which the next card's
-   * `framePage` answers.
-   */
-  resetFrame(frame: number): void;
-  /**
-   * Retires the `ShadowRealm` child that calls it: the host frees it outside
-   * every JavaScript call, whoever still refers to it, and its `dropElement`
-   * does nothing from now on. Throws in the page realm, which cannot close
-   * itself.
-   */
-  closeRealm(): void;
-  /**
    * Fetches `url` the way an image is fetched and answers the id of a
    * `future.ts` that settles when the fetch is over: fulfilled with
    * `undefined`, rejected with the host's reason. The realm ending under a
@@ -666,25 +621,13 @@ export interface WebCoreWasmNative {
    * Nothing about the bytes comes back and nothing is evaluated. What the
    * host made of them is its own — a fetched Lynx container's sections answer
    * the later loads `lynx.loadScript` and `__AdoptStyleSheet` make by URL.
-   *
-   * `lazyBundle` `true` names the fetch a lazy bundle load
-   * (`lynx.fetchBundle`): while someone observes the view's `resource`
-   * entries, one that makes a request is reported as a `resource.lazyBundle`
-   * entry. A `<frame>`'s fetch of its card leaves it out, as native reports
-   * no such entry for a frame's bundle.
    */
-  fetchResource(
-    url: string,
-    lazyBundle?: boolean,
-  ): number | true;
+  fetchResource(url: string): number | true;
   /**
    * `url` resolved against the view's base URL by URL rules, in its WHATWG
    * serialization: what a fetch of `url` names, since the view's fetcher
    * resolves a URL it is handed against that same base. An absolute URL
    * answers itself; one that does not resolve throws. Requests nothing.
-   *
-   * `frame.ts` resolves a frame's `src` once, so the card's sections
-   * and its background thread all hang under the URL it fetched.
    */
   resolveUrl(url: string): string;
   /**
@@ -760,31 +703,6 @@ export interface WebCoreWasmNative {
    * before. Throws for an id that is not a live element.
    */
   canvasTransferControl(nodeId: number): ArrayBuffer | string;
-}
-
-/**
- * The TC39 `ShadowRealm`, a global of every realm this engine builds,
- * installed by the host rather than by ES2025: `frame.ts` creates one per
- * card a `frame` loads. Only primitives and callables cross: an object
- * crossing either way is a `TypeError`, and a callable crosses as a wrapped
- * function of the other realm. A type only: the constructor is read off the
- * realm's `globalThis` (`ShadowRealmGlobal`), since a module of an engine
- * whose realms share one global reaches that global's names, not the realm's,
- * by bare name.
- */
-export interface ShadowRealm {
-  /** Evaluates `sourceText` as a script in the child and answers its value. */
-  evaluate(sourceText: string): unknown;
-  /**
-   * Imports `specifier` in the child and answers its export `bindingName`,
-   * which must be a primitive or a callable.
-   */
-  importValue(specifier: string, bindingName: string): Promise<unknown>;
-}
-
-/** The realm's `globalThis`, as far as the `ShadowRealm` constructor goes. */
-export interface ShadowRealmGlobal {
-  ShadowRealm: new() => ShadowRealm;
 }
 
 /** What one synchronous load answers with. */

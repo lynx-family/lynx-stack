@@ -426,10 +426,7 @@ export function createHost(
 
   function preloadStyleSheet(_url: string): void {}
 
-  function adoptStyleSheet(url: string, shadowRoot?: number): void {
-    if (shadowRoot !== undefined) {
-      throw unsupported('adoptStyleSheet', 'a frame\'s shadow root');
-    }
+  function adoptStyleSheet(url: string): void {
     engine().adoptStyleSheet(resolveAgainst(url, context.baseUrl));
   }
 
@@ -837,18 +834,6 @@ export function createHost(
     return cardHost.background();
   }
 
-  function framePage(_frame: number): number {
-    throw unsupported('framePage', '<frame>');
-  }
-
-  function resetFrame(_frame: number): void {
-    throw unsupported('resetFrame', '<frame>');
-  }
-
-  function closeRealm(): void {
-    throw new Error('the page realm cannot close itself');
-  }
-
   function listenerOpened(
     nodeId: number,
     eventName: string,
@@ -924,14 +909,7 @@ export function createHost(
     return takeOnce('globalProps');
   }
 
-  function nativeModuleEsmsBeforeEntry(): string | undefined {
-    return undefined;
-  }
-
-  function fetchResource(
-    url: string,
-    _lazyBundle?: boolean,
-  ): number | true {
+  function fetchResource(url: string): number | true {
     if (!URL.canParse(url, context.baseUrl)) {
       return futures.settled({
         error: `\`${url}\` does not resolve against \`${context.baseUrl}\``,
@@ -999,7 +977,6 @@ export function createHost(
     childElementIds,
     childIndex,
     clearTimer,
-    closeRealm,
     createDocument,
     createElement,
     createPage,
@@ -1014,7 +991,6 @@ export function createHost(
     fetchResource,
     finishAnimation,
     flushElementTree,
-    framePage,
     generatePipelineId,
     getAttribute,
     getComputedStyleMap,
@@ -1033,7 +1009,6 @@ export function createHost(
     markLoadTiming,
     markPipelineTiming,
     methodAnswered,
-    nativeModuleEsmsBeforeEntry,
     onPipelineStart,
     openNativePipeline,
     parentNode,
@@ -1052,7 +1027,6 @@ export function createHost(
     reportScriptError,
     reportThrown,
     requestScriptFrame,
-    resetFrame,
     resolveUrl,
     runDispatch,
     scheduleCommit,

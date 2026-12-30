@@ -18,10 +18,6 @@
 // bare name is looked up at each read, so `__globalProps`, assigned again at an
 // update, and a function the card replaces reach code that has already run.
 //
-// A `frame`'s card runs this same runtime in a `ShadowRealm` child of the
-// page realm, so what the host's startup members give the page, the child
-// is handed through `__WebCoreWasmInitializeMTS` instead.
-//
 // This is not an Element PAPI implementation: every `__*` element member
 // belongs to element-papi.ts, and background-thread-only bindings such as
 // `lynxCoreInject` do not belong in this realm.
@@ -115,7 +111,6 @@ export function createMainThreadRuntime(
     globalProps,
     initData,
     loadModuleSync,
-    nativeModuleEsmsBeforeEntry,
     hasStyleSheet,
     preloadStyleSheet,
     adoptStyleSheet,
@@ -255,13 +250,7 @@ export function createMainThreadRuntime(
     clearAnimationFrames();
   });
 
-  /**
-   * Lets go of this realm's card. The page then ends the BTS.
-   *
-   * Whoever disposes of a realm lets go of the cards its frames hold first
-   * (`frame.ts`'s `__WebCoreWasmCloseFrames`). Not from here: `frame.ts`
-   * is made after this runtime, which it is given.
-   */
+  /** Lets go of this realm's card. The page then ends the BTS. */
   function __WebCoreWasmDispose(): void {
     engineContext.dispatchEvent({ type: '__DestroyLifetime' });
   }
@@ -307,51 +296,20 @@ export function createMainThreadRuntime(
   let __globalProps = (globalProps() ?? {}) as Record<string, unknown>;
   // Host state is separate from the copy the script may mutate.
   let hostGlobalProps: Record<string, unknown> = {};
-  const hostInitialProcessor = getInitialProcessor() ?? '';
-  // The record of the `lynx:<name>` MTS ES modules the view flagged to be
-  // imported before an entry, which the runtime that uses this package
-  // leaves empty. The page's boot never reads it; `frame.ts` hands it to a
-  // frame's card, whose boot imports them before its `root`, and a frame's realm
-  // is handed it by `__WebCoreWasmInitializeMTS` as it is handed the table.
-  let hostNativeModuleEsmsBeforeEntry = nativeModuleEsmsBeforeEntry() ?? '';
-
-  let initialProcessor = hostInitialProcessor;
+  const initialProcessor = getInitialProcessor() ?? '';
   let jsDataProcessor = false;
 
-  /**
-   * The record of the MTS ES modules the view flagged to be imported before an
-   * entry, as this realm holds it, for `frame.ts` to hand a frame's card,
-   * which imports them before its `root` as the page's boot does before its
-   * entry.
-   */
-  function __WebCoreWasmNativeModuleEsmsBeforeEntry(): string {
-    return hostNativeModuleEsmsBeforeEntry;
-  }
-
   function __WebCoreWasmInitializeMTS(options: {
-    initData?: unknown;
-    globalProps?: Record<string, unknown>;
     systemInfo?: Record<string, unknown>;
-    processorName?: string;
     enableJSDataProcessor?: boolean;
-    /** The record of MTS ES modules imported before an entry, where the host gave none. */
-    nativeModuleEsmsBeforeEntry?: string;
   }) {
-    lynx.__initData = 'initData' in options
-      ? options.initData
-      : __WebCoreWasmInitData;
-    hostGlobalProps = structuredClone(
-      'globalProps' in options ? options.globalProps ?? {} : __globalProps,
-    );
+    lynx.__initData = __WebCoreWasmInitData;
+    hostGlobalProps = structuredClone(__globalProps);
     __globalProps = structuredClone(hostGlobalProps);
     lynx.__globalProps = __globalProps;
     SystemInfo = createSystemInfo(options.systemInfo);
     lynx.SystemInfo = SystemInfo;
-    initialProcessor = options.processorName ?? hostInitialProcessor;
     jsDataProcessor = options.enableJSDataProcessor === true;
-    if (options.nativeModuleEsmsBeforeEntry !== undefined) {
-      hostNativeModuleEsmsBeforeEntry = options.nativeModuleEsmsBeforeEntry;
-    }
     Object.assign(scope, { SystemInfo, __globalProps });
   }
 
@@ -785,9 +743,8 @@ export function createMainThreadRuntime(
      * Stops exposure detection for the elements this realm registered, as
      * native does for one card: their detection stops, and with `sendEvent`
      * (the default; see [`sendsDisexposure`]) every exposed one is sent one
-     * `disexposure`. Another realm's elements — a frame's card's for the page,
-     * the page's for a card — are that realm's to stop. What the stop sends is
-     * delivered by the host's next intersection delivery entry.
+     * `disexposure`. What the stop sends is delivered by the host's next
+     * intersection delivery entry.
      */
     stopExposure(options?: { sendEvent?: boolean }) {
       __WebCoreWasmSwitchExposure(false, sendsDisexposure(options));
@@ -866,7 +823,6 @@ export function createMainThreadRuntime(
     __WebCoreWasmInitData,
     __WebCoreWasmInitEntry,
     __WebCoreWasmInitializeMTS,
-    __WebCoreWasmNativeModuleEsmsBeforeEntry,
     __WebCoreWasmProcessData,
     __WebCoreWasmProcessInitData,
     __WebCoreWasmPublishEvent,

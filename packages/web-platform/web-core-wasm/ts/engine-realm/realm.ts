@@ -36,7 +36,6 @@ import {
   createCrossThreadContexts,
   createElementPapi,
   createEventTargets,
-  createFrameBoot,
   createMainThreadRuntime,
   createRealmFutures,
   createRealmTimers,
@@ -45,7 +44,6 @@ import {
 import { createWorkerDiagnostics } from '../shared/diagnostics.js';
 import type { CardCalls, CardHost } from './card-host.js';
 import { compileAsyncFunction } from './compile.js';
-import * as frames from './frame.js';
 import type { RealmContext, RealmEntries } from './host/context.js';
 import type { RealmHost } from './host/host.js';
 
@@ -90,7 +88,7 @@ export function createRealm(
     __WebCoreWasmSendExposureRecords: (...records) => {
       runtime.__WebCoreWasmSendExposureRecords(...records);
     },
-  }, frames);
+  });
   const runtime: MainThreadRuntime = createMainThreadRuntime(
     scope as Record<string, unknown>,
     {
@@ -103,7 +101,6 @@ export function createRealm(
       futures,
     },
   );
-  const frameBoot = createFrameBoot(host, runtime, papi, frames);
 
   context.entries = {
     runTimer: timers.__WebCoreWasmRunTimer,
@@ -123,8 +120,6 @@ export function createRealm(
       'web-core-wasm:main-thread',
       // By descriptor, since the runtime has getters for what it assigns again.
       Object.defineProperties({}, {
-        ...Object.getOwnPropertyDescriptors(frames),
-        ...Object.getOwnPropertyDescriptors(frameBoot),
         ...Object.getOwnPropertyDescriptors(papi),
         ...Object.getOwnPropertyDescriptors(runtime),
       }),

@@ -61,7 +61,12 @@ const backgroundCalls: BackgroundCalls = {
   updateGlobalProps: recorded('updateGlobalProps'),
   dispatchI18nResource: recorded('dispatchI18nResource'),
 };
-// The runtime reads the view's page data as it is made; this view has none.
+/** The view's startup values, which the runtime reads as it is made. */
+interface Startup {
+  globalProps?: Record<string, unknown>;
+  initialProcessor?: string;
+}
+let startup: Startup = {};
 const native = {
   requestScriptFrame,
   reportScriptError: reportedErrors,
@@ -71,11 +76,10 @@ const native = {
   preloadStyleSheet,
   adoptStyleSheet,
   replaceStyleSheet,
-  initialProcessor: () => '',
+  initialProcessor: () => startup.initialProcessor,
   initData: () => undefined,
-  globalProps: () => undefined,
+  globalProps: () => startup.globalProps,
   background: () => backgroundCalls,
-  nativeModuleEsmsBeforeEntry: () => '9:lynx:Echo',
   // The member every synchronous load is written over, stood in for by
   // `new Function` for the wrapper the engine compiles a body in.
   loadModuleSync: (url: string, parameters: string) =>
@@ -113,7 +117,8 @@ const parts = {
 };
 
 /** A runtime whose names are on Node's `globalThis`, the realm's global. */
-function createRuntime(): MainThreadRuntime {
+function createRuntime(values: Startup = {}): MainThreadRuntime {
+  startup = values;
   return createMainThreadRuntime(
     globalThis as unknown as Record<string, unknown>,
     parts,
@@ -484,15 +489,10 @@ describe('runtime events and diagnostics', () => {
 
   it('uses merged host props, current MTS hooks and native engine-event precedence', () => {
     const old = scope.updateGlobalProps;
-    const initial = {
-      initData: mts.lynx.__initData,
-      globalProps: mts.lynx.__globalProps,
-      systemInfo: mts.SystemInfo,
-    };
-    mts.__WebCoreWasmInitializeMTS({
-      ...initial,
+    const mts = createRuntime({
       globalProps: { keep: 1, nested: { value: 2 } },
     });
+    mts.__WebCoreWasmInitializeMTS({});
     const before = mts.lynx.__globalProps;
     (before['nested'] as { value: number }).value = 99;
     const apply = (data: Record<string, unknown>) =>
@@ -538,9 +538,7 @@ describe('runtime events and diagnostics', () => {
       scope.updateGlobalProps = 3;
       expect(() => apply({ seed: 4 })).not.toThrow();
     } finally {
-      mts.lynx.getEngine().removeEventListener('__UpdateGlobalProps', listener);
       scope.updateGlobalProps = old;
-      mts.__WebCoreWasmInitializeMTS(initial);
     }
   });
 
@@ -611,20 +609,12 @@ describe('runtime events and diagnostics', () => {
     const oldProcess = scope.processData,
       oldRender = scope.renderPage,
       oldUpdate = scope.updatePage;
-    const initial = {
-      initData: mts.lynx.__initData,
-      globalProps: mts.lynx.__globalProps,
-      systemInfo: mts.SystemInfo,
-    };
+    const mts = createRuntime({ initialProcessor: 'initial' });
     const engine = mts.lynx.getEngine(), render = rstest.fn();
     engine.addEventListener('__RenderPage', render);
     try {
       for (const onJS of [false, true]) {
-        mts.__WebCoreWasmInitializeMTS({
-          ...initial,
-          processorName: 'initial',
-          enableJSDataProcessor: onJS,
-        });
+        mts.__WebCoreWasmInitializeMTS({ enableJSDataProcessor: onJS });
         const process = rstest.fn((data, name) => ({
           value: data.raw + 1,
           name,
@@ -665,11 +655,9 @@ describe('runtime events and diagnostics', () => {
         );
       }
     } finally {
-      mts.__WebCoreWasmInitializeMTS(initial);
       scope.processData = oldProcess;
       scope.renderPage = oldRender;
       scope.updatePage = oldUpdate;
-      engine.removeEventListener('__RenderPage', render);
     }
   });
 
@@ -769,31 +757,6 @@ it('tells the background thread nothing once the card is being disposed of', () 
   expect(sent).toEqual([]);
 });
 
-// A frame's card runs this runtime in a child realm, whose host answers no
-// startup member: it has what `frame-boot.ts` hands
-// `__WebCoreWasmInitializeMTS`.
-describe('a frame\'s realm', () => {
-  it('answers the before-entry record it was handed, the host\'s until a boot hands it another', () => {
-    const fresh = createRuntime();
-    expect(fresh.__WebCoreWasmNativeModuleEsmsBeforeEntry()).toBe(
-      '9:lynx:Echo',
-    );
-    fresh.__WebCoreWasmInitializeMTS({
-      initData: {},
-      globalProps: {},
-      nativeModuleEsmsBeforeEntry: '10:lynx:Other',
-    });
-    expect(fresh.__WebCoreWasmNativeModuleEsmsBeforeEntry()).toBe(
-      '10:lynx:Other',
-    );
-    // An initialization that names none leaves it.
-    fresh.__WebCoreWasmInitializeMTS({ initData: {}, globalProps: {} });
-    expect(fresh.__WebCoreWasmNativeModuleEsmsBeforeEntry()).toBe(
-      '10:lynx:Other',
-    );
-  });
-});
-
 describe('the names a card reads', () => {
   let runtime: MainThreadRuntime;
   const global = globalThis as unknown as Record<string, unknown>;
@@ -803,12 +766,8 @@ describe('the names a card reads', () => {
   };
 
   beforeAll(() => {
-    runtime = createRuntime();
-    runtime.__WebCoreWasmInitializeMTS({
-      initData: {},
-      globalProps: { theme: 'light' },
-      systemInfo: { pixelRatio: 3 },
-    });
+    runtime = createRuntime({ globalProps: { theme: 'light' } });
+    runtime.__WebCoreWasmInitializeMTS({ systemInfo: { pixelRatio: 3 } });
   });
 
   it('are there before the entry runs, and the entry\'s wait settles once the card is named', async () => {
