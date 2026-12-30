@@ -23,7 +23,7 @@
 // `lynxCoreInject` do not belong in this realm.
 
 import type { BackgroundCalls } from './background-calls.js';
-import type { ElementPapi, ExposureRecord } from './element-papi.js';
+import type { ElementPapi } from './element-papi.js';
 import {
   type ContextEvent,
   createContext,
@@ -183,16 +183,6 @@ export function createMainThreadRuntime(
     toBackground()?.start(data, SystemInfo);
   }
 
-  function __WebCoreWasmPublishEvent(
-    componentId: string | undefined,
-    handlerName: string,
-    event: unknown,
-  ) {
-    const bts = toBackground();
-    if (componentId) bts?.publicComponentEvent(componentId, handlerName, event);
-    else bts?.publishEvent(handlerName, event);
-  }
-
   /**
    * Lets go of this realm's card. The page then ends the BTS. The card's
    * `__DestroyLifetime` listeners run first and can still tell the BTS
@@ -298,38 +288,6 @@ export function createMainThreadRuntime(
     // React's BTS registerDataProcessors is a no-op: its hook must receive
     // the same processed data as MTS, even if the MTS update reported an error.
     return toBackground()?.updateData(processed, processorName);
-  }
-
-  /**
-   * Sends the exposure records one delivery queued to the BTS: the `exposure`
-   * list, then the `disexposure` list, web-core's order
-   * (`ExposureServices.ts:256-271`), skipping a list that is empty.
-   * `element-papi.ts` builds each record where the element state is and calls
-   * this from the one promise job its first record scheduled.
-   *
-   * Each list is its global event's one argument, as web-core sends it
-   * (`sendGlobalEvent(kind, [list])`), so a BTS `GlobalEventEmitter` listener
-   * for `exposure` receives the array itself. Every entry gets the same
-   * epoch `timestamp`, read once here with web-core's `Date.now()`, where a
-   * dispatched event's is on the view's timeline.
-   */
-  function __WebCoreWasmSendExposureRecords(
-    exposure: ExposureRecord[],
-    disexposure: ExposureRecord[],
-  ) {
-    const timestamp = Date.now();
-    const bts = toBackground();
-    for (
-      const [name, list] of [['exposure', exposure], [
-        'disexposure',
-        disexposure,
-      ]] as const
-    ) {
-      if (list.length === 0) continue;
-      bts?.sendGlobalEvent(name, [
-        list.map((record) => ({ ...record, timestamp })),
-      ]);
-    }
   }
 
   /**
@@ -585,10 +543,8 @@ export function createMainThreadRuntime(
     __WebCoreWasmDispose,
     __WebCoreWasmInitializeMTS,
     __WebCoreWasmProcessInitData,
-    __WebCoreWasmPublishEvent,
     __WebCoreWasmRenderPage,
     __WebCoreWasmRunEntry,
-    __WebCoreWasmSendExposureRecords,
     __WebCoreWasmUpdateData,
     __WebCoreWasmUpdateGlobalProps,
     lynx,

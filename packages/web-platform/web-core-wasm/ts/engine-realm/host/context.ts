@@ -16,6 +16,7 @@
 // conversion, and the start times the engine writes in a flush are on it.
 
 import type { Engine } from '../../engine/web_core_wasm.js';
+import type { ExposureRecord } from '../../runtime/protocol.js';
 import { toMessageTime } from '../../shared/message-time.js';
 import type { CardHost } from '../card-host.js';
 
@@ -25,8 +26,9 @@ export interface EngineContext {
   fetched: Set<string>;
   /** The bundle's `CustomSections` section: UTF-16 JSON text. */
   customSections: Uint8Array | undefined;
-  /** The realm's own entry point, which it hands over as it is made. */
+  /** The realm's own entry points, which it hands over as it is made. */
   dispatchEvent(...args: unknown[]): number;
+  sendExposureRecords(records: ExposureRecord[]): void;
   timeOrigin: number;
   commitScheduled: boolean;
   engineEventsScheduled: boolean;
@@ -59,6 +61,7 @@ export function createContext(
     fetched: new Set(),
     customSections: undefined,
     dispatchEvent: () => 0,
+    sendExposureRecords: () => undefined,
     timeOrigin: performance.now(),
     commitScheduled: false,
     engineEventsScheduled: false,

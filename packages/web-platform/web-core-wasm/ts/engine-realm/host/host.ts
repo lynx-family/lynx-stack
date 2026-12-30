@@ -49,9 +49,6 @@ import type { CardHost } from '../card-host.js';
 import { createCompileFunction } from '../compile.js';
 import { engineTime, type RealmContext } from './context.js';
 
-/** The event `element-papi.ts` hears an element's exposure record by (`element-papi.ts`). */
-const EXPOSURE_RECORD_EVENT = 'web-core-wasm:exposure';
-
 /** Node ids as the engine takes and answers them: the bytes of packed `f64`s. */
 function packIds(ids: number[]): Uint8Array {
   return new Uint8Array(Float64Array.from(ids).buffer);
@@ -267,26 +264,13 @@ export function createHost(
     });
   }
 
-  /**
-   * One batch of exposure records, each the record event of its element, in
-   * one entry: the built-ins send the lists from a promise job, which runs
-   * once every record is queued.
-   */
+  /** One batch of exposure records, without those of the nodes the engine has freed by now. */
   function dispatchExposureRecords(records: ExposureRecord[]): void {
     enter(() => {
-      const timestamp = timelineMilliseconds();
-      for (const { target, exposureID, exposureScene, appeared } of records) {
-        const detail = { exposureID, exposureScene, appeared };
-        if (
-          engine().beginClonedEvent(
-            EXPOSURE_RECORD_EVENT,
-            target,
-            false,
-            detail,
-            timestamp,
-          )
-        ) runDispatch();
-      }
+      context.sendExposureRecords(records.flatMap((record) => {
+        const target = engine().nodeOf(record.target);
+        return target === undefined ? [] : [{ ...record, target }];
+      }));
     });
   }
 

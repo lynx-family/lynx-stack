@@ -425,7 +425,7 @@ export interface WebCoreWasmNative {
    * `lynx.stopExposure({sendEvent})` (`on` false) and `lynx.resumeExposure()`
    * (`on` true) for every element of the view. A stop with `sendEvent` sends
    * each element that is exposed under an `exposure-id` one `disexposure`
-   * record, which arrives as a `web-core-wasm:exposure` event at the element.
+   * record, which arrives through `__WebCoreWasmSendExposureRecords`.
    * A resume exposes the visible ones again.
    */
   switchExposure(on: boolean, sendEvent: boolean): void;

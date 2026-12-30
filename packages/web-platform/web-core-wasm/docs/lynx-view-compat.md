@@ -952,9 +952,6 @@ edits of the call, is of one moment. The answers are the card's:
   - removing the last `uiappear` or `uidisappear` handler of a node that has
     an `exposure-id`, or the `exposure-id` of one that has a handler, leaves
     it observed; web-core stops.
-  - an empty `exposure-id` with no handler gets no records, and removing the
-    `exposure-id` of a node that is not exposed records nothing: the
-    built-ins hold the record listener only while an element wants it.
   - every record of a list has one `timestamp`, and its `dataset` and `id`
     are the node's when the batch is delivered, not when it was observed.
   - a node the engine has freed by then gets no record.

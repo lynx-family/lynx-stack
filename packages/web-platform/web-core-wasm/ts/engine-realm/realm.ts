@@ -8,10 +8,8 @@
 //
 // The built-ins
 // are made one after another, each from the host and those before it, and the
-// order is fixed: the runtime is made last because it takes the names of the Element PAPI from the PAPI. The PAPI calls the
-// runtime too, but only while the card runs, so it is given two functions that
-// find the runtime at the call. The realm then hands the host its entry
-// point, the event dispatch. What the page asks of the realm (`CardCalls` in `card-host.ts`) and
+// order is fixed: the runtime is made last because it takes the names of the Element PAPI from the PAPI. The realm then hands the host its entry
+// points, the event dispatch and the exposure records. What the page asks of the realm (`CardCalls` in `card-host.ts`) and
 // tells it is answered here, each an entry of its own.
 //
 // The shared `lynx` object has no `module`, since the modules are a property of
@@ -67,14 +65,7 @@ export function createRealm(
   host: RealmHost,
   startup: Startup,
 ): Realm {
-  const papi = createElementPapi(scope, host, {
-    __WebCoreWasmPublishEvent: (...event) => {
-      runtime.__WebCoreWasmPublishEvent(...event);
-    },
-    __WebCoreWasmSendExposureRecords: (...records) => {
-      runtime.__WebCoreWasmSendExposureRecords(...records);
-    },
-  });
+  const papi = createElementPapi(scope, host);
   const runtime: MainThreadRuntime = createMainThreadRuntime(
     scope as Record<string, unknown>,
     {
@@ -86,6 +77,7 @@ export function createRealm(
 
   context.dispatchEvent = papi
     .__WebCoreWasmDispatchEvent as EngineContext['dispatchEvent'];
+  context.sendExposureRecords = papi.__WebCoreWasmSendExposureRecords;
 
   Object.assign(runtime.lynx, {
     module: (name: string): unknown => cardHost.mainThreadModule(name),

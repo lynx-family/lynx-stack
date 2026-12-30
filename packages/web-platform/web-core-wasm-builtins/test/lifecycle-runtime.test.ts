@@ -373,17 +373,13 @@ describe('main-thread lifecycle runtime', () => {
     expect(sent).toEqual([['start', { seed: 1 }, mts.lynx.SystemInfo]]);
   });
 
-  it('tells the background thread each handler and Context event at the call, in order', () => {
+  it('tells the background thread each Context event at the call, in order', () => {
     const contextEvent = { type: 'custom', data: 0, extra: true };
-    mts.__WebCoreWasmPublishEvent(undefined, 'first', { value: 1 });
     mts.lynx.getJSContext().dispatchEvent(contextEvent);
-    mts.__WebCoreWasmPublishEvent('component', 'second', { value: 3 });
     contextEvent.data = 2;
     card.__OnLifecycleEvent(['first-screen']);
     expect(sent).toEqual([
-      ['publishEvent', 'first', { value: 1 }],
       ['dispatchContextEvent', { type: 'custom', data: 0 }],
-      ['publicComponentEvent', 'component', 'second', { value: 3 }],
       ['dispatchContextEvent', {
         type: '__OnLifecycleEvent',
         data: ['first-screen'],
@@ -637,39 +633,6 @@ describe('runtime events and diagnostics', () => {
     }
   });
 
-  it('sends each exposure record list as the global event\'s one argument, exposure first', () => {
-    const before = Date.now();
-    // The records themselves are element-papi.test.ts's: here they only have
-    // to be sent as built, with one timestamp per flush.
-    type Entry = Parameters<
-      typeof mts.__WebCoreWasmSendExposureRecords
-    >[0][number];
-    const entry = (uid: number) => ({ uid } as unknown as Entry);
-    mts.__WebCoreWasmSendExposureRecords([entry(42), entry(43)], [entry(72)]);
-    // An empty list is not sent.
-    mts.__WebCoreWasmSendExposureRecords([], [entry(73)]);
-    const events = sent as unknown as [
-      string,
-      string,
-      [{ uid: number; timestamp: number }[]],
-    ][];
-    expect(
-      events.map((
-        [call, name, [list]],
-      ) => [call, name, list.map(({ uid }) => uid)]),
-    ).toEqual([
-      ['sendGlobalEvent', 'exposure', [42, 43]],
-      ['sendGlobalEvent', 'disexposure', [72]],
-      ['sendGlobalEvent', 'disexposure', [73]],
-    ]);
-    const stamps = events.slice(0, 2).flatMap(([, , [list]]) =>
-      list.map(({ timestamp }) => timestamp)
-    );
-    expect(new Set(stamps).size).toBe(1);
-    expect(stamps[0]).toBeGreaterThanOrEqual(before);
-    expect(stamps[0]).toBeLessThanOrEqual(Date.now());
-  });
-
   it('switches exposure, with web-core\'s sendEvent default', () => {
     switchExposure.mockClear();
     mts.lynx.stopExposure();
@@ -713,7 +676,6 @@ it('tells the background thread nothing once the card is being disposed of', () 
   const mts = createRuntime();
   mts.__WebCoreWasmDispose();
   card.__OnLifecycleEvent(['late']);
-  mts.__WebCoreWasmPublishEvent(undefined, 'late', {});
   expect(mts.__WebCoreWasmUpdateData({}, '')).toBeUndefined();
   mts.__WebCoreWasmUpdateGlobalProps({ late: true });
   expect(sent).toEqual([]);

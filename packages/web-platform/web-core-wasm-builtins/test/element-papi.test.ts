@@ -15,38 +15,12 @@ import {
   createElementPapi,
   type ElementHost,
   type ElementPapi,
-  type ElementRuntime,
   type PageConfig,
 } from '../src/element-papi.ts';
 
-/** What the PAPI calls of the runtime, recorded with the mock's calls. */
-function recordingRuntime(native: MockWebCoreWasm): ElementRuntime {
-  return {
-    __WebCoreWasmPublishEvent(componentId, handlerName, event) {
-      // `structuredClone` stands in for the Worker transport, which is what
-      // takes the copy now that element-papi hands over the values themselves.
-      native.calls.push([
-        'publishEvent',
-        componentId,
-        handlerName,
-        structuredClone(event),
-      ]);
-    },
-    // The exposure lists `element-papi.ts` builds, as they would be sent:
-    // the transport's copy, without the timestamp the sender writes.
-    __WebCoreWasmSendExposureRecords(exposure, disexposure) {
-      native.calls.push([
-        'sendExposureRecords',
-        structuredClone(exposure),
-        structuredClone(disexposure),
-      ]);
-    },
-  };
-}
-
 /** The PAPI of a fresh realm over `native`, whose global is Node's. */
 function createPapi(native: MockWebCoreWasm = mock): ElementPapi {
-  return createElementPapi(globalThis, native, recordingRuntime(native));
+  return createElementPapi(globalThis, native);
 }
 
 /**
@@ -178,9 +152,21 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
     return id;
   };
   let nextAnimationId = 1;
+  // `structuredClone` stands in for the transport, which takes the copy.
+  const record = (name: string) => (...values: unknown[]): void => {
+    calls.push([name, ...structuredClone(values)]);
+  };
   const host: MockWebCoreWasm = {
     calls,
     named,
+    background: () =>
+      ({
+        publishEvent: (handler: string, event: unknown) => {
+          record('publishEvent')(undefined, handler, event);
+        },
+        publicComponentEvent: record('publishEvent'),
+        sendGlobalEvent: record('sendGlobalEvent'),
+      }) as unknown as ReturnType<ElementHost['background']>,
     animationRefusal: undefined,
     finishRefusal: undefined,
     animateElement: (node: unknown, ...rest: unknown[]) => {
@@ -684,6 +670,7 @@ describe('installation', () => {
       [
         ...names,
         '__WebCoreWasmDispatchEvent',
+        '__WebCoreWasmSendExposureRecords',
         // Not a PAPI member: the lifecycle export the boot module
         // constructs, which is no name a card has.
         'Document',
@@ -4458,303 +4445,131 @@ describe('__GetEvents and __SetEvents', () => {
 });
 
 describe('exposure', () => {
-  /** The listener table rows the realm reported since the calls were cleared. */
-  const rows = () =>
-    mock.calls.filter(([name]) => String(name).startsWith('listener'));
-
-  /**
-   * One exposure record as the host dispatches it: `web-core-wasm:exposure` at the
-   * element, not bubbling, with the id and scene the element was exposed
-   * under and whether it appeared as extras.
-   */
   const record = (
     element: object,
-    exposureId: string | null,
-    scene: string,
+    exposureID: string | null,
+    exposureScene: string,
     appeared: boolean,
-  ) =>
-    dispatch(
-      [element],
-      'web-core-wasm:exposure',
-      {
-        extras: [
-          ['exposureID', exposureId],
-          ['exposureScene', scene],
-          ['appeared', appeared],
-        ],
-      },
-      undefined,
-      false,
-    );
-
-  /** What `main-thread-runtime.ts`'s exposure sender received, one entry per flush. */
+  ) => ({
+    target: __GetElementUniqueID(element),
+    exposureID,
+    exposureScene,
+    appeared,
+  });
+  const send = (...records: ReturnType<typeof record>[]) => {
+    elementModule.__WebCoreWasmSendExposureRecords(records);
+  };
+  /** The global events the background was sent: the name and the one list of its arguments. */
   const sent = () =>
-    mock.named('sendExposureRecords').map(([, exposure, disexposure]) => [
-      exposure,
-      disexposure,
-    ]);
+    mock.named('sendGlobalEvent').map(([, name, args]) => {
+      expect(args).toHaveLength(1);
+      return [name, (args as unknown[][])[0]];
+    });
 
-  /** Lets the promise job the first record scheduled run. */
-  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
-
-  it('files the record listener beside an exposure handler, and closes it with the last', () => {
-    const { outer, inner } = tree();
-    const id = __GetElementUniqueID(inner);
-
-    __AddEvent(inner, 'bindEvent', 'uiappear', '3:0:appear');
-    // A handler of the other name, a worklet beside the string, and a
-    // replacement in another form of the same kind.
-    __AddEvent(inner, 'bindEvent', 'uidisappear', '3:0:disappear');
-    __AddEvent(inner, 'bindEvent', 'uiappear', { type: 'worklet', value: {} });
-    __AddEvent(inner, 'catchEvent', 'uiappear', '3:0:replaced');
-    __AddEvent(inner, 'bindEvent', 'uidisappear', null);
-    __AddEvent(outer, 'bindEvent', 'tap', '3:0:tap');
-    __AddEvent(inner, 'bindEvent', 'uiappear', undefined);
-
-    // Whether the element is detected is the host's, read off its listener
-    // table: the `web-core-wasm:exposure` row registers it, and the `uiappear` row
-    // has it hear its element events.
-    expect(rows()).toEqual([
-      ['listenerOpened', id, 'uiappear', 1],
-      ['listenerOpened', id, 'web-core-wasm:exposure', 1],
-      ['listenerOpened', id, 'uidisappear', 1],
-      ['listenerClosed', id, 'uidisappear'],
-      ['listenerOpened', __GetElementUniqueID(outer), 'tap', 1],
-      ['listenerClosed', id, 'uiappear'],
-      ['listenerClosed', id, 'web-core-wasm:exposure'],
-    ]);
-  });
-
-  it('files it for an __AddEventListener closure and a global form, in any case', () => {
-    const { inner } = tree();
-    const id = __GetElementUniqueID(inner);
-    const listener = () => {};
-
-    __AddEventListener(inner, 'UIAppear', listener, {});
-    __AddEvent(inner, 'global-bindEvent', 'uidisappear', '3:0:global');
-    __RemoveEventListener(inner, 'uiappear', listener, {});
-    // An app removal under the record listener's own name names no
-    // listener of the app's, and takes nothing away.
-    __RemoveEventListener(inner, 'web-core-wasm:exposure', listener, {});
-    __AddEvent(inner, 'global-bindEvent', 'uidisappear', null);
-
-    expect(rows()).toEqual([
-      ['listenerOpened', id, 'uiappear', 1],
-      ['listenerOpened', id, 'web-core-wasm:exposure', 1],
-      ['listenerOpened', id, 'uidisappear', 4],
-      ['listenerClosed', id, 'uiappear'],
-      ['listenerClosed', id, 'uidisappear'],
-      ['listenerClosed', id, 'web-core-wasm:exposure'],
-    ]);
-  });
-
-  it('tells nothing when __SetEvents hands an exposure handler back', () => {
-    const { inner } = tree();
-    __AddEvent(inner, 'bindEvent', 'uiappear', '3:0:appear');
-    mock.calls.length = 0;
-
-    __SetEvents(inner, __GetEvents(inner));
-
-    expect(mock.calls).toEqual([]);
-    // Nothing an app reads lists the record listener.
-    expect(__GetEvents(inner)).toEqual([
-      { type: 'bindevent', name: 'uiappear', function: '3:0:appear' },
-    ]);
-  });
-
-  it('files it while the exposure-id is non-empty, and closes it when the id goes', () => {
-    const { inner } = tree();
-    const id = __GetElementUniqueID(inner);
-
-    __SetAttribute(inner, 'exposure-id', 'card-7');
-    // A second write and a scene file nothing more.
-    __SetAttribute(inner, 'exposure-id', 'card-8');
-    __SetAttribute(inner, 'exposure-scene', 'feed');
-    expect(rows()).toEqual([[
-      'listenerOpened',
-      id,
-      'web-core-wasm:exposure',
-      1,
-    ]]);
-
-    __SetAttribute(inner, 'exposure-id', '');
-    expect(rows()).toEqual([
-      ['listenerOpened', id, 'web-core-wasm:exposure', 1],
-      ['listenerClosed', id, 'web-core-wasm:exposure'],
-    ]);
-
-    __SetAttribute(inner, 'exposure-id', 'card-9');
-    __SetAttribute(inner, 'exposure-id', null);
-    expect(rows().slice(2)).toEqual([
-      ['listenerOpened', id, 'web-core-wasm:exposure', 1],
-      ['listenerClosed', id, 'web-core-wasm:exposure'],
-    ]);
-  });
-
-  it('keeps the row of an exposed element until its disexposure arrives', async () => {
-    const { inner } = tree();
-    const id = __GetElementUniqueID(inner);
-    __SetAttribute(inner, 'exposure-id', 'card-7');
-    record(inner, 'card-7', '', true);
-    mock.calls.length = 0;
-
-    // The host still has the element registered, and owes the disexposure
-    // under the old id: the row stays for it.
-    __SetAttribute(inner, 'exposure-id', null);
-    expect(rows()).toEqual([]);
-
-    record(inner, 'card-7', '', false);
-    expect(rows()).toEqual([['listenerClosed', id, 'web-core-wasm:exposure']]);
-    await flush();
-    expect(
-      sent().map(([exposure, disexposure]) => [
-        (exposure as unknown[]).length,
-        (disexposure as { 'exposure-id': string }[]).map((entry) =>
-          entry['exposure-id']
-        ),
-      ]),
-    ).toEqual([[1, ['card-7']]]);
-  });
-
-  it('keeps the row of an exposed element whose last handler goes, until its disexposure', () => {
-    const { inner } = tree();
-    const id = __GetElementUniqueID(inner);
-    __AddEvent(inner, 'bindEvent', 'uiappear', '3:0:appear');
-    record(inner, 'card-7', '', true);
-    mock.calls.length = 0;
-
-    __AddEvent(inner, 'bindEvent', 'uiappear', null);
-    expect(rows()).toEqual([['listenerClosed', id, 'uiappear']]);
-
-    record(inner, 'card-7', '', false);
-    expect(rows()).toEqual([
-      ['listenerClosed', id, 'uiappear'],
-      ['listenerClosed', id, 'web-core-wasm:exposure'],
-    ]);
-  });
-
-  it('records an element without an exposure-id under null, and owes it no disexposure', async () => {
-    const { inner } = tree();
-    const id = __GetElementUniqueID(inner);
-    __AddEvent(inner, 'bindEvent', 'uiappear', '3:0:appear');
-    record(inner, null, '', true);
-    await flush();
-    expect(sent()).toEqual([[[expect.objectContaining({
-      exposureID: null,
-      'exposure-id': null,
-      detail: expect.objectContaining({
-        exposureID: null,
-        'exposure-id': null,
-      }),
-    })], []]]);
-    mock.calls.length = 0;
-
-    __AddEvent(inner, 'bindEvent', 'uiappear', null);
-    expect(rows()).toEqual([
-      ['listenerClosed', id, 'uiappear'],
-      ['listenerClosed', id, 'web-core-wasm:exposure'],
-    ]);
-  });
-
-  it('keeps the row through a disexposure of an element that still wants it', () => {
-    const { inner } = tree();
-    __SetAttribute(inner, 'exposure-id', 'card-7');
-    record(inner, 'card-7', '', true);
-    mock.calls.length = 0;
-
-    // `lynx.stopExposure()`: the element is no longer exposed, and still
-    // wants its records.
-    record(inner, 'card-7', '', false);
-    expect(rows()).toEqual([]);
-  });
-
-  it('sends one delivery\'s records as one exposure list, then one disexposure list', async () => {
+  it('sends a batch as one exposure event, then one disexposure event', () => {
     const { outer, inner } = tree();
     const outerUid = __GetElementUniqueID(outer);
     const innerUid = __GetElementUniqueID(inner);
     __SetID(inner, 'row');
-    __SetAttribute(inner, 'data-row-index', '4');
     __AddDataset(inner, 'typed', { nested: 1 });
-    __SetAttribute(inner, 'exposure-id', 'card-7');
-    __SetAttribute(outer, 'exposure-id', 'outer');
-    record(outer, 'outer', '', true);
-    await flush();
-    mock.calls.length = 0;
+    const before = Date.now();
 
-    // One delivery: a disexposure first, then an exposure. The id and scene
-    // are the record's, not the element's attributes now.
-    record(outer, 'outer', '', false);
-    record(inner, 'card-7', 'feed', true);
-    // Nothing leaves before the delivery's checkpoint.
-    expect(sent()).toEqual([]);
-    await flush();
+    // The id and the scene are the record's, not the element's attributes now.
+    __SetAttribute(inner, 'exposure-id', 'later');
+    send(
+      record(outer, 'outer', '', false),
+      record(inner, 'card-7', 'feed', true),
+    );
 
-    const dataset = { rowIndex: '4', typed: { nested: 1 } };
+    const dataset = { typed: { nested: 1 } };
     const target = { dataset, id: 'row', uid: innerUid };
     const outerTarget = { dataset: {}, id: null, uid: outerUid };
+    const timestamp = expect.any(Number);
     expect(sent()).toEqual([
-      [
-        [
-          {
-            dataset,
-            'unique-id': innerUid,
+      ['exposure', [
+        {
+          dataset,
+          'unique-id': innerUid,
+          exposureID: 'card-7',
+          exposureScene: 'feed',
+          'exposure-id': 'card-7',
+          'exposure-scene': 'feed',
+          type: 'exposure',
+          target,
+          currentTarget: target,
+          detail: {
+            'unique-id': 0,
             exposureID: 'card-7',
             exposureScene: 'feed',
             'exposure-id': 'card-7',
             'exposure-scene': 'feed',
-            type: 'exposure',
-            target,
-            currentTarget: target,
-            detail: {
-              'unique-id': 0,
-              exposureID: 'card-7',
-              exposureScene: 'feed',
-              'exposure-id': 'card-7',
-              'exposure-scene': 'feed',
-            },
           },
-        ],
-        [
-          {
-            dataset: {},
-            'unique-id': outerUid,
+          timestamp,
+        },
+      ]],
+      ['disexposure', [
+        {
+          dataset: {},
+          'unique-id': outerUid,
+          exposureID: 'outer',
+          exposureScene: '',
+          'exposure-id': 'outer',
+          'exposure-scene': '',
+          type: 'disexposure',
+          target: outerTarget,
+          currentTarget: outerTarget,
+          detail: {
+            'unique-id': 0,
             exposureID: 'outer',
             exposureScene: '',
             'exposure-id': 'outer',
             'exposure-scene': '',
-            type: 'disexposure',
-            target: outerTarget,
-            currentTarget: outerTarget,
-            detail: {
-              'unique-id': 0,
-              exposureID: 'outer',
-              exposureScene: '',
-              'exposure-id': 'outer',
-              'exposure-scene': '',
-            },
           },
-        ],
-      ],
+          timestamp,
+        },
+      ]],
     ]);
+    const stamps = sent().flatMap(([, list]) =>
+      (list as { timestamp: number }[]).map((entry) => entry.timestamp)
+    );
+    expect(new Set(stamps).size).toBe(1);
+    expect(stamps[0]).toBeGreaterThanOrEqual(before);
+    expect(stamps[0]).toBeLessThanOrEqual(Date.now());
   });
 
-  it('builds a detached element\'s record from its live handle', async () => {
+  it('sends no event for an empty list, and none for an element that is gone', () => {
+    const { inner } = tree();
+    send({
+      target: 4242,
+      exposureID: 'gone',
+      exposureScene: '',
+      appeared: true,
+    });
+    expect(sent()).toEqual([]);
+    send(record(inner, 'card-7', '', false));
+    expect(sent().map(([name]) => name)).toEqual(['disexposure']);
+  });
+
+  it('records an element without an exposure-id under null, and a detached one', () => {
     const { outer, inner } = tree();
     const uid = __GetElementUniqueID(inner);
     __SetID(inner, 'gone');
     __AddDataset(inner, 'key', 'k');
-    __SetAttribute(inner, 'exposure-id', 'card-7');
     __RemoveElement(outer, inner);
-
-    record(inner, 'card-7', '', false);
-    await flush();
+    send(record(inner, null, '', false));
 
     const target = { dataset: { key: 'k' }, id: 'gone', uid };
-    expect(sent()).toEqual([[[], [expect.objectContaining({
+    expect(sent()).toEqual([['disexposure', [expect.objectContaining({
       dataset: { key: 'k' },
+      exposureID: null,
+      'exposure-id': null,
       type: 'disexposure',
       target,
       currentTarget: target,
+      detail: expect.objectContaining({
+        exposureID: null,
+        'exposure-id': null,
+      }),
     })]]]);
   });
 });

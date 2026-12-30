@@ -202,16 +202,6 @@ const idSymbol = Symbol('id');
 const attributeValuesSymbol = Symbol('attributeValues');
 
 /**
- * Set on a handle while it has this file's own exposure record listener
- * filed ([`syncExposureListener`]), with whether the last record that
- * listener heard for it had the element appear.
- */
-const exposureSymbol = Symbol('exposure');
-interface ExposureState {
-  exposed: boolean;
-}
-
-/**
  * The handles of a handle's children: an unordered strong set, which is what
  * keeps a connected element's handle from being collected under it.
  *
@@ -270,7 +260,6 @@ interface Handle {
   [parentSymbol]?: Handle | undefined;
   [parentComponentSymbol]?: number;
   [componentSymbol]?: ComponentRecord;
-  [exposureSymbol]?: ExposureState;
   [placeholderSymbol]?: true | undefined;
   [placeholderCountSymbol]?: number;
   [lazyCellsSymbol]?: true | undefined;
@@ -510,10 +499,10 @@ const STRUCTURED_PROPERTY_NAMES: ReadonlySet<string> = new Set(
 /**
  * Whether `__SetAttribute` keeps the text it writes under `name`: a `data-*`
  * attribute, which an event's `dataset` is built from without asking the host
- * ([`datasetOf`]), and the `exposure-id`, which [`wantsExposureRecords`] reads.
+ * ([`datasetOf`]).
  */
 function keepsAttribute(name: string): boolean {
-  return name.startsWith('data-') || name === EXPOSURE_ID;
+  return name.startsWith('data-');
 }
 
 /** One UI method's answer: the status shape every `invoke` path reports. */
@@ -1160,54 +1149,12 @@ interface ExposureTarget {
 }
 
 /**
- * web-core's `GlobalExposureEvent` (`ExposureServices.ts:229-240`) without
- * its `timestamp`: one element's entry in the list a background `exposure`
- * or `disexposure` listener receives. `main-thread-runtime.ts`'s
- * [`__WebCoreWasmSendExposureRecords`] writes the `timestamp`, one per list it
- * sends.
+ * What the main thread observed of one element, by its node id: the
+ * `exposure-id` and `exposure-scene` it was exposed under, and whether it
+ * appeared. One observed for its listener alone has a null `exposureID`.
  */
-export interface ExposureRecord extends ExposureDetail {
-  dataset: Record<string, unknown>;
-  type: string;
-  target: ExposureTarget;
-  currentTarget: ExposureTarget;
-  detail: ExposureDetail;
-}
-
-/**
- * The name of the event the host dispatches at an element for each of its
- * exposure records, and the name this file's own listener for them is filed
- * under. No app registers it: the host reserves nothing about the name, and
- * no app knows it.
- */
-const EXPOSURE_RECORD_EVENT = 'web-core-wasm:exposure';
-
-/** The two element events an element hears its own exposure by. */
-const APPEAR_EVENT = 'uiappear';
-const DISAPPEAR_EVENT = 'uidisappear';
-
-/**
- * Whether `handle` wants its exposure records: while its `exposure-id` is
- * non-empty, or while any registration of any form for `uiappear` or
- * `uidisappear` is filed on it. Either is what makes native and web-core
- * detect an element for exposure.
- */
-function wantsExposureRecords(handle: Handle): boolean {
-  // `__SetAttribute` is the one writer of the attribute, so the text it kept
-  // answers without asking the host.
-  return Boolean(handle[attributeValuesSymbol]?.get(EXPOSURE_ID))
-    || kindsOf(handle, APPEAR_EVENT) !== 0
-    || kindsOf(handle, DISAPPEAR_EVENT) !== 0;
-}
-
-/**
- * The extras the host sends with an [`EXPOSURE_RECORD_EVENT`], which
- * become its `detail`: the `exposure-id` and `exposure-scene` the element
- * was exposed under, copied by the host when the change formed, and whether
- * it appeared. An element observed for its `uiappear` or `uidisappear`
- * listener alone is recorded too, as web-core does, with a null `exposureID`.
- */
-interface ExposureRecordDetail {
+export interface ExposureChange {
+  target: number;
   exposureID: string | null;
   exposureScene: string;
   appeared: boolean;
@@ -1284,19 +1231,6 @@ function newEvent(
   };
 }
 
-/** What the PAPI of a card tells the card's runtime, `main-thread-runtime.ts`. */
-export interface ElementRuntime {
-  __WebCoreWasmPublishEvent(
-    componentId: string | undefined,
-    handlerName: string,
-    event: unknown,
-  ): void;
-  __WebCoreWasmSendExposureRecords(
-    exposure: ExposureRecord[],
-    disexposure: ExposureRecord[],
-  ): void;
-}
-
 export type ElementPapi = ReturnType<typeof createElementPapi>;
 
 /** The host members the PAPI is written over. */
@@ -1304,6 +1238,7 @@ export type ElementHost = Pick<
   WebCoreWasmNative,
   | 'animateElement'
   | 'attributeNames'
+  | 'background'
   | 'callElementMethod'
   | 'cancelAnimation'
   | 'childElementIds'
@@ -1341,19 +1276,12 @@ export type ElementHost = Pick<
   | 'tagName'
 >;
 
-/**
- * The Element PAPI of one card, over the card's `scope` and `host`. It calls
- * nothing of `runtime`, which is made after it and reads it, until the card
- * runs.
- */
-export function createElementPapi(
-  scope: object,
-  host: ElementHost,
-  runtime: ElementRuntime,
-) {
+/** The Element PAPI of one card, over the card's `scope` and `host`. */
+export function createElementPapi(scope: object, host: ElementHost) {
   const {
     animateElement,
     attributeNames,
+    background,
     callElementMethod,
     cancelAnimation,
     childElementIds,
@@ -2868,11 +2796,7 @@ export function createElementPapi(
           .set(key, written);
       }
     }
-    if (key === 'id') {
-      (element as Handle)[idSymbol] = written;
-    } else if (key === EXPOSURE_ID) {
-      syncExposureListener(element as Handle);
-    }
+    if (key === 'id') (element as Handle)[idSymbol] = written;
     return undefined;
   }
 
@@ -3221,10 +3145,7 @@ export function createElementPapi(
    * What the host does with the table is its own: which realms a dispatch
    * calls and where, which names the view listens for, whether a component's
    * event is produced at all, and whether an element is detected for
-   * exposure, which its `web-core-wasm:exposure` row asks for. A change for
-   * `uiappear` or `uidisappear` also re-checks that row
-   * ([`syncExposureListener`]): a registration of any form for either is one
-   * of the two things that make an element want it, which is native's rule.
+   * exposure.
    */
   function reconcile(handle: Handle, name: string): undefined {
     const told = handle[kindsSymbol];
@@ -3253,9 +3174,6 @@ export function createElementPapi(
       nodes.add(nodeIdOf(handle));
     } else {
       forgetGlobalNode(name, nodeIdOf(handle));
-    }
-    if (name === APPEAR_EVENT || name === DISAPPEAR_EVENT) {
-      syncExposureListener(handle);
     }
     return undefined;
   }
@@ -3667,138 +3585,33 @@ export function createElementPapi(
   }
 
   /**
-   * Files or removes this file's [`EXPOSURE_RECORD_EVENT`] listener on
-   * `handle` to match [`wantsExposureRecords`], and is called after every
-   * change that can change the answer: an `exposure-id` write, a registration
-   * change for `uiappear` or `uidisappear`, and a `disexposure` record.
-   *
-   * The listener's row in the host's listener table is what keeps the element
-   * registered for exposure detection, so an element that is exposed keeps it
-   * after it stops wanting it: the host sends the `disexposure` it owes under
-   * the old `exposure-id` (an `exposure-id` removed or changed, the last
-   * handler gone) to the element it still has registered, and only once that
-   * record arrives does the listener go. An element with no `exposure-id` is
-   * never recorded as exposed here ([`exposureRecordListener`]), so its
-   * listener goes as soon as its last handler does.
-   *
-   * Filed through [`addListener`] like any closure, so the row reaches the
-   * host through [`reconcile`]. No app can name the listener, so no app
-   * removal takes it away, and nothing an app reads lists it.
+   * Sends the background web-core's global `exposure` event and then its
+   * `disexposure` event (`ExposureServices.ts:221-271`), each with the list of
+   * its entries as the one argument, and none for an empty list. The entries of
+   * one call have one time.
    */
-  function syncExposureListener(handle: Handle): undefined {
-    const state = handle[exposureSymbol];
-    if (wantsExposureRecords(handle)) {
-      if (state === undefined) {
-        handle[exposureSymbol] = { exposed: false };
-        addListener(
-          handle,
-          EXPOSURE_RECORD_EVENT,
-          exposureRecordListener,
-          undefined,
-        );
-      }
-    } else if (state !== undefined && !state.exposed) {
-      delete handle[exposureSymbol];
-      removeListener(
-        handle,
-        EXPOSURE_RECORD_EVENT,
-        exposureRecordListener,
-        undefined,
-      );
+  function sendExposureRecords(changes: ExposureChange[]): void {
+    const timestamp = Date.now();
+    for (const type of ['exposure', 'disexposure']) {
+      const list = changes
+        .filter(({ appeared }) => appeared === (type === 'exposure'))
+        .flatMap(({ target: uid, exposureID, exposureScene }) => {
+          const handle = handleOf(uid);
+          if (handle === undefined) return [];
+          const target = backgroundTargetInfo(targetInfoForHandle(uid, handle));
+          const detail = exposureDetail(uid, exposureID, exposureScene);
+          return [{
+            dataset: target.dataset,
+            ...detail,
+            type,
+            target,
+            currentTarget: target,
+            detail: { ...detail, 'unique-id': 0 },
+            timestamp,
+          }];
+        });
+      if (list.length > 0) background().sendGlobalEvent(type, [list]);
     }
-    return undefined;
-  }
-
-  /**
-   * The one [`EXPOSURE_RECORD_EVENT`] listener every element files: one
-   * function rather than a closure per element, so it holds no element, and
-   * identifies its element by the event's `currentTarget`. The event does not
-   * bubble and is heard in the bubble pass, so `currentTarget` is the record's
-   * own element.
-   *
-   * It queues web-core's entry for the element ([`queueExposureRecord`]) and
-   * records whether the element is now exposed; a `disexposure` is also when a
-   * listener kept past its last want ([`syncExposureListener`]) goes. An
-   * element without an `exposure-id` is not recorded as exposed: no
-   * `disexposure` is owed for it once its last listener goes.
-   */
-  function exposureRecordListener(event: DispatchedEvent): undefined {
-    const current = event.currentTarget!;
-    const handle = current.elementRefptr as Handle;
-    const { exposureID, exposureScene, appeared } = event
-      .detail as unknown as ExposureRecordDetail;
-    handle[exposureSymbol]!.exposed = appeared && exposureID !== null;
-    queueExposureRecord(
-      appeared ? exposureRecords : disexposureRecords,
-      appeared ? 'exposure' : 'disexposure',
-      backgroundTargetInfo(current),
-      exposureID,
-      exposureScene,
-    );
-    if (!appeared) {
-      syncExposureListener(handle);
-    }
-    return undefined;
-  }
-
-  /**
-   * The records queued since the last flush, one list per global event, in
-   * the order their events were dispatched.
-   */
-  let exposureRecords: ExposureRecord[] = [];
-  let disexposureRecords: ExposureRecord[] = [];
-  /** Whether a flush of the two lists is scheduled. */
-  let exposureFlushScheduled = false;
-
-  /**
-   * Appends web-core's entry for one element to `list`, and schedules the one
-   * flush that sends whatever the lists hold.
-   *
-   * The entry is web-core's exactly (`ExposureServices.ts:221-240`): the
-   * detail's five keys at the top level beside the target's `dataset`, `type`
-   * as the list's own name, one descriptor as both `target` and
-   * `currentTarget` — the element's `dataset` and `id` as they are now, on a
-   * detached element too — and a `detail` whose `unique-id` is `0`. The
-   * `exposure-id` and `exposure-scene` are the record's, so a `disexposure`
-   * names what the element was exposed under after its attributes changed.
-   *
-   * The flush runs as a promise job (the MTS realm has no `queueMicrotask`;
-   * see [`updateListInfo`]). The host dispatches one delivery's records under
-   * one microtask checkpoint, so all of them are queued before it runs, and
-   * each list leaves as one global event.
-   */
-  function queueExposureRecord(
-    list: ExposureRecord[],
-    type: string,
-    target: ExposureTarget,
-    exposureId: string | null,
-    scene: string,
-  ): undefined {
-    const detail = exposureDetail(target.uid, exposureId, scene);
-    list.push({
-      dataset: target.dataset,
-      ...detail,
-      type,
-      target,
-      currentTarget: target,
-      detail: { ...detail, 'unique-id': 0 },
-    });
-    if (!exposureFlushScheduled) {
-      exposureFlushScheduled = true;
-      void Promise.resolve().then(flushExposureRecords);
-    }
-    return undefined;
-  }
-
-  /** Hands the queued lists to `main-thread-runtime.ts` and starts two empty ones. */
-  function flushExposureRecords(): undefined {
-    const exposure = exposureRecords;
-    const disexposure = disexposureRecords;
-    exposureRecords = [];
-    disexposureRecords = [];
-    exposureFlushScheduled = false;
-    runtime.__WebCoreWasmSendExposureRecords(exposure, disexposure);
-    return undefined;
   }
 
   /**
@@ -3819,11 +3632,11 @@ export function createElementPapi(
     event: DispatchedEvent,
   ): undefined {
     if (typeof handler === 'string') {
-      runtime.__WebCoreWasmPublishEvent(
-        parentComponentIdOf(handle),
-        handler,
-        backgroundEvent(event),
-      );
+      const componentId = parentComponentIdOf(handle);
+      const published = backgroundEvent(event);
+      if (componentId) {
+        background().publicComponentEvent(componentId, handler, published);
+      } else background().publishEvent(handler, published);
       return undefined;
     }
     const runWorklet = (scope as WorkletGlobal).runWorklet;
@@ -4288,5 +4101,6 @@ export function createElementPapi(
     __UpdateComponentInfo,
     __UpdateListCallbacks,
     __WebCoreWasmDispatchEvent: dispatchHostEvent,
+    __WebCoreWasmSendExposureRecords: sendExposureRecords,
   };
 }
