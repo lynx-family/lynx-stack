@@ -48,10 +48,6 @@ declare global {
   var __SetEvents: ElementPapi['__SetEvents'];
   var __AddEventListener: ElementPapi['__AddEventListener'];
   var __RemoveEventListener: ElementPapi['__RemoveEventListener'];
-  var __StopPropagation: ElementPapi['__StopPropagation'];
-  var __StopImmediatePropagation: ElementPapi['__StopImmediatePropagation'];
-  var __CreateEvent: ElementPapi['__CreateEvent'];
-  var __DispatchEvent: ElementPapi['__DispatchEvent'];
   var __GetPageElement: ElementPapi['__GetPageElement'];
   var __QuerySelector: ElementPapi['__QuerySelector'];
   var __QuerySelectorAll: ElementPapi['__QuerySelectorAll'];

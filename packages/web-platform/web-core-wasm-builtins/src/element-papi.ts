@@ -984,6 +984,7 @@ const OUTCOME_REPLAN = 4;
 interface OpenDispatch {
   name: string;
   event: DispatchedEvent;
+  state: DispatchState;
   firstTarget: number | undefined;
   targetNodeId: number;
   targetHandle: Handle | undefined;
@@ -1060,11 +1061,9 @@ interface TargetInfo {
  * One object for the whole dispatch, mutated as the passes advance, which is
  * both the standard's model and web-core's (`WASMJSBinding.ts` passes one
  * `LynxCrossThreadEvent` down its per-element loop): a property one listener
- * writes is there for the next. The host's dispatch mints one per dispatch,
- * reachable from nothing afterwards, so a listener that keeps one keeps only
- * it; `__CreateEvent` mints one the script holds and may dispatch more than
- * once. Built by [`newEvent`], which puts the dispatch state under
- * [`dispatchStateSymbol`].
+ * writes is there for the next. The host's dispatch mints one per dispatch
+ * ([`newEvent`]), reachable from nothing afterwards, so a listener that keeps
+ * one keeps only it.
  */
 interface DispatchedEvent {
   type: string;
@@ -1232,7 +1231,6 @@ function exposureDetail(
  *   `relatedTarget`, or null. The host has no number for these three and sends
  *   such an event as `DETAIL_EMPTY`.
  * - `DETAIL_CLONED`: the `detail` as a structured clone.
- * - `DETAIL_DISPATCHED`: nothing. The event is the one `__DispatchEvent` was given.
  * - `DETAIL_CONTENT_VISIBILITY`: `skipped`.
  * - `DETAIL_ANIMATION`: the name of the keyframes or of the transitioned property.
  * - `DETAIL_PRESS`: the position, the client position and the page position.
@@ -1245,7 +1243,6 @@ const DETAIL_INPUT = 5;
 const DETAIL_COMPOSITION = 6;
 const DETAIL_FOCUS = 7;
 const DETAIL_CLONED = 8;
-const DETAIL_DISPATCHED = 9;
 const DETAIL_CONTENT_VISIBILITY = 10;
 const DETAIL_ANIMATION = 11;
 const DETAIL_PRESS = 12;
@@ -1542,18 +1539,7 @@ function handlerInPass(
     : undefined;
 }
 
-/**
- * Where an event object keeps the state of its dispatch, which no listener
- * reads: the two stop flags, whether a dispatch of it is running, and, for
- * an event `__CreateEvent` made, what it was created with.
- *
- * A realm-local symbol, and a non-enumerable property, so a background
- * handler's copy ([`backgroundEvent`]) and a listener enumerating the event
- * never see it.
- */
-const dispatchStateSymbol = Symbol('dispatchState');
-
-/** What [`dispatchStateSymbol`] holds. */
+/** What the two stop methods of an event set, which no listener reads. */
 interface DispatchState {
   /**
    * Whether the rest of the walk is skipped: set by either stop method, and
@@ -1565,51 +1551,20 @@ interface DispatchState {
    * `stopImmediatePropagation`, cleared as each delivery is aimed.
    */
   immediate: boolean;
-  /**
-   * Whether a `__DispatchEvent` of this event is running, which is when a
-   * second one is refused — DOM's rule for an event whose dispatch flag is
-   * set.
-   */
-  dispatching: boolean;
-  /**
-   * What `__CreateEvent` made the event with; null for an event the host
-   * dispatched, which `__DispatchEvent` refuses, since the realm was never
-   * told whether it is composed.
-   */
-  created: CreatedEvent | null;
 }
 
 /**
- * The facts `__CreateEvent` fixed, kept apart from the event's own
- * properties so a listener writing `type` or `timestamp` does not change
- * what a later `__DispatchEvent` of the event asks the host for.
- */
-interface CreatedEvent {
-  name: string;
-  bubbles: boolean;
-  composed: boolean;
-  timestamp: number;
-}
-
-/**
- * A new event object, in no dispatch yet: `eventPhase` `NONE`, no
- * `currentTarget`, and the two stop methods, which set its hidden state.
- * The host's dispatch and `__CreateEvent` both build theirs here.
+ * The event of a dispatch before its first step: `eventPhase` `NONE`, no
+ * `currentTarget`, and the two stop methods, which set `state`.
  */
 function newEvent(
   name: string,
   target: DispatchedEvent['target'],
   detail: EventDetail,
   timestamp: number,
-  created: CreatedEvent | null,
+  state: DispatchState,
 ): DispatchedEvent {
-  const state: DispatchState = {
-    stopped: false,
-    immediate: false,
-    dispatching: false,
-    created,
-  };
-  const event: DispatchedEvent = {
+  return {
     type: name,
     eventPhase: NONE,
     target,
@@ -1625,18 +1580,6 @@ function newEvent(
       state.immediate = true;
     },
   };
-  Object.defineProperty(event, dispatchStateSymbol, { value: state });
-  return event;
-}
-
-/** The hidden state of an event [`newEvent`] built, or undefined for any other value. */
-function dispatchStateOf(event: unknown): DispatchState | undefined {
-  if (typeof event !== 'object' || event === null) {
-    return undefined;
-  }
-  return (event as { [dispatchStateSymbol]?: DispatchState })[
-    dispatchStateSymbol
-  ];
 }
 
 /** What the PAPI of a card tells the card's runtime, `main-thread-runtime.ts`. */
@@ -1670,7 +1613,6 @@ export type ElementHost = Pick<
   | 'createPage'
   | 'createPlaceholders'
   | 'createRawText'
-  | 'dispatchEvent'
   | 'dropElement'
   | 'finishAnimation'
   | 'flushElementTree'
@@ -1698,7 +1640,6 @@ export type ElementHost = Pick<
   | 'swapElement'
   | 'switchExposure'
   | 'tagName'
-  | 'timelineMilliseconds'
 >;
 
 /**
@@ -1725,7 +1666,6 @@ export function createElementPapi(
     createPage,
     createPlaceholders,
     createRawText,
-    dispatchEvent,
     dropElement,
     finishAnimation,
     flushElementTree,
@@ -1753,7 +1693,6 @@ export function createElementPapi(
     swapElement,
     switchExposure,
     tagName,
-    timelineMilliseconds,
   } = host;
 
   /**
@@ -4802,17 +4741,6 @@ export function createElementPapi(
   }
 
   /**
-   * The event this realm's running `__DispatchEvent` handed the host, until
-   * the host calls this realm for it ([`dispatchHostEvent`] with
-   * `DETAIL_DISPATCHED`), which takes it out and walks it. A nested
-   * `__DispatchEvent` — from a listener, or from code another realm's
-   * listener reached through a `ShadowRealm` — leaves its own here and puts
-   * back what it found when it ends, so a call for the outer event, made
-   * after the nested dispatch has finished, still finds the outer event.
-   */
-  let pendingSynthetic: DispatchedEvent | undefined;
-
-  /**
    * Resolves this realm's initial retargeted `event.target` from the
    * `(candidateId, parentIdOrZero)` pairs the host sent in innermost-first
    * order. A list's placeholder with no handle yet gets its first handle here
@@ -4870,8 +4798,7 @@ export function createElementPapi(
     isEnd: boolean,
     depth: number,
   ): number {
-    const { event, name } = session;
-    const state = dispatchStateOf(event) as DispatchState;
+    const { event, name, state } = session;
     const prevSlot = dispatchStack[depth];
     dispatchStack[depth] = session;
 
@@ -5115,14 +5042,6 @@ export function createElementPapi(
     const detailKind = rest[cursor++];
     const detailNumbers = rest.slice(cursor);
     const kind = Number(detailKind);
-    // This realm's own synthetic event, taken out first: a listener's nested
-    // `__DispatchEvent` leaves an event of its own there.
-    const dispatched = kind === DETAIL_DISPATCHED
-      ? pendingSynthetic
-      : undefined;
-    if (kind === DETAIL_DISPATCHED) {
-      pendingSynthetic = undefined;
-    }
     if (dispatchStack.length > depth) {
       dispatchStack.length = depth;
     }
@@ -5135,58 +5054,49 @@ export function createElementPapi(
     }
     const targetNodeId = firstTarget ?? NaN;
 
-    let event: DispatchedEvent;
-    if (kind === DETAIL_DISPATCHED) {
-      if (dispatched === undefined) {
-        return 0;
-      }
-      dispatched.target = firstTargetHandle === undefined
+    const stamp = Number(timestamp ?? 0);
+    const detail = extras !== undefined
+      ? layoutDetailOf(name, extras, targetNodeId)
+      : kind === DETAIL_CLONED
+      ? detailNumbers[0] as EventDetail
+      : detailOf(kind, detailNumbers, targetNodeId);
+    const state: DispatchState = { stopped: false, immediate: false };
+    const event = newEvent(
+      name,
+      firstTargetHandle === undefined
         ? (null as unknown as DispatchedEvent['target'])
-        : targetInfoForHandle(targetNodeId, firstTargetHandle);
-      event = dispatched;
-    } else {
-      const stamp = Number(timestamp ?? 0);
-      const detail = extras !== undefined
-        ? layoutDetailOf(name, extras, targetNodeId)
-        : kind === DETAIL_CLONED
-        ? detailNumbers[0] as EventDetail
-        : detailOf(kind, detailNumbers, targetNodeId);
-      event = newEvent(
-        name,
-        firstTargetHandle === undefined
-          ? (null as unknown as DispatchedEvent['target'])
-          : targetInfoForHandle(targetNodeId, firstTargetHandle),
-        detail,
-        Number.isNaN(stamp) ? 0 : stamp,
-        null,
-      );
-      const lists = kind === DETAIL_POSITION
-        ? touchLists(detailNumbers.slice(8))
-        : undefined;
-      if (lists !== undefined) {
-        Object.assign(event, lists);
+        : targetInfoForHandle(targetNodeId, firstTargetHandle),
+      detail,
+      Number.isNaN(stamp) ? 0 : stamp,
+      state,
+    );
+    const lists = kind === DETAIL_POSITION
+      ? touchLists(detailNumbers.slice(8))
+      : undefined;
+    if (lists !== undefined) {
+      Object.assign(event, lists);
+    }
+    if (kind === DETAIL_POSITION) {
+      const members = positionMembers(name, detailNumbers);
+      if (members !== undefined) {
+        Object.assign(event, members);
       }
-      if (kind === DETAIL_POSITION) {
-        const members = positionMembers(name, detailNumbers);
-        if (members !== undefined) {
-          Object.assign(event, members);
-        }
-      }
-      if (kind === DETAIL_PRESS) {
-        Object.assign(event, pressMembers(detailNumbers));
-      }
-      if (kind === DETAIL_KEY) {
-        Object.assign(event, keyMembers(detailNumbers));
-      }
-      const editing = editingMembers(kind, detailNumbers);
-      if (editing !== undefined) {
-        Object.assign(event, editing);
-      }
+    }
+    if (kind === DETAIL_PRESS) {
+      Object.assign(event, pressMembers(detailNumbers));
+    }
+    if (kind === DETAIL_KEY) {
+      Object.assign(event, keyMembers(detailNumbers));
+    }
+    const editing = editingMembers(kind, detailNumbers);
+    if (editing !== undefined) {
+      Object.assign(event, editing);
     }
 
     const session: OpenDispatch = {
       name,
       event,
+      state,
       firstTarget,
       targetNodeId,
       targetHandle: firstTargetHandle,
@@ -5202,134 +5112,6 @@ export function createElementPapi(
       isEnd,
       depth,
     );
-  }
-
-  /**
-   * Native's `FiberCreateEvent` (`renderer_functions.cc:1216-1255`): a new
-   * event, in no dispatch yet, for [`__DispatchEvent`].
-   *
-   * The object is the shape every listener here is handed: `type` the name
-   * lowercased, as this file files and dispatches every name; `eventPhase`
-   * `NONE`; no `target` or `currentTarget` until it is dispatched; `detail`
-   * the object given, by reference, `{}` for a nullish one; `timestamp` the
-   * view timeline's reading now, in milliseconds (`timelineMilliseconds`), as
-   * native and DOM stamp an event when it is constructed; `params` `{}`; and
-   * the two stop methods. A `detail` or `options` that is neither an object nor
-   * nullish is a `TypeError`, as native requires an object for both.
-   *
-   * `options.bubbles` and `options.composed`, both false unless given, are
-   * kept in the event's hidden state and read by `__DispatchEvent`. The
-   * numeric `type`, `options.capture` and `options.cancelable` are accepted
-   * and ignored: the capture pass always runs, as in web-core and DOM, and
-   * nothing here is cancelable.
-   */
-  function __CreateEvent(
-    type: unknown,
-    name: unknown,
-    options: unknown,
-    detail: unknown,
-  ): object {
-    void type;
-    if (
-      options !== undefined && options !== null && typeof options !== 'object'
-    ) {
-      throw new TypeError(
-        '__CreateEvent expects an object or nothing for its options',
-      );
-    }
-    if (detail !== undefined && detail !== null && typeof detail !== 'object') {
-      throw new TypeError(
-        '__CreateEvent expects an object or nothing for its detail',
-      );
-    }
-    const init = (options ?? {}) as { bubbles?: unknown; composed?: unknown };
-    const lowered = String(name).toLowerCase();
-    const timestamp = timelineMilliseconds();
-    return newEvent(
-      lowered,
-      null as unknown as DispatchedEvent['target'],
-      (detail ?? {}) as EventDetail,
-      timestamp,
-      {
-        name: lowered,
-        bubbles: Boolean(init.bubbles),
-        composed: Boolean(init.composed),
-        timestamp,
-      },
-    );
-  }
-
-  /**
-   * Native's `FiberDispatchEvent` (`renderer_functions.cc:1257-1275`): runs an
-   * event `__CreateEvent` made at `element`, synchronously, and answers `true`
-   * — native answers whether the event was not cancelled, and nothing here
-   * cancels.
-   *
-   * The host's `dispatchEvent` runs the dispatch the kernel runs for a routed
-   * event: it computes the path from the element and the event's `bubbles`
-   * and `composed`, runs the engine components' walk over it, and at the
-   * path's top step calls every realm the listener table invites, each other
-   * realm handed a structured clone of `event.detail` and this one, when it
-   * is invited, handed `DETAIL_DISPATCHED`, which walks this very object
-   * ([`pendingSynthetic`], [`dispatchHostEvent`]) with `event.target` the
-   * target of the first step this realm holds. A `detail` the clone refuses
-   * throws, before anything hears the event; what a listener throws, in any
-   * realm, is reported by the host and does not reach this call.
-   *
-   * A value that is not a handle, or not an event `__CreateEvent` made, is a
-   * `TypeError`; so is an event whose dispatch is running — DOM's
-   * `InvalidStateError` for a dispatch of a dispatching event, which this
-   * realm has no `DOMException` to throw. A finished event may be dispatched
-   * again, and starts with its stop flags clear and no target.
-   */
-  function __DispatchEvent(element: unknown, event: unknown): boolean {
-    if (
-      typeof element !== 'object' || element === null
-      || typeof (element as Handle)[nodeIdSymbol] !== 'number'
-    ) {
-      throw new TypeError('__DispatchEvent expects an element handle');
-    }
-    const state = dispatchStateOf(event);
-    if (state === undefined || state.created === null) {
-      throw new TypeError(
-        '__DispatchEvent expects an event __CreateEvent made',
-      );
-    }
-    if (state.dispatching) {
-      throw new TypeError(
-        '__DispatchEvent was given an event that is being dispatched',
-      );
-    }
-    const created = state.created;
-    const dispatched = event as DispatchedEvent;
-    state.dispatching = true;
-    state.stopped = false;
-    state.immediate = false;
-    // Set by this realm's walk, if the host calls this realm at all.
-    dispatched.target = null as unknown as DispatchedEvent['target'];
-    const outer = pendingSynthetic;
-    pendingSynthetic = dispatched;
-    try {
-      // The `detail` the event holds now, which a listener may have
-      // replaced: the other realms are handed a structured clone of it, and
-      // a value the clone refuses throws here, at the send.
-      dispatchEvent(
-        nodeIdOf(element),
-        created.name,
-        created.bubbles,
-        created.composed,
-        created.timestamp,
-        dispatched.detail,
-      );
-    } finally {
-      // What was here before this call. The slot holds this event still when
-      // the host did not call this realm for it, and nothing when it did.
-      pendingSynthetic = outer;
-      dispatched.eventPhase = NONE;
-      dispatched.currentTarget = null;
-      state.dispatching = false;
-    }
-    return true;
   }
 
   /**
@@ -5353,21 +5135,6 @@ export function createElementPapi(
     options?: unknown,
   ): undefined {
     return removeListener(element as Handle, eventName, callback, options);
-  }
-
-  /**
-   * Native Lynx takes the event object here, and so does this: the object
-   * carries the methods, so the PAPI form is the same call by another name.
-   */
-  function __StopPropagation(event: unknown): undefined {
-    (event as { stopPropagation?: () => void })?.stopPropagation?.();
-    return undefined;
-  }
-
-  function __StopImmediatePropagation(event: unknown): undefined {
-    (event as { stopImmediatePropagation?: () => void })
-      ?.stopImmediatePropagation?.();
-    return undefined;
   }
 
   /**
@@ -5500,7 +5267,6 @@ export function createElementPapi(
     __AddInlineStyle,
     __AppendElement,
     __CreateElement,
-    __CreateEvent,
     __CreateFrame,
     __CreateImage,
     __CreateList,
@@ -5510,7 +5276,6 @@ export function createElementPapi(
     __CreateText,
     __CreateView,
     __CreateWrapperElement,
-    __DispatchEvent,
     __ElementAnimate,
     __FlushElementTree,
     __GetAttributeByName,
@@ -5539,8 +5304,6 @@ export function createElementPapi(
     __SetEvents,
     __SetID,
     __SetInlineStyles,
-    __StopImmediatePropagation,
-    __StopPropagation,
     __SwapElement,
     __UpdateListCallbacks,
     __WebCoreWasmComputedStyleMap,

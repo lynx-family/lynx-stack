@@ -27,8 +27,7 @@
 // The engine owns event dispatch, and wasm never calls JavaScript, so a
 // dispatch is driven here (`runDispatch`): the engine plans each call into
 // the realm and this loop makes it, then hands the realm's answer back. The
-// engine holds no borrow across a call, so a listener's host calls, and a
-// nested `dispatchEvent`, find it free.
+// engine holds no borrow across a call, so a listener's host calls find it free.
 //
 // Every entry the host makes into the realm (a timer, a frame, a call of
 // `CardCalls`, a routed event) is followed by one commit; a commit that changed
@@ -854,26 +853,6 @@ export function createHost(
     return performance.now() - context.timeOrigin;
   }
 
-  function dispatchEvent(
-    nodeId: number,
-    eventName: string,
-    bubbles: boolean,
-    composed: boolean,
-    timestamp: number,
-    _detail: unknown,
-  ): undefined {
-    if (
-      engine().beginSyntheticEvent(
-        nodeId,
-        eventName,
-        bubbles,
-        composed,
-        timestamp,
-      )
-    ) runDispatch();
-    return undefined;
-  }
-
   /**
    * The main thread observes exposure and keeps one switch for the view, as
    * web-core does. This realm registered every element of the view, so `ids`
@@ -982,7 +961,6 @@ export function createHost(
     createPage,
     createPlaceholders,
     createRawText,
-    dispatchEvent,
     dispatchExposureRecords,
     dispatchRouted,
     dropElement,
@@ -1043,7 +1021,6 @@ export function createHost(
     switchExposure,
     tagName,
     takeFuture,
-    timelineMilliseconds,
     waitFuture,
   };
 }
