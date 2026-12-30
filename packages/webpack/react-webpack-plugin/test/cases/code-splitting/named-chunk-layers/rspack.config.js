@@ -11,6 +11,7 @@ const config = createConfig();
 export default {
   context: import.meta.dirname,
   ...config,
+  mode: 'development',
   output: {
     ...config.output,
     chunkFilename: '.rspeedy/lazy-bundle/[name].js',
