@@ -420,6 +420,62 @@ fn a_negative_edge_takes_its_advance_back_inside_arabic_text() {
   assert_eq!(fresh.max_content_width(&mut context, 0.0), 30.0);
 }
 
+fn with_margins(start_margin: f32, end_margin: f32) -> InlineEdges {
+  InlineEdges {
+    start_margin,
+    end_margin,
+    ..InlineEdges::default()
+  }
+}
+
+#[test]
+fn a_box_with_a_negative_margin_covers_all_of_its_text() {
+  let style = ahem();
+  for direction in [Direction::Ltr, Direction::Rtl] {
+    for (start_margin, end_margin) in [(-35.0, 0.0), (0.0, -35.0)] {
+      let edges = with_margins(start_margin, end_margin);
+      let items = [
+        open_in(&style, direction, edges),
+        run(&style, "aaaaa"),
+        CLOSE,
+      ];
+      let flow = committed_in(direction, &items, None);
+      let [(_, x, advance)] = runs_of(&flow, 1)[..] else {
+        panic!("one run expected")
+      };
+      assert_eq!(advance, 50.0);
+      let [fragment] = fragments_of(&flow, 0)[..] else {
+        panic!("one fragment expected")
+      };
+      assert_eq!(
+        span(&fragment),
+        (x, x + advance),
+        "{direction:?} {start_margin} {end_margin}"
+      );
+    }
+  }
+}
+
+#[test]
+fn white_space_that_hangs_is_outside_a_box_with_a_negative_margin() {
+  let style = ahem();
+  let hebrew = "\u{5d0}\u{5d0}\u{5d0}\u{5d0}\u{5d0} \u{5d1}\u{5d1}\u{5d1}\u{5d1}\u{5d1}";
+  for (direction, text, first) in [
+    (Direction::Ltr, "aaaaa bbbbb", (-35.0, 15.0)),
+    (Direction::Rtl, hebrew, (5.0, 55.0)),
+  ] {
+    let items = [
+      open_in(&style, direction, with_margins(-35.0, 0.0)),
+      run(&style, text),
+      CLOSE,
+    ];
+    let flow = committed_in(direction, &items, Some(20.0));
+    let fragments = fragments_of(&flow, 0);
+    assert_eq!(fragments.len(), 2, "{direction:?}");
+    assert_eq!(span(&fragments[0]), first, "{direction:?}");
+  }
+}
+
 #[test]
 fn an_edge_wider_than_the_text_adds_nothing_to_its_line_box() {
   let style = ahem();

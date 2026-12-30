@@ -12,7 +12,10 @@
 //! The walk is per line item: a run of text is one source item's, and every
 //! source item is in one innermost box. Collapsible whitespace hanging at the line's end
 //! edge is no box's content (css-text-3 §4.1.3), so content extents are cut
-//! at the line's hanging zone.
+//! at the line's hanging zone. That zone is counted from the outermost place
+//! an item of the line has, because an edge with a negative margin has a
+//! negative advance: the content beside it can start before the line's offset
+//! or end after the sum of the advances.
 
 use super::edge::SpanAt;
 use super::{InlineFlow, InlineFragment};
@@ -64,11 +67,15 @@ impl InlineFlow {
     for (index, line) in lines.lines.iter().enumerate() {
       extents.extents.fill(None);
       let items = lines.items(index);
-      let advance: f32 = items.iter().map(|item| item.advance).sum();
+      let (left, right) = items
+        .iter()
+        .fold((f32::INFINITY, f32::NEG_INFINITY), |(left, right), item| {
+          (left.min(item.x), right.max(item.x + item.advance))
+        });
       let (low, high) = if self.paragraph.is_rtl() {
-        (line.offset + line.hanging, line.offset + advance)
+        (left + line.hanging, right)
       } else {
-        (line.offset, line.offset + advance - line.hanging)
+        (left, right - line.hanging)
       };
       for item in items {
         self.add_item(&mut extents, item, low, high);
