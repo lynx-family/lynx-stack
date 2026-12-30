@@ -34,6 +34,7 @@ import type {
 
 import { workerTap } from '../../../../web-core-wasm/tests/support/worker-tap.ts';
 import { expect, test as base } from '../../../fixtures.js';
+import { ENGINE_WORKER } from './client-files.js';
 
 /** A message of a card, with the members the specs read. */
 export interface CardMessage {
@@ -120,8 +121,7 @@ function pageTap(): void {
   };
 }
 
-const WORKER_PATH = '/engine-worker/index.js';
-const TAP_PATH = '/engine-worker/tap.js';
+const TAP_FILE = 'engine-worker-tap.js';
 
 export class EngineTap {
   readonly #page: Page;
@@ -134,16 +134,16 @@ export class EngineTap {
   async install(): Promise<void> {
     const page = this.#page;
     await page.addInitScript(pageTap);
-    await page.route(`**${TAP_PATH}`, (route) =>
+    await page.route(`**/${TAP_FILE}`, (route) =>
       route.fulfill({
         contentType: 'text/javascript; charset=utf-8',
         body: `(${workerTap.toString()})()`,
       }));
-    await page.route(`**${WORKER_PATH}`, async (route) => {
+    await page.route(ENGINE_WORKER, async (route) => {
       const response = await route.fetch();
       await route.fulfill({
         response,
-        body: `import '.${TAP_PATH.slice(TAP_PATH.lastIndexOf('/'))}';\n`
+        body: `import './${TAP_FILE}';\n`
           + await response.text(),
       });
     });
@@ -152,7 +152,7 @@ export class EngineTap {
   /** The engine's Worker, for `evaluate` with `tap`. */
   get worker(): PlaywrightWorker {
     const worker = this.#page.workers().find((worker) =>
-      new URL(worker.url()).pathname.endsWith(WORKER_PATH)
+      ENGINE_WORKER.test(worker.url())
     );
     if (worker === undefined) throw new Error('the page has no engine Worker');
     return worker;

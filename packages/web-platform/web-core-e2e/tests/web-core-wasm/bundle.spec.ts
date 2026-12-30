@@ -11,6 +11,7 @@
 import { encode as encodeBundle } from '@lynx-js/web-core/encode';
 
 import { expect, test as base } from '../../fixtures.js';
+import { DECODE_WORKER } from './support/client-files.js';
 import { test } from './support/engine-tap.js';
 import { addView } from './support/view.js';
 
@@ -106,10 +107,9 @@ base(
     await expect(drawn('label')).toHaveCount(0);
     // The views share one decode worker.
     expect(
-      await page.evaluate(() =>
-        performance.getEntriesByType('resource')
-          .filter(({ name }) => name.endsWith('/decode-worker/index.js')).length
-      ),
+      (await page.evaluate(() =>
+        performance.getEntriesByType('resource').map(({ name }) => name)
+      )).filter((name) => DECODE_WORKER.test(name)).length,
     ).toBe(1);
   },
 );

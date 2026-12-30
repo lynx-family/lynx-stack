@@ -182,8 +182,9 @@ test('a card starts in the engine\'s Worker, in a page that is not cross-origin 
   expect(await engine.worker.evaluate(() => [...tap.scopes.keys()]))
     .toEqual([await engine.cardOf(view)]);
   expect(
-    page.workers().map((worker) => new URL(worker.url()).pathname.split('/'))
-      .map((parts) => parts.at(-2)).toSorted(),
+    page.workers().map((worker) =>
+      /(?:decode|engine)-worker/.exec(worker.url())?.[0]
+    ).toSorted(),
   ).toEqual(['decode-worker', 'engine-worker']);
   // The first screen is one flush.
   expect(

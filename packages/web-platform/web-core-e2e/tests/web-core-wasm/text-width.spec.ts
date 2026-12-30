@@ -26,6 +26,7 @@ import { expect } from '../../fixtures.js';
 import { cases } from '../reactlynx/web-core-wasm-text-width/cases.js';
 import { test } from './support/engine-tap.js';
 import { desktop } from './support/input.js';
+import { CLIENT } from './support/client-files.js';
 
 /** A width the engine measured and the drawn one. */
 type Pair = [measured: number, drawn: number];
@@ -105,10 +106,10 @@ const inherited = (page: Page, id: string) =>
   );
 
 const addFont = (page: Page, family: string, url: string) =>
-  page.evaluate(async ([family, url]) => {
-    const { addEngineFont } = await import('/wcw/runtime/fonts.js' as string);
+  page.evaluate(async ([client, family, url]) => {
+    const { addEngineFont } = await import(client);
     await addEngineFont(family, url);
-  }, [family, url] as const);
+  }, [CLIENT, family, url] as const);
 
 test.use(desktop);
 

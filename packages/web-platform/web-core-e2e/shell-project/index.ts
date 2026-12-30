@@ -152,10 +152,9 @@ const searchParams = new URLSearchParams(document.location.search);
 if (searchParams.get('enableCDP') === 'true') {
   // Dynamically opt into mocked CDP only when requested so default e2e/lighthouse
   // bundle graphs stay untouched.
-  const webCoreWasmEntry = '/wcw/cdp/index.js';
   (globalThis as Record<string, unknown>)['__lynxCDPReady'] = isWebCore
     ? import('@lynx-js/web-core/cdp')
-    : import(/* webpackIgnore: true */ webCoreWasmEntry);
+    : import('@lynx-js/web-core-wasm/cdp');
 }
 const casename = searchParams.get('casename');
 const casename2 = searchParams.get('casename2');

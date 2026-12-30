@@ -12,6 +12,7 @@ import type { LynxViewElement } from '@lynx-js/web-core/client';
 
 import { expect, test } from '../../fixtures.js';
 import { openCard } from './support/card.js';
+import { CLIENT } from './support/client-files.js';
 
 const CARD =
   '<lynx engine-version="4.2"><page><view style="width: 10px; height: 10px"></view></page></lynx>';
@@ -102,7 +103,7 @@ test('shows a card beside the client of web-core, without its injectStyleRules',
   lynx-view-exp { left: 300px }
 </style></head><body><script type="module">
   await import('${webCore}/js/client.js')
-  await import('/wcw/client/index.js')
+  await import('${CLIENT}')
   for (const tag of ['lynx-view', 'lynx-view-exp']) {
     const view = document.createElement(tag)
     view.url = '/dist/basic-bindtap.web.bundle'

@@ -34,7 +34,6 @@
     "@rsbuild/core": "catalog:rsbuild",
     "@rslib/core": "catalog:rslib",
     "@rstest/core": "catalog:rstest",
-    "esbuild": "^0.28.1",
     "nyc": "^18.0.0",
     "prettier": "^3.9.6",
     "vitest": "^3.2.7"

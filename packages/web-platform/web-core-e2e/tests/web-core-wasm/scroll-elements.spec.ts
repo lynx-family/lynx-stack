@@ -13,6 +13,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '../../fixtures.js';
 import { scrollingBrowser } from './support/browser.js';
 import { desktop } from './support/input.js';
+import { DIST } from './support/applier-page.js';
 
 interface Offset {
   left: number;
@@ -81,8 +82,8 @@ async function show(page: Page, row: Row): Promise<void> {
   });
   await page.addScriptTag({
     type: 'module',
-    content: `import { Scrollers } from '/wcw/scroll/scrollers.js'
-      import { placeSticky, releaseSticky, stickyWrapperOf } from '/wcw/scroll/sticky.js'
+    content: `import { Scrollers } from '${DIST}/scroll/scrollers.js'
+      import { placeSticky, releaseSticky, stickyWrapperOf } from '${DIST}/scroll/sticky.js'
       Object.assign(globalThis, { Scrollers, placeSticky, releaseSticky, stickyWrapperOf })`,
   });
   await page.waitForFunction(() => 'placeSticky' in globalThis);

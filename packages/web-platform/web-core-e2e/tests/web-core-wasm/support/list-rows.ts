@@ -38,9 +38,11 @@ const ask = async (
 ): Promise<EngineRows> =>
   engine.worker.evaluate(async ([card, selector]) => {
     const { instance, pointer } = tap.engineOf(card)!;
-    const url = new URL('../engine/web_core_wasm.js', location.href);
-    url.searchParams.set('instance', String(instance + 1));
-    const module = await import(url.href) as { Engine: typeof Engine };
+    // The glue the Worker has loaded for the instance, which is given in the query.
+    const glue = performance.getEntriesByType('resource').find(({ name }) =>
+      name.endsWith(`?instance=${String(instance + 1)}`)
+    )!;
+    const module = await import(glue.name) as { Engine: typeof Engine };
     const engine = Object.assign(
       Object.create(module.Engine.prototype) as Engine,
       { __wbg_ptr: pointer },

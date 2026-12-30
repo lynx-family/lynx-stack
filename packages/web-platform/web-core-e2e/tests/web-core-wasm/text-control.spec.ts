@@ -23,6 +23,7 @@ import { expect } from '../../fixtures.js';
 import { openCase } from './support/card.js';
 import { type EngineTap, test as base } from './support/engine-tap.js';
 import { desktop } from './support/input.js';
+import { DIST } from './support/applier-page.js';
 
 interface Report {
   type: 'edit' | 'select' | 'focus' | 'blur';
@@ -71,8 +72,8 @@ const FIELDS = `<!doctype html>
 <html><head><link rel="icon" href="data:,"><style>
   body { margin: 0; color: lime; font: italic 700 30px monospace; letter-spacing: 9px }
 </style></head><body><div id="host"></div><script type="module">
-  import { engineLayoutSheet } from '/wcw/engine-layout.js'
-  import { TextControl } from '/wcw/text-control.js'
+  import { engineLayoutSheet } from '${DIST}/engine-layout.js'
+  import { TextControl } from '${DIST}/text-control.js'
   const shadow = document.getElementById('host').attachShadow({ mode: 'open' })
   shadow.adoptedStyleSheets = [engineLayoutSheet()]
   globalThis.leaked = new Set()

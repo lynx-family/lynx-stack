@@ -22,6 +22,7 @@ import {
 } from '../../../web-core-wasm/tests/support/start-names.ts';
 import { expect, test as base } from '../../fixtures.js';
 import { collectingBrowser } from './support/browser.js';
+import { ENGINE_WORKER } from './support/client-files.js';
 import { type EngineTap, test } from './support/engine-tap.js';
 import { desktop } from './support/input.js';
 import { openRuntimePage } from './support/runtime-page.js';
@@ -69,9 +70,7 @@ const show = async (page: Page, id: string, url = CARD) => {
 };
 
 const engineWorkers = (page: Page) =>
-  page.workers().filter((worker) =>
-    worker.url().endsWith('/engine-worker/index.js')
-  );
+  page.workers().filter((worker) => ENGINE_WORKER.test(worker.url()));
 
 /** Serves a main-thread script as the card `/<name>.lynxml`. */
 const serveScript = (page: Page, name: string, script: string) =>
@@ -492,7 +491,7 @@ base.describe('the file of the Worker', () => {
 
   /** Serves the file with a policy for scripts. */
   const withPolicy = (page: Page, sources: string) =>
-    page.route('**/engine-worker/index.js', async (route) => {
+    page.route(ENGINE_WORKER, async (route) => {
       const response = await route.fetch();
       await route.fulfill({
         response,
@@ -532,7 +531,7 @@ base.describe('the file of the Worker', () => {
   base('that is missing is the error of one view', async ({ page }) => {
     let requests = 0;
     // The Worker of the entry and that of the first view.
-    await page.route('**/engine-worker/index.js', (route) => {
+    await page.route(ENGINE_WORKER, (route) => {
       requests += 1;
       return requests <= 2 ? route.fulfill({ status: 404 }) : route.continue();
     });
