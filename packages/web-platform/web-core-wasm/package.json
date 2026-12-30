@@ -59,9 +59,11 @@
   "devDependencies": {
     "@lynx-js/web-core-wasm-fixtures": "workspace:*",
     "@rstest/core": "catalog:rstest",
+    "@types/jsdom": "^30.0.0",
     "@types/node": "^26.6.11",
     "esbuild": "^0.28.1",
     "fb-dotslash": "^0.5.8",
+    "jsdom": "^27.4.0",
     "typescript": "catalog:"
   }
 }

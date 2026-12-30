@@ -17,7 +17,7 @@ import {
   encodeLynxXML,
 } from '@lynx-js/web-core/encode';
 
-import { bundleSections } from './bundle-sections.ts';
+import { bundleSections } from '../tests/support/bundle-sections.ts';
 import {
   check,
   evaluate,

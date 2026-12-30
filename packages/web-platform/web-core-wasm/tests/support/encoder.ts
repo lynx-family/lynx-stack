@@ -2,12 +2,11 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// A test-only UI-op writer in TypeScript, for building flushes in Node that
-// the applier check sends to Chrome and the reader tests corrupt. The
-// product's writer is the engine's Rust `OpWriter`; the byte agreement
-// between the two formats is pinned by `tests/data/ops-v5.bin`, which the
-// Rust writer produces and `tests/runtime/ops.test.ts` decodes. This file is not part of
-// the package's `dist`.
+// A UI-op writer in TypeScript for the tests, which build flushes with it that
+// the engine need not have made. The product's writer is the engine's Rust
+// `OpWriter`; the byte agreement between the two is pinned by
+// `tests/data/ops-v5.bin`, which the Rust writer produces and
+// `tests/runtime/ops.test.ts` decodes.
 
 import {
   FINISH_FIRST_SCREEN,
@@ -17,8 +16,8 @@ import {
   NONE,
   Opcode,
   VERSION,
-} from '../ts/ops.ts';
-import { ScrollOpcode } from '../ts/scroll/ops.ts';
+} from '../../ts/ops.ts';
+import { ScrollOpcode } from '../../ts/scroll/ops.ts';
 
 /** The kinds by the names `src/ops/dump.rs` prints, in the order of their numbers. */
 export const kindNames = [

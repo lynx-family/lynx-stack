@@ -67,7 +67,7 @@ import {
   kindNames,
   type Line,
   scrollContainerWords,
-} from './encoder.ts';
+} from '../tests/support/encoder.ts';
 
 const page = `<!doctype html>
 <html><head><meta charset="utf-8"><style>body { margin: 0 } #host::part(page), .outer::part(page) { width: 10px; height: 10px }</style></head>
