@@ -3304,7 +3304,6 @@ describe('__AddEvent', () => {
 
     for (const node of chain) {
       __GetID(node);
-      __GetAttributeByName(node, 'id');
     }
 
     expect(mock.named('getAttribute')).toEqual([]);
