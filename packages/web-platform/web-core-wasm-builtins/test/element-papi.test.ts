@@ -72,12 +72,13 @@ type MockWebCoreWasm = ElementHost & {
    */
   answerScrollRelevanceSpan: (scrollerId: number, childId: number) => string;
   /**
-   * What `animateElement` answers after recording the call: the next
-   * animation id from 1, unless a test sets the message of a refusal.
+   * What `animateElement` throws after recording the call, where a test sets
+   * one. The calls on the animations it answers are recorded with their number,
+   * from 1.
    */
-  animationRefusal: string | undefined;
-  /** What `finishAnimation` answers, which a test sets. */
-  finishRefusal: string | undefined;
+  animationRefusal: Error | undefined;
+  /** What the `finish` of an animation throws, where a test sets one. */
+  finishRefusal: Error | undefined;
 };
 
 /**
@@ -171,23 +172,20 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
     finishRefusal: undefined,
     animateElement: (node: unknown, ...rest: unknown[]) => {
       calls.push(['animateElement', nodeId('animateElement', node), ...rest]);
-      return host.animationRefusal ?? nextAnimationId++;
-    },
-    playAnimation: (id: number) => {
-      calls.push(['playAnimation', id]);
-    },
-    pauseAnimation: (id: number) => {
-      calls.push(['pauseAnimation', id]);
-    },
-    cancelAnimation: (id: number) => {
-      calls.push(['cancelAnimation', id]);
-    },
-    finishAnimation: (id: number) => {
-      calls.push(['finishAnimation', id]);
-      return host.finishRefusal;
-    },
-    releaseAnimation: (id: number) => {
-      calls.push(['releaseAnimation', id]);
+      if (host.animationRefusal !== undefined) throw host.animationRefusal;
+      const id = nextAnimationId++;
+      const record = (operation: string) => () => {
+        calls.push([operation, id]);
+      };
+      return {
+        play: record('play'),
+        pause: record('pause'),
+        cancel: record('cancel'),
+        finish: () => {
+          calls.push(['finish', id]);
+          if (host.finishRefusal !== undefined) throw host.finishRefusal;
+        },
+      };
     },
     // Arguments are recorded rather than ignored: a test asserts the five
     // switches arrive as booleans, in `PageConfig`'s order.
@@ -6514,14 +6512,9 @@ describe('element animations', () => {
   const animateCalls = () => mock.named('animateElement');
   const operations = () =>
     mock.calls.filter(call =>
-      [
-        'animateElement',
-        'playAnimation',
-        'pauseAnimation',
-        'cancelAnimation',
-        'finishAnimation',
-        'releaseAnimation',
-      ].includes(call[0] as string)
+      ['animateElement', 'play', 'pause', 'cancel', 'finish'].includes(
+        call[0] as string,
+      )
     ).map(call =>
       call[0] === 'animateElement' ? ['animateElement', call[1]] : call
     );
@@ -6533,26 +6526,10 @@ describe('element animations', () => {
       transform: ['none', 'scale(2)'],
       easing: ['ease-in', 'linear'],
     }]);
-    expect(animateCalls()[0]!.slice(8)).toEqual([
-      null,
-      'ease-in',
-      2,
-      'opacity',
-      '0',
-      'transform',
-      'none',
-      null,
-      'linear',
-      1,
-      'opacity',
-      '0.5',
-      null,
-      'ease-in',
-      2,
-      'opacity',
-      '1',
-      'transform',
-      'scale(2)',
+    expect(animateCalls()[0]![2]).toEqual([
+      { easing: 'ease-in', opacity: '0', transform: 'none' },
+      { easing: 'linear', opacity: '0.5' },
+      { easing: 'ease-in', opacity: '1', transform: 'scale(2)' },
     ]);
   });
 
@@ -6560,19 +6537,13 @@ describe('element animations', () => {
     const view = __CreateView(0);
     const keyframes = (given: unknown) => {
       elementModule.__ElementAnimate(view, [0, 'forms', given]);
-      return animateCalls().at(-1)!.slice(8);
+      return animateCalls().at(-1)![2];
     };
     expect(keyframes(null)).toEqual([]);
     expect(keyframes(undefined)).toEqual([]);
     expect(keyframes(new Set([{ opacity: 0 }, null]))).toEqual([
-      null,
-      null,
-      1,
-      'opacity',
-      '0',
-      null,
-      null,
-      0,
+      { opacity: '0' },
+      {},
     ]);
   });
 
@@ -6580,61 +6551,25 @@ describe('element animations', () => {
     const view = __CreateView(0);
     const keyframes = (indexed: Record<string, unknown>) => {
       elementModule.__ElementAnimate(view, [0, 'indexed', indexed]);
-      return animateCalls().at(-1)!.slice(8);
+      return animateCalls().at(-1)![2];
     };
     // The peak sits at 20 %, not halfway.
     expect(keyframes({ opacity: [0, 1, 0], offset: [0, 0.2, 1] })).toEqual([
-      0,
-      null,
-      1,
-      'opacity',
-      '0',
-      0.2,
-      null,
-      1,
-      'opacity',
-      '1',
-      1,
-      null,
-      1,
-      'opacity',
-      '0',
+      { offset: 0, opacity: '0' },
+      { offset: 0.2, opacity: '1' },
+      { offset: 1, opacity: '0' },
     ]);
     // A null in the list leaves that keyframe's offset for the host to compute.
     expect(keyframes({ opacity: [0, 1, 0], offset: [0, null, 1] })).toEqual([
-      0,
-      null,
-      1,
-      'opacity',
-      '0',
-      null,
-      null,
-      1,
-      'opacity',
-      '1',
-      1,
-      null,
-      1,
-      'opacity',
-      '0',
+      { offset: 0, opacity: '0' },
+      { opacity: '1' },
+      { offset: 1, opacity: '0' },
     ]);
     // A single value is a one-item list; the keyframes past it stay null.
     expect(keyframes({ opacity: [0, 1, 0], offset: 0.3 })).toEqual([
-      0.3,
-      null,
-      1,
-      'opacity',
-      '0',
-      null,
-      null,
-      1,
-      'opacity',
-      '1',
-      null,
-      null,
-      1,
-      'opacity',
-      '0',
+      { offset: 0.3, opacity: '0' },
+      { opacity: '1' },
+      { opacity: '0' },
     ]);
   });
 
@@ -6649,7 +6584,7 @@ describe('element animations', () => {
       easing: 'ease-out',
     }]);
     const easings = (call: unknown[]) =>
-      call.slice(8).filter((_, index) => index % 5 === 1);
+      (call[2] as { easing: string }[]).map(({ easing }) => easing);
     expect(easings(animateCalls()[0]!)).toEqual([
       'ease-in',
       'steps(2)',
@@ -6663,7 +6598,7 @@ describe('element animations', () => {
     ]);
   });
 
-  it('reads web-core\'s main-thread timing names and flattens the keyframes', () => {
+  it('reads web-core\'s main-thread timing names and converts the keyframes', () => {
     const view = __CreateView(0);
     elementModule.__ElementAnimate(view, [
       0,
@@ -6686,34 +6621,30 @@ describe('element animations', () => {
     expect(animateCalls()).toEqual([[
       'animateElement',
       3,
-      500,
-      10,
-      Infinity,
-      'alternate',
-      'forwards',
-      'ease',
-      0.25,
-      'ease-in',
-      1,
-      'opacity',
-      '0',
-      null,
-      null,
-      1,
-      'opacity',
-      '1',
+      [{ offset: 0.25, easing: 'ease-in', opacity: '0' }, { opacity: '1' }],
+      {
+        duration: 500,
+        delay: 10,
+        iterations: Infinity,
+        direction: 'alternate',
+        fill: 'forwards',
+        easing: 'ease',
+      },
     ]]);
     // Without options every member takes its default.
     elementModule.__ElementAnimate(view, [0, 'plain', []]);
     expect(animateCalls()[1]).toEqual([
       'animateElement',
       3,
-      0,
-      0,
-      1,
-      'normal',
-      'auto',
-      'linear',
+      [],
+      {
+        duration: 0,
+        delay: 0,
+        iterations: 1,
+        direction: 'normal',
+        fill: 'auto',
+        easing: 'linear',
+      },
     ]);
   });
 
@@ -6728,17 +6659,17 @@ describe('element animations', () => {
     elementModule.__ElementAnimate(view, [1, 'nothing']);
     expect(operations()).toEqual([
       ['animateElement', 3],
-      ['pauseAnimation', 1],
-      ['playAnimation', 1],
-      ['cancelAnimation', 1],
+      ['pause', 1],
+      ['play', 1],
+      ['cancel', 1],
       ['animateElement', 3],
-      ['cancelAnimation', 2],
+      ['cancel', 2],
     ]);
   });
 
-  it('throws the TypeError and InvalidStateError the host answers with', () => {
+  it('throws what the host throws, and keeps an animation it could not finish', () => {
     const view = __CreateView(0);
-    mock.animationRefusal = 'an easing is not a valid <easing-function>';
+    mock.animationRefusal = new TypeError('no valid <easing-function>');
     expect(() =>
       elementModule.__ElementAnimate(view, [0, 'bad', [], {
         timingFunction: 'nope',
@@ -6750,25 +6681,22 @@ describe('element animations', () => {
       duration: 1,
       iterationCount: 'infinite',
     }]);
-    mock.finishRefusal = 'an animation that repeats forever cannot be finished';
-    let thrown: unknown;
-    try {
-      elementModule.__ElementAnimate(view, [4, 'endless']);
-    } catch (error) {
-      thrown = error;
-    }
-    expect((thrown as Error).name).toBe('InvalidStateError');
+    const refusal = new Error('an animation that repeats forever');
+    mock.finishRefusal = refusal;
+    expect(() => elementModule.__ElementAnimate(view, [4, 'endless'])).toThrow(
+      refusal,
+    );
     mock.finishRefusal = undefined;
     elementModule.__ElementAnimate(view, [4, 'endless']);
     elementModule.__ElementAnimate(view, [3, 'endless']);
-    expect(mock.named('finishAnimation')).toEqual([['finishAnimation', 1], [
-      'finishAnimation',
+    expect(mock.named('finish')).toEqual([['finish', 1], [
+      'finish',
       1,
     ]]);
-    expect(mock.named('cancelAnimation')).toEqual([]);
+    expect(mock.named('cancel')).toEqual([]);
   });
 
-  it('tells the host when FINISH lets go of a name, and keeps it after a natural finish', () => {
+  it('lets go of a name at FINISH, and keeps it after a natural finish', () => {
     const view = __CreateView(0);
     elementModule.__ElementAnimate(view, [0, 'fade', [], { duration: 100 }]);
     // The animation finishing on its own deletes no name: PLAY runs it again.
@@ -6777,9 +6705,8 @@ describe('element animations', () => {
     elementModule.__ElementAnimate(view, [1, 'fade']);
     expect(operations()).toEqual([
       ['animateElement', 3],
-      ['playAnimation', 1],
-      ['finishAnimation', 1],
-      ['releaseAnimation', 1],
+      ['play', 1],
+      ['finish', 1],
     ]);
   });
 });
