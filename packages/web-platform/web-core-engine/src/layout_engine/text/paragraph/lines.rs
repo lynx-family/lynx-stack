@@ -6,8 +6,9 @@
 //! its runs of text and its atomic boxes.
 //!
 //! A run is a stretch of text of one style and one direction, with the
-//! position and width it was measured to have, so a host that draws the same
-//! string in the same font at the same place gets the lines the engine
+//! position and width it was measured to have. Runs of one font that follow
+//! each other with nothing between them are measured as one string, so a host
+//! that draws them as one string in that font gets the lines the engine
 //! computed. A preserved tab is a run of one space as wide as the tab. A
 //! forced break and an inline box edge draw nothing and are not items here.
 

@@ -9,7 +9,7 @@
 //! hangs, so it is never what does not fit.
 //!
 //! What decides is the width of the line as it is shown: one string per
-//! [stretch](super::stretch) of one style and one direction. A browser gives
+//! [group](super::stretch) of text in one font and one direction. A browser gives
 //! such a string a width that differs from the sum of its words, by kerning
 //! across a space for example. So the content up to the next forced break is
 //! tried as one line first, and a paragraph that is one line costs one string.
@@ -40,13 +40,11 @@
 //! measuring beginnings. The search starts at the length the last such line
 //! had, since neighbours in one long word are about equally long.
 //!
-//! A line that starts inside a word is first tried in the same way: when a
-//! beginning does not fit, the rest of the word does not either and is not
-//! measured. So the text measured for each line of a long word is bounded by
-//! the length of the line and not by what is left of the word. Like the
-//! search, this takes it that a longer beginning is not narrower. Boxes and
-//! edges after the word can have negative advances, which are known and
-//! counted.
+//! A line that starts inside a word tries beginnings before anything else.
+//! When one does not fit, the rest of the word is not measured, so the strings
+//! are about as long as the line. Like the search, this takes it that a longer
+//! beginning is not narrower. Negative advances of boxes and edges after the
+//! word are counted.
 //!
 //! An opportunity counts only after something that has an advance: a line
 //! holds at least one thing with a width.

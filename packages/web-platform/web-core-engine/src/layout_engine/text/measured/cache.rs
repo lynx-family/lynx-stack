@@ -49,6 +49,12 @@ pub(in crate::layout_engine::text) struct FontRef {
   _held: Rc<FontDescription>,
 }
 
+impl FontRef {
+  pub(super) const fn is(&self, other: &Self) -> bool {
+    self.index == other.index
+  }
+}
+
 #[derive(Debug)]
 pub(in crate::layout_engine::text) struct Measures {
   host: Box<dyn TextMeasurer>,

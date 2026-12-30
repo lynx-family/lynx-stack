@@ -6,9 +6,10 @@
 //!
 //! [`LaidOut`] reads a paragraph, its lines and the host's measurements
 //! together. A position inside a run is the measured advance of the run's text
-//! before it, always up to a grapheme boundary; in a right-to-left run it is
-//! counted from the run's right edge. A search for the boundary nearest to a
-//! position measures as many beginnings as a binary search has steps.
+//! before it, always up to a grapheme boundary and in the string the run's own
+//! advance was measured in; in a right-to-left run it is counted from the run's
+//! right edge. A search for the boundary nearest to a position measures as many
+//! beginnings as a binary search has steps.
 //!
 //! Offsets here are bytes of the laid-out text, with a U+FFFC before each
 //! atomic box. The queries in source units take the
@@ -31,6 +32,7 @@ use super::cache::Measures;
 use super::font::FontMetrics;
 use super::line::{ItemKind, MeasuredItem, MeasuredLines};
 use super::paragraph::{MeasuredParagraph, SegmentKind, layout_byte};
+use super::stretch::part_advance;
 use crate::layout_engine::geometry::{Point, Rect, Size};
 use crate::layout_engine::text::paragraph::LineGeometry;
 use crate::layout_engine::text::paragraph::content::NormalizedBlock;
@@ -100,9 +102,13 @@ impl<'a> LaidOut<'a> {
     match item.kind {
       ItemKind::Text { style } => {
         let font = self.paragraph.fonts(self.measures).runs[style as usize].at(item.level);
-        self
-          .measures
-          .advance(font, self.paragraph.slice(&(item.bytes.start..byte)))
+        part_advance(
+          self.paragraph,
+          self.measures,
+          font,
+          item.measured_from,
+          &(item.bytes.start..byte),
+        )
       }
       _ => 0.0,
     }

@@ -6,15 +6,8 @@
 
 use super::super::caret::{Affinity, Caret};
 use super::super::query::NaturalLine;
-use super::super::samples::Kerned;
 use super::*;
 use crate::layout_engine::geometry::{Point, Rect};
-
-const NARROWER: Kerned = Kerned {
-  before: 'A',
-  after: 'V',
-  ems: -0.4,
-};
 
 fn ranges(lines: &[NaturalLine]) -> Vec<core::ops::Range<u32>> {
   lines
@@ -60,6 +53,107 @@ fn a_position_in_a_run_is_the_measured_width_of_the_text_before_it() {
   assert_eq!(item.advance, 18.5);
   assert_eq!(boxes(&laid, 3, 4), [rect(12.5, 0.0, 1.0, 10.0)]);
   assert_eq!(boxes(&laid, 1, 5), [rect(5.0, 0.0, 13.5, 10.0)]);
+}
+
+#[test]
+fn text_of_one_font_has_the_same_positions_in_one_run_and_in_several() {
+  let style = em();
+  let taller = RunStyle {
+    line_height: LineHeight::Px(30.0),
+    ..em()
+  };
+  let laid =
+    |items: &[InlineFlowItem<'_>]| Laid::with(Box::new(NARROWER), items, &[], Setting::default());
+  let text = "AV aA Vb";
+  let whole = laid(&[run(&style, text)]);
+  assert_eq!(whole.lines.size.width.round(), 27.0);
+  for cuts in [&[1][..], &[5], &[6], &[1, 6], &[1, 5, 6]] {
+    let cut = laid(&runs_cut_at(&style, text, cuts));
+    assert_eq!(cut.lines.size, whole.lines.size, "{cuts:?}");
+    assert_eq!(cut.positions(), whole.positions(), "{cuts:?}");
+    assert_eq!(boxes(&cut, 0, 8), boxes(&whole, 0, 8), "{cuts:?}");
+    for x in 0_u8..28 {
+      let caret = |laid: &Laid| laid.view().caret_from_point(f32::from(x), 5.0).byte;
+      assert_eq!(caret(&cut), caret(&whole), "{cuts:?} at {x}");
+    }
+  }
+  let other_line_height = laid(&[run(&style, "A"), run(&taller, "V")]);
+  assert_eq!(
+    other_line_height.runs(0),
+    [("A", 0.0, 5.0), ("V", 5.0, 1.0)]
+  );
+}
+
+#[test]
+fn right_to_left_text_of_one_font_has_the_same_positions_in_several_runs() {
+  let style = em();
+  let kerned = Kerned {
+    before: '\u{5d0}',
+    after: '\u{5d1}',
+    ems: -0.4,
+  };
+  let laid = |cuts: &[usize]| {
+    let items = runs_cut_at(&style, "\u{5d2}\u{5d0}\u{5d1}\u{5d2}", cuts);
+    let setting = Setting {
+      direction: Direction::Rtl,
+      ..at(50.0)
+    };
+    Laid::with(Box::new(kerned), &items, &[], setting)
+  };
+  let whole = laid(&[]);
+  let cut = laid(&[4]);
+  assert_eq!(
+    whole.runs(0),
+    [("\u{5d2}\u{5d0}\u{5d1}\u{5d2}", 34.0, 16.0)]
+  );
+  assert_eq!(
+    cut.runs(0),
+    [
+      ("\u{5d1}\u{5d2}", 34.0, 6.0),
+      ("\u{5d2}\u{5d0}", 40.0, 10.0)
+    ]
+  );
+  assert_eq!(cut.positions(), whole.positions());
+}
+
+#[test]
+fn text_with_something_between_or_in_another_font_is_measured_apart() {
+  let style = em();
+  let large = RunStyle {
+    font_size: 20.0,
+    ..em()
+  };
+  let preserved = |text| {
+    run_with(
+      &style,
+      text,
+      WhiteSpaceCollapse::Preserve,
+      BreakStyle::default(),
+    )
+  };
+  let last_run = |measurer, items: &[InlineFlowItem<'_>]| {
+    let laid = Laid::with(Box::new(measurer), items, &[], Setting::default());
+    laid.runs(0).last().map(|run| run.2)
+  };
+  let (before, after) = (run(&style, "A"), run(&style, "V"));
+  assert_eq!(last_run(NARROWER, &[before, after]), Some(1.0));
+  for apart in [
+    vec![before, open(&style, 5.0, 0.0), after, CLOSE],
+    vec![before, atom(VerticalAlign::Baseline), after],
+    vec![preserved("A\t"), after],
+    vec![before, preserved("\tV")],
+  ] {
+    assert_eq!(last_run(NARROWER, &apart), Some(5.0));
+  }
+  assert_eq!(last_run(NARROWER, &[before, run(&large, "V")]), Some(10.0));
+  let across_levels = Kerned {
+    after: '\u{5d0}',
+    ..NARROWER
+  };
+  assert_eq!(
+    last_run(across_levels, &[before, run(&style, "\u{5d0}")]),
+    Some(5.0)
+  );
 }
 
 #[test]

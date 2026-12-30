@@ -30,7 +30,7 @@ use super::font::TextMeasurer;
 use super::line::{ContentWidths, ItemKind, LineRequest, MeasuredLines};
 use super::paragraph::{MeasuredParagraph, Root};
 use super::query::{ContentEnd, LaidOut};
-use super::samples::EmSquares;
+use super::samples::{EmSquares, Kerned};
 use crate::layout_engine::geometry::Size;
 use crate::layout_engine::text::inline::edge::place_edges;
 use crate::layout_engine::text::inline::{
@@ -43,6 +43,12 @@ use crate::layout_engine::text::paragraph::tab::TabStops;
 use crate::layout_engine::text::paragraph::{
   BlockConstraint, BreakStyle, Direction, IndentKeywords, LineHeight, RunBreaking, RunStyle,
   TextAlign, TextSecurity, TextWrap, VerticalAlign, WhiteSpaceCollapse,
+};
+
+const NARROWER: Kerned = Kerned {
+  before: 'A',
+  after: 'V',
+  ems: -0.4,
 };
 
 fn family(name: &str) -> FontFamily {
@@ -144,6 +150,20 @@ fn at(width: f32) -> Setting {
     width: Some(width),
     ..Setting::default()
   }
+}
+
+fn runs_cut_at<'src>(
+  style: &'src RunStyle,
+  text: &'src str,
+  cuts: &[usize],
+) -> Vec<InlineFlowItem<'src>> {
+  let mut start = 0;
+  cuts
+    .iter()
+    .copied()
+    .chain([text.len()])
+    .map(|end| run(style, &text[core::mem::replace(&mut start, end)..end]))
+    .collect()
 }
 
 fn word_of(alphabet: &str, length: usize) -> String {
@@ -328,6 +348,22 @@ impl Laid {
       .filter(|item| matches!(item.kind, ItemKind::Text { .. }))
       .map(|item| (self.view().text_of(item), item.x, item.advance))
       .collect()
+  }
+
+  fn positions(&self) -> Vec<(usize, u32, f32)> {
+    let mut positions = Vec::new();
+    for line in 0..self.lines.lines.len() {
+      for item in self.lines.items(line) {
+        positions.extend(
+          (item.bytes.start..=item.bytes.end)
+            .filter(|&byte| self.paragraph.text().is_char_boundary(byte as usize))
+            .map(|byte| (line, byte, self.view().x_at(line, item, byte))),
+        );
+      }
+    }
+    positions.sort_by_key(|&(line, byte, _)| (line, byte));
+    positions.dedup();
+    positions
   }
 
   fn line_boxes(&self) -> Vec<(f32, f32, f32)> {

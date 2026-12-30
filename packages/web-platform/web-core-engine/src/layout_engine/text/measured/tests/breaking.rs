@@ -16,12 +16,6 @@ const WIDER: Kerned = Kerned {
   ems: 0.4,
 };
 
-const NARROWER: Kerned = Kerned {
-  before: 'A',
-  after: 'V',
-  ems: -0.4,
-};
-
 fn breaking(word_break: WordBreak, overflow_wrap: OverflowWrap) -> BreakStyle {
   BreakStyle {
     word_break,
@@ -50,6 +44,28 @@ fn a_line_whose_words_add_up_to_more_than_the_width_keeps_a_word_that_fits() {
   );
   assert_eq!(laid.texts(), ["aaA Vbb ", "cc"]);
   assert_eq!(laid.runs(0), [("aaA Vbb ", 0.0, 31.0)]);
+}
+
+#[test]
+fn text_of_one_font_has_the_same_lines_in_one_run_and_in_several() {
+  let style = em();
+  let text = "aaA Vbb AVA VAV ccA V";
+  for measurer in [WIDER, NARROWER] {
+    let laid = |cuts: &[usize], setting| {
+      let items = runs_cut_at(&style, text, cuts);
+      Laid::with(Box::new(measurer), &items, &[], setting)
+    };
+    for cuts in [&[3][..], &[4], &[3, 9], &[2, 4, 10, 14]] {
+      for width in 1_u8..120 {
+        let whole = laid(&[], at(f32::from(width)));
+        let cut = laid(cuts, at(f32::from(width)));
+        assert_eq!(cut.texts(), whole.texts(), "{cuts:?} at {width}");
+        assert_eq!(cut.positions(), whole.positions(), "{cuts:?} at {width}");
+      }
+      let widths = laid(cuts, Setting::default()).widths();
+      assert_eq!(widths, laid(&[], Setting::default()).widths(), "{cuts:?}");
+    }
+  }
 }
 
 #[test]

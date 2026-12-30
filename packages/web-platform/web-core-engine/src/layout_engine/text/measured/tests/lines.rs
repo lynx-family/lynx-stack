@@ -155,6 +155,27 @@ fn justification_widens_the_spaces_of_every_line_but_the_last() {
 }
 
 #[test]
+fn justification_widens_the_spaces_of_all_the_runs_of_a_line() {
+  let style = em();
+  let laid = |cuts: &[usize]| {
+    Laid::with(
+      Box::new(NARROWER),
+      &runs_cut_at(&style, "A V b ccccc", cuts),
+      &[],
+      aligned(TextAlign::Justify, 30.0),
+    )
+  };
+  let whole = laid(&[]);
+  assert_eq!(whole.texts(), ["A V b ", "ccccc"]);
+  assert_eq!(whole.lines.lines[0].word_gap, 7.0);
+  for cuts in [&[1][..], &[2], &[1, 3]] {
+    let cut = laid(cuts);
+    assert_eq!(cut.lines.lines[0].word_gap, 7.0, "{cuts:?}");
+    assert_eq!(cut.positions(), whole.positions(), "{cuts:?}");
+  }
+}
+
+#[test]
 fn alignment_changes_without_breaking_again() {
   let style = em();
   let mut laid = Laid::new(&[run(&style, "aa bb")], at(30.0));
@@ -312,4 +333,29 @@ fn a_run_ends_where_the_style_changes() {
     })
     .collect();
   assert_eq!(styles, [0, 1]);
+}
+
+#[test]
+fn text_measured_as_one_string_is_still_an_item_for_each_run() {
+  let style = em();
+  let laid = Laid::with(
+    Box::new(NARROWER),
+    &[run(&style, "aA"), run(&style, "V"), run(&style, "b")],
+    &[],
+    Setting::default(),
+  );
+  assert_eq!(
+    laid.runs(0),
+    [("aA", 0.0, 10.0), ("V", 10.0, 1.0), ("b", 11.0, 5.0)]
+  );
+  let items = laid.lines.items(0);
+  let styles: Vec<_> = items.iter().map(|item| item.kind).collect();
+  assert_eq!(
+    styles,
+    [0, 1, 2].map(|style| ItemKind::Text { style }),
+    "each item names its own run"
+  );
+  let total: f32 = items.iter().map(|item| item.advance).sum();
+  assert_eq!(total, laid.lines.lines[0].advance);
+  assert_eq!(total, 16.0);
 }

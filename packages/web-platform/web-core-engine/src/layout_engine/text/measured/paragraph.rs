@@ -33,6 +33,7 @@ use super::breaker::Place;
 use super::cache::{FontRef, Measures};
 use super::content::{Content, Edge, OBJECT, OBJECT_LEN, Objects, belongs_after, small};
 use super::font::{FontDescription, FontMetrics};
+use super::stretch;
 use super::vertical::{Extent, RootFont, used_line_height};
 use crate::layout_engine::geometry::Size;
 use crate::layout_engine::text::paragraph::tab::{TAB_SIZE, TabStops};
@@ -328,27 +329,10 @@ impl MeasuredParagraph {
   }
 
   pub(super) fn chunk_advances(&self, measures: &Measures) -> &[f32] {
-    let fonts = self.fonts(measures);
-    fonts.chunks.get_or_init(|| {
-      let strings: Vec<Option<(&FontRef, &str)>> = (0..small(self.chunks.len()))
-        .map(|index| {
-          let chunk = self.chunks[index as usize];
-          let segment = &self.segments[chunk.segment as usize];
-          let SegmentKind::Text { style } = segment.kind else {
-            return None;
-          };
-          Some((
-            fonts.runs[style as usize].at(segment.level),
-            self.slice(&(chunk.start..self.chunk_end(index))),
-          ))
-        })
-        .collect();
-      measures.prime(&mut strings.iter().copied().flatten().collect());
-      strings
-        .iter()
-        .map(|string| string.map_or(0.0, |(font, text)| measures.advance(font, text)))
-        .collect()
-    })
+    self
+      .fonts(measures)
+      .chunks
+      .get_or_init(|| stretch::measure_chunks(self, measures))
   }
 
   pub(super) fn root_font(&self, measures: &Measures) -> RootFont {

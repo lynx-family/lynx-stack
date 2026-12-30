@@ -6,8 +6,21 @@
 //! appears.
 //!
 //! A stretch is the part of one segment that is on one line, which for text is
-//! the longest piece of one style and one direction there. It is measured as
-//! one string, so its advance is the one the text has where it is drawn.
+//! the longest piece of one run and one direction there. A run says which
+//! source item its text came from, so two text nodes of one style are two
+//! stretches. The page draws them as one string all the same, and a pair of
+//! characters on two sides of the boundary can be kerned.
+//!
+//! So the unit of measurement is the group: the text stretches that follow
+//! each other on a line with nothing between them, in one direction and one
+//! font. A group is measured as one string. The advance of a member is the
+//! advance of that string up to the member's end without the part before the
+//! member, so the advances of the members add up to the one of the string. A
+//! stretch alone is a group of one string. Where only the sum is asked for, the
+//! members are merged first and one string is measured for the group.
+//!
+//! The chunks the breaker adds up are measured by the same rule, as far as a
+//! word goes: the parts of a word that is in several runs add up to the word.
 //!
 //! Every width a line reports is a sum over its stretches, and every width the
 //! breaker compares is the same sum with the hanging white space left out.
@@ -26,6 +39,7 @@ use core::ops::Range;
 use icu_properties::CodePointMapData;
 use icu_properties::props::BidiClass;
 
+use super::analysis::OPPORTUNITY;
 use super::breaker::Place;
 use super::cache::{FontRef, Measures};
 use super::content::{Edge, EdgeSide, small};
@@ -39,6 +53,7 @@ pub(super) struct Stretch {
   pub(super) bytes: Range<u32>,
   pub(super) level: u8,
   pub(super) advance: f32,
+  pub(super) measured_from: u32,
 }
 
 pub(super) fn between(paragraph: &MeasuredParagraph, start: Place, end: Place) -> Vec<Stretch> {
@@ -65,11 +80,13 @@ pub(super) fn between(paragraph: &MeasuredParagraph, start: Place, end: Place) -
     }
     let segment = &paragraph.segments[chunk.segment as usize];
     last = Some(chunk.segment);
+    let from = chunk.start.max(start.byte);
     stretches.push(Stretch {
       kind: segment.kind,
-      bytes: chunk.start.max(start.byte)..stop,
+      bytes: from..stop,
       level: segment.level,
       advance: 0.0,
+      measured_from: from,
     });
   }
   stretches
@@ -90,25 +107,104 @@ pub(super) fn shown_end(paragraph: &MeasuredParagraph, start: Place, end: Place)
   paragraph.place(chunk).max(start)
 }
 
-pub(super) fn shown_between(
+fn font_of<'a>(
+  paragraph: &'a MeasuredParagraph,
+  measures: &Measures,
+  stretch: &Stretch,
+) -> Option<&'a FontRef> {
+  let SegmentKind::Text { style } = stretch.kind else {
+    return None;
+  };
+  Some(paragraph.fonts(measures).runs[style as usize].at(stretch.level))
+}
+
+fn continues(
   paragraph: &MeasuredParagraph,
+  measures: &Measures,
+  before: &Stretch,
+  after: &Stretch,
+) -> bool {
+  before.bytes.end == after.bytes.start
+    && before.level == after.level
+    && font_of(paragraph, measures, before)
+      .zip(font_of(paragraph, measures, after))
+      .is_some_and(|(before, after)| before.is(after))
+}
+
+fn merged_between(
+  paragraph: &MeasuredParagraph,
+  measures: &Measures,
   start: Place,
   end: Place,
 ) -> Vec<Stretch> {
-  between(paragraph, start, shown_end(paragraph, start, end))
+  let mut stretches = between(paragraph, start, end);
+  stretches.dedup_by(|after, before| {
+    let continues = continues(paragraph, measures, before, after);
+    if continues {
+      before.bytes.end = after.bytes.end;
+    }
+    continues
+  });
+  stretches
 }
 
-pub(super) fn string_of<'a>(
+pub(super) fn find_groups(
+  paragraph: &MeasuredParagraph,
+  measures: &Measures,
+  stretches: &mut [Stretch],
+) {
+  for group in stretches.chunk_by_mut(|before, after| continues(paragraph, measures, before, after))
+  {
+    let from = group[0].bytes.start;
+    for stretch in group {
+      stretch.measured_from = from;
+    }
+  }
+}
+
+pub(super) fn shown_between(
+  paragraph: &MeasuredParagraph,
+  measures: &Measures,
+  start: Place,
+  end: Place,
+) -> Vec<Stretch> {
+  merged_between(paragraph, measures, start, shown_end(paragraph, start, end))
+}
+
+pub(super) fn string_through<'a>(
   paragraph: &'a MeasuredParagraph,
   measures: &Measures,
   stretch: &Stretch,
 ) -> Option<(&'a FontRef, &'a str)> {
-  let SegmentKind::Text { style } = stretch.kind else {
-    return None;
-  };
-  Some((
-    paragraph.fonts(measures).runs[style as usize].at(stretch.level),
-    paragraph.slice(&stretch.bytes),
+  let font = font_of(paragraph, measures, stretch)?;
+  let bytes = stretch.measured_from..stretch.bytes.end;
+  Some((font, paragraph.slice(&bytes)))
+}
+
+pub(super) fn part_advance(
+  paragraph: &MeasuredParagraph,
+  measures: &Measures,
+  font: &FontRef,
+  measured_from: u32,
+  bytes: &Range<u32>,
+) -> f32 {
+  let through = |byte| measures.advance(font, paragraph.slice(&(measured_from..byte)));
+  through(bytes.end) - through(bytes.start)
+}
+
+fn text_advance(
+  paragraph: &MeasuredParagraph,
+  measures: &Measures,
+  stretch: &Stretch,
+) -> Option<f32> {
+  let font = font_of(paragraph, measures, stretch)?;
+  let from = stretch.measured_from;
+  Some(part_advance(
+    paragraph,
+    measures,
+    font,
+    from,
+    &stretch.bytes,
   ))
 }
 
@@ -119,8 +215,8 @@ pub(super) fn prime_shown(
 ) {
   let mut wanted: Vec<_> = lines
     .iter()
-    .flat_map(|&(start, end)| shown_between(paragraph, start, end))
-    .filter_map(|stretch| string_of(paragraph, measures, &stretch))
+    .flat_map(|&(start, end)| shown_between(paragraph, measures, start, end))
+    .filter_map(|stretch| string_through(paragraph, measures, &stretch))
     .collect();
   measures.prime(&mut wanted);
 }
@@ -143,12 +239,12 @@ pub(super) fn advance_between(
   end: Place,
   indent: f32,
 ) -> f32 {
-  let mut stretches = between(paragraph, start, end);
+  let mut stretches = merged_between(paragraph, measures, start, end);
   if stretches.len() > 1 {
     measures.prime(
       &mut stretches
         .iter()
-        .filter_map(|stretch| string_of(paragraph, measures, stretch))
+        .filter_map(|stretch| string_through(paragraph, measures, stretch))
         .collect(),
     );
   }
@@ -195,13 +291,12 @@ pub(super) fn measure(
 ) {
   let mut tabs = false;
   for stretch in &mut *stretches {
-    stretch.advance = match string_of(paragraph, measures, stretch) {
-      Some((font, text)) => measures.advance(font, text),
-      None => fixed_advance(paragraph, stretch.kind).unwrap_or_else(|_| {
+    stretch.advance = text_advance(paragraph, measures, stretch).unwrap_or_else(|| {
+      fixed_advance(paragraph, stretch.kind).unwrap_or_else(|_| {
         tabs = true;
         0.0
-      }),
-    };
+      })
+    });
   }
   if !tabs {
     return;
@@ -214,6 +309,38 @@ pub(super) fn measure(
     }
     x += stretch.advance;
   }
+}
+
+pub(super) fn measure_chunks(paragraph: &MeasuredParagraph, measures: &Measures) -> Vec<f32> {
+  let mut pieces: Vec<Stretch> = Vec::with_capacity(paragraph.chunks.len());
+  for (index, chunk) in (0_u32..).zip(&paragraph.chunks) {
+    let segment = &paragraph.segments[chunk.segment as usize];
+    let mut piece = Stretch {
+      kind: segment.kind,
+      bytes: chunk.start..paragraph.chunk_end(index),
+      level: segment.level,
+      advance: 0.0,
+      measured_from: chunk.start,
+    };
+    if let Some(before) = pieces.last()
+      && chunk.hangs == paragraph.chunks[index as usize - 1].hangs
+      && !paragraph.analysis.has(chunk.start, OPPORTUNITY)
+      && continues(paragraph, measures, before, &piece)
+    {
+      piece.measured_from = before.measured_from;
+    }
+    pieces.push(piece);
+  }
+  measures.prime(
+    &mut pieces
+      .iter()
+      .filter_map(|piece| string_through(paragraph, measures, piece))
+      .collect(),
+  );
+  pieces
+    .iter()
+    .map(|piece| text_advance(paragraph, measures, piece).unwrap_or(0.0))
+    .collect()
 }
 
 pub(super) fn visual_order(paragraph: &MeasuredParagraph, stretches: &[Stretch]) -> Vec<usize> {
@@ -364,6 +491,7 @@ pub(super) fn reset_trailing_levels(paragraph: &MeasuredParagraph, stretches: &m
             let split = stretch.bytes.start + small(kept);
             let trailing = Stretch {
               bytes: split..stretch.bytes.end,
+              measured_from: split,
               ..stretch.clone()
             };
             stretch.bytes.end = split;

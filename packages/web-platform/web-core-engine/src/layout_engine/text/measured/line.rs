@@ -8,8 +8,10 @@
 //! one style and one direction, a preserved tab, an atomic box, an inline box
 //! edge, or the forced break that ends the line. Items are in visual order,
 //! from the left, and their advances add up to the line's. A run's natural
-//! advance is what the host measured for its text as one string;
-//! justification adds [`word_gap`](MeasuredLine::word_gap) after each of its
+//! advance is what its text has in the string the host measured, which can start
+//! in a run before it ([`stretch`](super::stretch)); the item keeps the byte
+//! where that string starts, so that a position in the run is measured in the
+//! same string. Justification adds [`word_gap`](MeasuredLine::word_gap) after each of its
 //! separators, except one that is the last thing the line shows.
 //!
 //! The level of an edge beside an atomic box is the one of the edge's own
@@ -60,6 +62,7 @@ pub(in crate::layout_engine::text) struct MeasuredItem {
   pub(in crate::layout_engine::text) x: f32,
   pub(in crate::layout_engine::text) advance: f32,
   pub(super) natural: f32,
+  pub(super) measured_from: u32,
   pub(super) separators: u32,
 }
 
@@ -207,19 +210,20 @@ impl MeasuredParagraph {
       .map(|line| {
         let mut stretches = stretch::between(self, line.start, line.end);
         stretch::reset_trailing_levels(self, &mut stretches);
+        stretch::find_groups(self, measures, &mut stretches);
         stretches
       })
       .collect();
     let shown: Vec<Vec<Stretch>> = broken
       .iter()
-      .map(|line| stretch::shown_between(self, line.start, line.content_end(self)))
+      .map(|line| stretch::shown_between(self, measures, line.start, line.content_end(self)))
       .collect();
     measures.prime(
       &mut stretches
         .iter()
         .chain(&shown)
         .flatten()
-        .filter_map(|stretch| stretch::string_of(self, measures, stretch))
+        .filter_map(|stretch| stretch::string_through(self, measures, stretch))
         .collect(),
     );
 
@@ -377,6 +381,7 @@ impl MeasuredParagraph {
         x: 0.0,
         advance: stretch.advance,
         natural: stretch.advance,
+        measured_from: stretch.measured_from,
       }
     }));
     MeasuredLine {
