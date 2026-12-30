@@ -1104,6 +1104,13 @@ export function createElementPapi(scope: object, host: ElementHost) {
   const placeholders: Map<number, Set<number>> = new Map();
 
   /**
+   * The list of each placeholder that was given a handle ([`handleIn`]), until that
+   * handle is collected: with it the cleanup finds the one set of `placeholders` the
+   * node may still be in.
+   */
+  const placeholderLists: Map<number, number> = new Map();
+
+  /**
    * Frees the element of a handle that is gone, and gives up what that handle
    * had registered.
    *
@@ -1127,7 +1134,11 @@ export function createElementPapi(scope: object, host: ElementHost) {
     (nodeId: number) => {
       handlesByNodeId.delete(nodeId);
       for (const nodes of globalNodes.values()) nodes.delete(nodeId);
-      for (const rows of placeholders.values()) rows.delete(nodeId);
+      const listId = placeholderLists.get(nodeId);
+      if (listId !== undefined) {
+        placeholders.get(listId)?.delete(nodeId);
+        placeholderLists.delete(nodeId);
+      }
       const rows = [...placeholders.get(nodeId) ?? []]
         .filter((row) => !handlesByNodeId.has(row));
       placeholders.delete(nodeId);
@@ -1614,6 +1625,7 @@ export function createElementPapi(scope: object, host: ElementHost) {
     const list = handleOf(parentNodeId);
     if (list === undefined) return undefined;
     const placeholder = createHandle(nodeId);
+    placeholderLists.set(nodeId, parentNodeId);
     adopt(list, placeholder);
     return placeholder;
   }
