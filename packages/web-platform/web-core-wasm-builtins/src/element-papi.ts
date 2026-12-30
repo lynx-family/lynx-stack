@@ -1873,23 +1873,6 @@ export function createElementPapi(scope: object, host: ElementHost) {
   }
 
   /**
-   * A list's element children right now, by node id.
-   *
-   * web-core reads `element.children`, a *live* `HTMLCollection`, at every
-   * step of its two `update-list-info` loops. Here one read is a host call
-   * so it is read once rather than at every
-   * step, which keeps a batch linear in the list's length. [`updateListInfo`]
-   * reads it for its removals alone and does not keep it in step with them:
-   * `removeAction`'s positions index the list as the batch found it, and the
-   * insertions' positions are the host's to resolve (`createPlaceholders`).
-   * [`fillAround`] reads it once per fill and keeps it in step with the cells
-   * it builds.
-   */
-  function listChildren(listNodeId: number): number[] {
-    return childElementIds(listNodeId);
-  }
-
-  /**
    * Has the host create a placeholder for each entry of a batch, at the entry's
    * position, and writes the entries' other platform info. The host reads each
    * position as an index into the list's element children as the placeholders
@@ -1934,9 +1917,9 @@ export function createElementPapi(scope: object, host: ElementHost) {
    */
   function watchPlaceholders(list: Handle): void {
     const watch = placeholders.get(nodeIdOf(list))?.size
-      ? addListener
-      : removeListener;
-    watch(list, CONTENT_VISIBILITY_EVENT, buildRevealedCell, undefined);
+      ? __AddEventListener
+      : __RemoveEventListener;
+    watch(list, CONTENT_VISIBILITY_EVENT, buildRevealedCell);
   }
 
   /**
@@ -2002,7 +1985,7 @@ export function createElementPapi(scope: object, host: ElementHost) {
    * by it, and one with none has the cell inserted before it and is freed at once.
    * Either way the list's children keep their
    * positions, with the cell where the placeholder was, so a caller holding
-   * the list's children ([`listChildren`]) keeps them in step by writing the
+   * the list's children keeps them in step by writing the
    * sign at `index`.
    */
   function buildCell(
@@ -2119,7 +2102,7 @@ export function createElementPapi(scope: object, host: ElementHost) {
       getAttribute(listNodeId, 'scroll-orientation') === 'horizontal';
     const ahead = Number(fields[horizontal ? 0 : 2]);
     const behind = Number(fields[horizontal ? 1 : 3]);
-    const children = listChildren(listNodeId);
+    const children = childElementIds(listNodeId);
     const at = children.indexOf(sign);
     const size = referenceSize(listNodeId, children, at, horizontal);
     if (size === undefined) {
@@ -2258,7 +2241,7 @@ export function createElementPapi(scope: object, host: ElementHost) {
    * platform info of a cell that stayed where it was.
    *
    * The list's children are read once per batch with removals
-   * ([`listChildren`]) rather than at every step, which keeps a batch linear
+   * rather than at every step, as web-core reads its live collection,, which keeps a batch linear
    * in the list's length. `removeAction` holds ascending indices into
    * the pre-removal list, so the i-th removal's `position - i` in the list as
    * it then stands is `position` in the list the batch started with. The
@@ -2284,7 +2267,7 @@ export function createElementPapi(scope: object, host: ElementHost) {
         return;
       }
       const rows = placeholders.get(listNodeId);
-      const children = removals.length > 0 ? listChildren(listNodeId) : [];
+      const children = removals.length > 0 ? childElementIds(listNodeId) : [];
       for (const position of removals) {
         const childNodeId = children[position];
         if (childNodeId === undefined) continue;
@@ -2369,8 +2352,6 @@ export function createElementPapi(scope: object, host: ElementHost) {
    *
    * `params` crosses as JSON text, and params that have none (a cycle, a
    * BigInt, a function) as `null`, which a method that needs params refuses.
-   * `boundingClientRect` reads none and is the frequent call, so it sends the
-   * empty string without serializing anything.
    *
    * The host may answer a promise of the finished result, which is returned
    * as it is: its `data` is already the object the caller receives.
@@ -2380,13 +2361,11 @@ export function createElementPapi(scope: object, host: ElementHost) {
     method: string,
     params: unknown,
   ): InvokeResult | Promise<InvokeResult> {
-    let text = '';
-    if (method !== 'boundingClientRect') {
-      try {
-        text = JSON.stringify(params ?? {}) ?? 'null';
-      } catch {
-        text = 'null';
-      }
+    let text = 'null';
+    try {
+      text = JSON.stringify(params ?? {}) ?? text;
+    } catch {
+      // Params with no JSON text.
     }
     const answer = callElementMethod(nodeIdOf(handle), method, text);
     if (answer instanceof Promise) return answer;
@@ -2682,15 +2661,18 @@ export function createElementPapi(scope: object, host: ElementHost) {
    * `addEventListener`, with the standard's identity of a listener: a second add
    * of the same callback for the same name and `capture` is ignored, its options
    * too. web-core files a callback under the type of the pass, and ignores what
-   * is no function.
+   * is no function. Its options `closure_type`, for the name of a background
+   * handler, and `bind_type`, for the `catch` forms, are not read: `__AddEvent`
+   * files either.
    */
-  function addListener(
-    handle: Handle,
+  function __AddEventListener(
+    element: unknown,
     eventName: unknown,
     callback: unknown,
-    options: ListenerOptions,
+    options?: ListenerOptions,
   ): undefined {
     if (typeof callback !== 'function') return undefined;
+    const handle = element as Handle;
     const name = String(eventName).toLowerCase();
     const type = options?.capture ? 'capture-bind' : 'bindevent';
     const filed = filedFor(handle, name);
@@ -2704,13 +2686,14 @@ export function createElementPapi(scope: object, host: ElementHost) {
   }
 
   /** `removeEventListener`, with the same identity. */
-  function removeListener(
-    handle: Handle,
+  function __RemoveEventListener(
+    element: unknown,
     eventName: unknown,
     callback: unknown,
-    options: ListenerOptions,
+    options?: ListenerOptions,
   ): undefined {
     if (typeof callback !== 'function') return undefined;
+    const handle = element as Handle;
     const name = String(eventName).toLowerCase();
     const type = options?.capture ? 'capture-bind' : 'bindevent';
     fileHandlers(
@@ -3208,29 +3191,6 @@ export function createElementPapi(scope: object, host: ElementHost) {
     Object.assign(event, membersOf(kind, name, values));
     openDispatch = { name, event, state, target };
     return walkSegment(openDispatch, steps, bubbles, mode);
-  }
-
-  /**
-   * The registration of the DOM standard ([`addListener`]). web-core's options
-   * `closure_type`, for the name of a background handler, and `bind_type`, for the
-   * `catch` forms, are not read: `__AddEvent` files either.
-   */
-  function __AddEventListener(
-    element: unknown,
-    eventName: unknown,
-    callback: unknown,
-    options?: ListenerOptions,
-  ): undefined {
-    return addListener(element as Handle, eventName, callback, options);
-  }
-
-  function __RemoveEventListener(
-    element: unknown,
-    eventName: unknown,
-    callback: unknown,
-    options?: ListenerOptions,
-  ): undefined {
-    return removeListener(element as Handle, eventName, callback, options);
   }
 
   /**
