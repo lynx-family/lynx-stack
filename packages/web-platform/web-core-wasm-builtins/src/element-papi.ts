@@ -564,7 +564,6 @@ const DISPATCH_END = 2;
 const DISPATCH_GLOBAL = 4;
 
 const OUTCOME_STOPPED = 1;
-const OUTCOME_REPLAN = 4;
 
 interface OpenDispatch {
   name: string;
@@ -2896,9 +2895,6 @@ export function createElementPapi(scope: object, host: ElementHost) {
    */
   let openDispatch: OpenDispatch | undefined;
 
-  /** Counts the registrations, which a dispatch the host planned before does not know. */
-  let listenerOpenEpoch = 0;
-
   /** What `handle` has filed for the event `name`. */
   function filedFor(handle: Handle, name: string): FiledHandler[] {
     return handle[handlersSymbol]?.get(name) ?? [];
@@ -2922,10 +2918,7 @@ export function createElementPapi(scope: object, host: ElementHost) {
     if (passes === before) return;
     const nodeId = nodeIdOf(handle);
     if (passes === 0) listenerClosed(nodeId, name);
-    else {
-      if ((passes & ~before) !== 0) listenerOpenEpoch += 1;
-      listenerOpened(nodeId, name, passes);
-    }
+    else listenerOpened(nodeId, name, passes);
     if ((passes & GLOBAL_PASS) === 0) {
       globalNodes.get(name)?.delete(nodeId);
     } else {
@@ -3380,7 +3373,6 @@ export function createElementPapi(scope: object, host: ElementHost) {
     mode: number,
   ): number {
     const { event, name, state } = session;
-    let replan = 0;
     let completed = false;
     try {
       for (let at = 0; at < steps.length && !state.stopped; at += 3) {
@@ -3389,7 +3381,6 @@ export function createElementPapi(scope: object, host: ElementHost) {
         const target = handleOf(steps[at + 1]!);
         if (handle === undefined || target === undefined) continue;
         const capture = (steps[at + 2]! & 1) !== 0;
-        const epochBefore = listenerOpenEpoch;
         runPass(
           session,
           handle,
@@ -3399,12 +3390,8 @@ export function createElementPapi(scope: object, host: ElementHost) {
             ? AT_TARGET
             : (capture ? CAPTURING_PHASE : BUBBLING_PHASE),
         );
-        if (listenerOpenEpoch !== epochBefore) {
-          replan = OUTCOME_REPLAN | ((steps[at + 2]! >>> 1) << 3);
-          break;
-        }
       }
-      if (replan === 0 && bubbles && (mode & DISPATCH_GLOBAL) !== 0) {
+      if (bubbles && (mode & DISPATCH_GLOBAL) !== 0) {
         for (const node of [...globalNodes.get(name) ?? []]) {
           const handle = handleOf(node);
           if (handle !== undefined) {
@@ -3417,11 +3404,9 @@ export function createElementPapi(scope: object, host: ElementHost) {
       event.eventPhase = NONE;
       event.currentTarget = null;
       if (!completed && state.stopped) listenerErrorStop(state.immediate);
-      if (!completed || ((mode & DISPATCH_END) !== 0 && replan === 0)) {
-        openDispatch = undefined;
-      }
+      if (!completed || (mode & DISPATCH_END) !== 0) openDispatch = undefined;
     }
-    return (state.stopped ? OUTCOME_STOPPED : 0) | replan;
+    return state.stopped ? OUTCOME_STOPPED : 0;
   }
 
   /**
