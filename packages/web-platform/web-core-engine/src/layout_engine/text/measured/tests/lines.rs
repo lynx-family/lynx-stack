@@ -4,10 +4,12 @@
 
 //! Line boxes, and where the items of a line are.
 
+use super::super::breaker::BreakReason;
 use super::super::font::FontMetrics;
+use super::super::stretch::advance_between;
 use super::super::vertical::Extent;
 use super::*;
-use crate::layout_engine::text::paragraph::TextWrap;
+use crate::layout_engine::text::paragraph::{OverflowWrap, TextWrap};
 
 fn aligned(align: TextAlign, width: f32) -> Setting {
   Setting { align, ..at(width) }
@@ -358,4 +360,59 @@ fn text_measured_as_one_string_is_still_an_item_for_each_run() {
   let total: f32 = items.iter().map(|item| item.advance).sum();
   assert_eq!(total, laid.lines.lines[0].advance);
   assert_eq!(total, 16.0);
+}
+
+#[test]
+fn a_soft_line_that_no_white_space_ends_hangs_by_exactly_nothing() {
+  let style = RunStyle {
+    font_size: 1.1,
+    ..em()
+  };
+  let anywhere = BreakStyle {
+    overflow_wrap: OverflowWrap::Anywhere,
+    ..BreakStyle::default()
+  };
+  let mut inexact = 0;
+  for (text, white_space, breaking) in [
+    (
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      WhiteSpaceCollapse::Collapse,
+      anywhere,
+    ),
+    (
+      "aaa-aaaaaa-aaaaaaaa-aaaaaa-aaaaa",
+      WhiteSpaceCollapse::Collapse,
+      BreakStyle::default(),
+    ),
+    (
+      "aa aaaaa  aaaaaaaa aaaaaa aaaaaa",
+      WhiteSpaceCollapse::BreakSpaces,
+      BreakStyle::default(),
+    ),
+  ] {
+    for cuts in [&[1][..], &[2], &[1, 5], &[2, 9], &[12, 17]] {
+      let mut start = 0;
+      let items: Vec<_> = cuts
+        .iter()
+        .copied()
+        .chain([text.len()])
+        .map(|end| {
+          let piece = &text[core::mem::replace(&mut start, end)..end];
+          run_with(&style, piece, white_space, breaking)
+        })
+        .collect();
+      for width in 10_u8..30 {
+        let laid = Laid::new(&items, at(f32::from(width)));
+        for line in &laid.lines.lines {
+          if line.reason != BreakReason::Soft {
+            continue;
+          }
+          let whole = advance_between(&laid.paragraph, &laid.measures, line.start, line.end, 0.0);
+          inexact += usize::from(line.advance != whole);
+          assert_eq!(line.hanging, 0.0, "{text:?} {cuts:?} at {width}");
+        }
+      }
+    }
+  }
+  assert!(inexact > 0, "a sum of parts differs from the whole");
 }

@@ -19,7 +19,8 @@
 //!
 //! White space at a line's end hangs: it has a place, but the line's box does
 //! not grow for it and alignment leaves it out. At a soft wrap all of it
-//! hangs. Before a forced break and at the end of the text, preserved white
+//! hangs, and when there is none the hanging advance is exactly zero: a sum of
+//! parts is not subtracted from the whole there. Before a forced break and at the end of the text, preserved white
 //! space hangs only as far as it overflows (CSS Text 3 §4.1.2), so with no
 //! width it counts in full.
 //!
@@ -424,6 +425,9 @@ impl MeasuredParagraph {
     available: Option<f32>,
   ) -> f32 {
     if line.reason == BreakReason::Soft {
+      if stretch::shown_end(self, line.start, line.end) == line.end {
+        return 0.0;
+      }
       let shown = stretch::shown_advance(self, measures, line.start, line.end, line.indent);
       return (advance - shown).max(0.0);
     }
