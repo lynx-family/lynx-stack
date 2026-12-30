@@ -7025,6 +7025,21 @@ describe('segmented dispatch protocol', () => {
     expect(seen[1]!.eventPhase).toBe(0);
   });
 
+  it('delivers nothing for a target whose handle was collected, in either segment', () => {
+    const { page } = tree();
+    const heard: unknown[] = [];
+    __AddEvent(page, 'global-bindEvent', 'tap', { type: 'worklet', value: {} });
+    (globalThis as { runWorklet?: unknown }).runWorklet = () => heard.push(1);
+    const segment = (mode: number, ...rest: unknown[]) =>
+      elementModule.__WebCoreWasmDispatchEvent(mode, 'tap', true, 0, ...rest);
+
+    expect(
+      segment(DISPATCH_BEGIN, 1, 999, 0, 1, 999, 999, 1, 0, DETAIL_EMPTY),
+    ).toBe(0);
+    expect(segment(DISPATCH_END | DISPATCH_GLOBAL, 0, 0)).toBe(0);
+    expect(heard).toEqual([]);
+  });
+
   it('mints a handleless placeholder target via parentId even with an intervening shadow slot', async () => {
     const { list, componentAtIndex, enqueueComponent } = listFixture(0);
     __SetAttribute(list, 'update-list-info', {
@@ -7099,7 +7114,7 @@ describe('segmented dispatch protocol', () => {
     expect(first).toBe(4 | (1 << 3));
 
     // Host rewinds after stepIndex 1, sees `outer`'s new listener at stepIndex 2,
-    // and resumes the same open event on `dispatchStack[0]`.
+    // and resumes the same open event.
     const second = elementModule.__WebCoreWasmDispatchEvent(
       DISPATCH_END | DISPATCH_GLOBAL,
       'tap',

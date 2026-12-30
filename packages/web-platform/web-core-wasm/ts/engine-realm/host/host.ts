@@ -179,8 +179,7 @@ export function createHost(
         if (call === undefined) break;
         let outcome: number | undefined;
         try {
-          const answer = entries().dispatchEvent(...(call as unknown[]));
-          outcome = typeof answer === 'number' ? answer : undefined;
+          outcome = entries().dispatchEvent(...(call as unknown[]));
         } catch (error) {
           reportThrown(error);
         }

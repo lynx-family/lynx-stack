@@ -25,7 +25,7 @@ export interface RealmEntries {
   runTimer(id: number): void;
   settleFuture(id: number, rejected: boolean, value: unknown): void;
   beginFrame(milliseconds: number): void;
-  dispatchEvent(...args: unknown[]): unknown;
+  dispatchEvent(...args: unknown[]): number;
 }
 
 export interface Startup {

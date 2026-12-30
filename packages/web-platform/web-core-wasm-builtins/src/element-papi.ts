@@ -828,9 +828,10 @@ interface OpenDispatch {
   name: string;
   event: DispatchedEvent;
   state: DispatchState;
-  firstTarget: number | undefined;
+  /** The target a `global-bindEvent` handler is given, which is outside the path. */
+  firstTarget: number;
   targetNodeId: number;
-  targetHandle: Handle | undefined;
+  targetHandle: Handle;
   delivered: boolean;
 }
 
@@ -883,7 +884,7 @@ interface DispatchedEvent {
   // milliseconds instead.
   timestamp: number;
   // web-core gives every event one, and fills it for `transition*` and
-  // `animation*` events alone ([`editingMembers`]); it is empty on every
+  // `animation*` events alone ([`membersOf`]); it is empty on every
   // other event. One per dispatch, like the event.
   params: Record<string, unknown>;
   stopPropagation: () => void;
@@ -1025,7 +1026,8 @@ function exposureDetail(
  *   `button`, `buttons`, `pointerId` and `pointerType`, each `undefined` for a
  *   shape without it, then four numbers per touch point (`identifier`, `x`, `y`
  *   and the `TOUCH_*` flags).
- * - `DETAIL_EMPTY`, `DETAIL_EXPOSURE`: nothing.
+ * - `DETAIL_EXPOSURE`, and the host's `DETAIL_EMPTY` (2), which nothing here asks
+ *   for: nothing.
  * - `DETAIL_KEY`: `key`, `code`, `repeat` and the `MODIFIER_*` bits.
  * - `DETAIL_CLONED`: the `detail` as a structured clone.
  * - `DETAIL_CONTENT_VISIBILITY`: `skipped`.
@@ -1033,7 +1035,6 @@ function exposureDetail(
  * - `DETAIL_PRESS`: the position, the client position and the page position.
  */
 const DETAIL_POSITION = 0;
-const DETAIL_EMPTY = 2;
 const DETAIL_EXPOSURE = 3;
 const DETAIL_KEY = 4;
 const DETAIL_CLONED = 8;
@@ -1055,8 +1056,8 @@ const MODIFIER_SHIFT = 8;
  */
 function extrasOf(pairs: unknown[]): EventDetail {
   const extras: Record<string, unknown> = {};
-  for (let at = 0; at + 1 < pairs.length; at += 2) {
-    extras[String(pairs[at])] = pairs[at + 1];
+  for (let at = 0; at < pairs.length; at += 2) {
+    extras[pairs[at] as string] = pairs[at + 1];
   }
   return extras as EventDetail;
 }
@@ -1080,9 +1081,8 @@ function extrasOf(pairs: unknown[]): EventDetail {
 function positionMembers(
   name: string,
   values: unknown[],
-): Record<string, number | string> | undefined {
-  const x = Number(values[0]);
-  const y = Number(values[1]);
+): Partial<DispatchedEvent> | undefined {
+  const [x, y, deltaX, deltaY, button, buttons, pointerId] = values as number[];
   const coordinates = {
     x,
     y,
@@ -1090,27 +1090,21 @@ function positionMembers(
     clientY: y,
     pageX: x,
     pageY: y,
-  };
-  if (values[2] !== undefined) {
-    return {
-      ...coordinates,
-      deltaX: Number(values[2]),
-      deltaY: Number(values[3]),
-    };
+  } as Partial<DispatchedEvent>;
+  if (deltaX !== undefined) {
+    return { ...coordinates, deltaX, deltaY } as Partial<DispatchedEvent>;
   }
-  if (values[4] === undefined) {
-    return undefined;
-  }
-  const members: Record<string, number | string> = {
-    ...coordinates,
-    button: Number(values[4]),
-    buttons: Number(values[5]),
-  };
-  if (name.startsWith('pointer')) {
-    members['pointerId'] = Number(values[6]);
-    members['pointerType'] = String(values[7]);
-  }
-  return members;
+  if (button === undefined) return undefined;
+  const members = { ...coordinates, button, buttons } as Partial<
+    DispatchedEvent
+  >;
+  return name.startsWith('pointer')
+    ? {
+      ...members,
+      pointerId,
+      pointerType: values[7],
+    } as Partial<DispatchedEvent>
+    : members;
 }
 
 /**
@@ -1118,20 +1112,17 @@ function positionMembers(
  * the host's `key` and `code` strings, `repeat`, and the modifier bitmask
  * unpacked into the four standard booleans.
  */
-function keyMembers(values: unknown[]): {
-  key: string;
-  code: string;
-  repeat: boolean;
-  altKey: boolean;
-  ctrlKey: boolean;
-  metaKey: boolean;
-  shiftKey: boolean;
-} {
-  const modifiers = Number(values[3]);
+function keyMembers(values: unknown[]): Partial<DispatchedEvent> {
+  const [key, code, repeat, modifiers] = values as [
+    string,
+    string,
+    boolean,
+    number,
+  ];
   return {
-    key: String(values[0]),
-    code: String(values[1]),
-    repeat: values[2] === true,
+    key,
+    code,
+    repeat,
     altKey: (modifiers & MODIFIER_ALT) !== 0,
     ctrlKey: (modifiers & MODIFIER_CTRL) !== 0,
     metaKey: (modifiers & MODIFIER_META) !== 0,
@@ -1174,7 +1165,7 @@ const TOUCH_CHANGED = 4;
  * finger — nothing observes the identity, and one object per finger is what
  * the lists mean.
  */
-function touchLists(numbers: unknown[]): {
+function touchLists(numbers: number[]): {
   touches: TouchPointValues[];
   targetTouches: TouchPointValues[];
   changedTouches: TouchPointValues[];
@@ -1185,11 +1176,15 @@ function touchLists(numbers: unknown[]): {
   const touches: TouchPointValues[] = [];
   const targetTouches: TouchPointValues[] = [];
   const changedTouches: TouchPointValues[] = [];
-  for (let at = 0; at + 3 < numbers.length; at += 4) {
-    const x = Number(numbers[at + 1]);
-    const y = Number(numbers[at + 2]);
+  for (let at = 0; at < numbers.length; at += 4) {
+    const [identifier, x, y, flags] = numbers.slice(at, at + 4) as [
+      number,
+      number,
+      number,
+      number,
+    ];
     const point: TouchPointValues = {
-      identifier: Number(numbers[at]),
+      identifier,
       x,
       y,
       pageX: x,
@@ -1197,7 +1192,6 @@ function touchLists(numbers: unknown[]): {
       clientX: x,
       clientY: y,
     };
-    const flags = Number(numbers[at + 3]);
     if (flags & TOUCH_ACTIVE) {
       touches.push(point);
     }
@@ -1221,21 +1215,55 @@ const PRESS_IDENTIFIER = 0;
  * `pageX` and `pageY`, which are the browser's own, from its viewport and its
  * document.
  */
-function pressMembers(numbers: unknown[]): Partial<DispatchedEvent> {
+function pressMembers(values: unknown[]): Partial<DispatchedEvent> {
+  const [x, y, clientX, clientY, pageX, pageY] = values as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
   const { touches, changedTouches } = touchLists([
     PRESS_IDENTIFIER,
-    numbers[0],
-    numbers[1],
+    x,
+    y,
     TOUCH_ACTIVE | TOUCH_CHANGED,
   ])!;
-  return {
-    touches,
-    changedTouches,
-    clientX: Number(numbers[2]),
-    clientY: Number(numbers[3]),
-    pageX: Number(numbers[4]),
-    pageY: Number(numbers[5]),
-  };
+  return { touches, changedTouches, clientX, clientY, pageX, pageY };
+}
+
+/** What a dispatch of one detail kind puts on its event beside the `detail`, or nothing. */
+function membersOf(
+  kind: unknown,
+  name: string,
+  values: unknown[],
+): Partial<DispatchedEvent> | undefined {
+  switch (kind) {
+    case DETAIL_POSITION:
+      return {
+        ...positionMembers(name, values),
+        ...touchLists(values.slice(8) as number[]),
+      };
+    case DETAIL_PRESS:
+      return pressMembers(values);
+    case DETAIL_KEY:
+      return keyMembers(values);
+    case DETAIL_CONTENT_VISIBILITY:
+      return { skipped: values[0] as boolean };
+    case DETAIL_ANIMATION:
+      // web-core's one `animation_type` for an animation and a transition;
+      // native Lynx tells them apart.
+      return {
+        params: {
+          animation_type: 'keyframe-animation',
+          animation_name: values[0],
+          new_animator: true,
+        },
+      };
+    default:
+      return undefined;
+  }
 }
 
 /**
@@ -1311,7 +1339,7 @@ interface ExposureRecordDetail {
  * equal — and both passes visit it. Every other step takes its phase from
  * the pass it belongs to.
  */
-function eventPhaseOf(node: number, target: unknown, phase: number): number {
+function eventPhaseOf(node: number, target: number, phase: number): number {
   if (node === target) {
     return AT_TARGET;
   }
@@ -3308,17 +3336,12 @@ export function createElementPapi(
     return undefined;
   }
 
-  const dispatchStack: (OpenDispatch | undefined)[] = [];
+  /**
+   * The dispatch the host has open. There is never a second one: the host
+   * begins each in an entry of its own, and a card cannot dispatch an event.
+   */
+  let openDispatch: OpenDispatch | undefined;
   let listenerOpenEpoch = 0;
-
-  function hasActiveDispatchFor(name: string): boolean {
-    for (let i = 0; i < dispatchStack.length; i += 1) {
-      if (dispatchStack[i]?.name === name) {
-        return true;
-      }
-    }
-    return false;
-  }
 
   /**
    * Reconciles what the host and this realm's global-bind registry know of one
@@ -3352,12 +3375,8 @@ export function createElementPapi(
       } else {
         (handle[kindsSymbol] ??= new Map()).set(name, kinds);
         listenerOpened(nodeIdOf(handle), name, kinds);
-        if (
-          (kinds & ~prevKinds & (KIND_BUBBLE | KIND_CAPTURE | KIND_GLOBAL))
-            !== 0
-          && hasActiveDispatchFor(name)
-        ) {
-          listenerOpenEpoch = (listenerOpenEpoch + 1) | 0;
+        if ((kinds & ~prevKinds) !== 0 && openDispatch?.name === name) {
+          listenerOpenEpoch += 1;
         }
       }
     }
@@ -3578,7 +3597,7 @@ export function createElementPapi(
    * An event's `target`/`currentTarget`: web-core's descriptor shape,
    * `{ dataset, id, uid }` plus the live handle.
    *
-   * `dataset` is [`datasetOf`]'s answer. Every worklet and every
+   * An empty `id` is reported as none. `dataset` is [`datasetOf`]'s answer. Every worklet and every
    * `__AddEventListener` closure sees it, which is what web-core's
    * `generateTargetObject` gives them; publishing to the background thread
    * reads the same object.
@@ -3605,7 +3624,7 @@ export function createElementPapi(
   ): TargetInfo {
     return {
       dataset: datasetOf(handle),
-      id: handle[idSymbol],
+      id: handle[idSymbol] || null,
       uid: nodeId,
       elementRefptr: handle,
     };
@@ -3681,7 +3700,7 @@ export function createElementPapi(
    *   as `boundingClientRect`'s answer derives them; `id` is the attribute,
    *   `""` when the element carries none (native's `_idSelector ?: @""`), and
    *   `dataset` the copy `__GetDataset` hands out, as `boundingClientRect`'s
-   *   answer carries it — `{}` in a realm that holds no handle for the target.
+   *   answer carries it.
    *   Read from the target at each dispatch, so a background handler receives
    *   values only.
    * - `layout`, a `text`'s: the host sends `lineCount`, `lines` — JSON text of
@@ -3692,20 +3711,17 @@ export function createElementPapi(
   function layoutDetailOf(
     name: string,
     extras: EventDetail,
-    nodeId: number,
+    handle: Handle,
   ): EventDetail {
     const values = extras as Record<string, unknown>;
     if (name === LAYOUT_CHANGE_EVENT) {
-      const left = Number(values['left'] ?? 0);
-      const top = Number(values['top'] ?? 0);
-      const width = Number(values['width'] ?? 0);
-      const height = Number(values['height'] ?? 0);
-      const handle = handleOf(nodeId);
+      const { left, top, width, height } = values as Record<
+        'left' | 'top' | 'width' | 'height',
+        number
+      >;
       return {
-        id: handle === undefined
-          ? (getAttribute(nodeId, 'id') ?? '')
-          : (handle[idSymbol] ?? ''),
-        dataset: handle === undefined ? {} : __GetDataset(handle),
+        id: handle[idSymbol] ?? '',
+        dataset: __GetDataset(handle),
         width,
         height,
         left,
@@ -3714,83 +3730,40 @@ export function createElementPapi(
         bottom: top + height,
       };
     }
-    if (name === TEXT_LAYOUT_EVENT && typeof values['lines'] === 'string') {
-      const flat = JSON.parse(values['lines']) as number[];
+    if (name === TEXT_LAYOUT_EVENT && 'lines' in values) {
+      const { lineCount, width, height } = values as Record<string, number>;
+      const flat = JSON.parse(values['lines'] as string) as number[];
       const lines = [];
-      for (let at = 0; at + 2 < flat.length; at += 3) {
+      for (let at = 0; at < flat.length; at += 3) {
         lines.push({
-          start: flat[at]!,
-          end: flat[at + 1]!,
-          ellipsisCount: flat[at + 2]!,
+          start: flat[at],
+          end: flat[at + 1],
+          ellipsisCount: flat[at + 2],
         });
       }
-      return {
-        lineCount: Number(values['lineCount'] ?? lines.length),
-        lines,
-        size: {
-          width: Number(values['width'] ?? 0),
-          height: Number(values['height'] ?? 0),
-        },
-      };
+      return { lineCount, lines, size: { width, height } } as EventDetail;
     }
     return extras;
   }
 
   /**
-   * The members one `DETAIL_CONTENT_VISIBILITY` or `DETAIL_ANIMATION`
-   * dispatch puts on its event:
-   * `ContentVisibilityAutoStateChangeEvent.skipped`; the `params` web-core
-   * gives an animation or a transition event, whose `animation_type` is one
-   * constant for both (native Lynx's tells a transition apart). Undefined for
-   * every other kind.
-   */
-  function editingMembers(
-    kind: number,
-    values: unknown[],
-  ): Partial<DispatchedEvent> | undefined {
-    if (kind === DETAIL_CONTENT_VISIBILITY) {
-      return { skipped: values[0] === true };
-    }
-    if (kind === DETAIL_ANIMATION) {
-      return {
-        params: {
-          animation_type: 'keyframe-animation',
-          animation_name: String(values[0]),
-          new_animator: true,
-        },
-      };
-    }
-    return undefined;
-  }
-
-  /**
    * The `detail` object one kind's numbers make, for an event at `target`.
    *
-   * `DETAIL_EMPTY` spends none and is web-core's `error` detail exactly.
-   * `DETAIL_KEY`'s values are the event's own members ([`keyMembers`]), and
-   * its `detail` is `{}` too.
-   * `DETAIL_EXPOSURE` spends none either: it is web-core's exposure detail,
-   * read off `target` itself — the event's own target, which the host resolved
-   * before it called, so its attributes answer — and is the only kind that
-   * reads the target at all.
-   * `DETAIL_PRESS` is `{x, y}` too; its other numbers are [`pressMembers`]'s.
-   * `DETAIL_POSITION` is `{x, y}` for a pointer or touch shape and `{}` for a
-   * wheel (native's); its other values are the event's own members
-   * ([`positionMembers`]) and the touch numbers ([`touchLists`]). Extras, when
-   * the host sends any, replace all of this.
+   * `DETAIL_EXPOSURE` is web-core's exposure detail, read off `target` itself —
+   * the event's own target, which the host resolved before it called, so its
+   * attributes answer — and is the only kind that reads the target at all.
+   * `DETAIL_CLONED` is the value the host sent.
+   * `DETAIL_PRESS` is `{x, y}`, and so is `DETAIL_POSITION` for a pointer or
+   * touch shape; for a wheel it is `{}`, native's. Every other kind has `{}`:
+   * what it carries is on the event itself ([`membersOf`]). Extras, when the
+   * host sends any, replace all of this.
    */
   function detailOf(
-    kind: number,
-    numbers: unknown[],
+    kind: unknown,
+    values: unknown[],
     target: number,
   ): EventDetail {
-    if (
-      kind === DETAIL_EMPTY || kind === DETAIL_KEY
-      || kind === DETAIL_CONTENT_VISIBILITY
-      || kind === DETAIL_ANIMATION
-    ) {
-      return {};
-    }
+    if (kind === DETAIL_CLONED) return values[0] as EventDetail;
     if (kind === DETAIL_EXPOSURE) {
       return exposureDetail(
         target,
@@ -3798,12 +3771,9 @@ export function createElementPapi(
         getAttribute(target, EXPOSURE_SCENE) ?? '',
       );
     }
-    // A wheel's `detail` is native's `{}`: its delta and position are the
-    // event's own members (`positionMembers`).
-    if (kind !== DETAIL_PRESS && numbers[2] !== undefined) {
-      return {};
-    }
-    return { x: Number(numbers[0]), y: Number(numbers[1]) };
+    const isPoint = kind === DETAIL_PRESS
+      || (kind === DETAIL_POSITION && values[2] === undefined);
+    return isPoint ? { x: values[0], y: values[1] } as EventDetail : {};
   }
 
   /**
@@ -3812,21 +3782,12 @@ export function createElementPapi(
    *
    * Derived from the descriptor rather than recomputed from the element, so a
    * background handler is told exactly what the local listeners of the same
-   * step were. An empty `id` attribute is reported as none, which is the value
-   * a background handler reads for an element carrying no id at all.
+   * step were.
    */
   function backgroundTargetInfo(
-    target: TargetInfo | null,
-  ): {
-    dataset: Record<string, unknown>;
-    id: string | null;
-    uid: number;
-  } | null {
-    if (target === null) {
-      return null;
-    }
-    const { elementRefptr: _handle, ...values } = target;
-    return { ...values, id: values.id || null };
+    { elementRefptr: _handle, ...values }: TargetInfo,
+  ): ExposureTarget {
+    return values;
   }
 
   /**
@@ -3850,7 +3811,7 @@ export function createElementPapi(
     return {
       ...rest,
       target: backgroundTargetInfo(event.target),
-      currentTarget: backgroundTargetInfo(event.currentTarget),
+      currentTarget: backgroundTargetInfo(event.currentTarget!),
     };
   }
 
@@ -3911,23 +3872,17 @@ export function createElementPapi(
    * `disexposure` is owed for it once its last listener goes.
    */
   function exposureRecordListener(event: DispatchedEvent): undefined {
-    const current = event.currentTarget;
-    if (current === null) {
-      return undefined;
-    }
+    const current = event.currentTarget!;
     const handle = current.elementRefptr as Handle;
     const { exposureID, exposureScene, appeared } = event
       .detail as unknown as ExposureRecordDetail;
-    const state = handle[exposureSymbol];
-    if (state !== undefined) {
-      state.exposed = appeared && exposureID !== null;
-    }
+    handle[exposureSymbol]!.exposed = appeared && exposureID !== null;
     queueExposureRecord(
       appeared ? exposureRecords : disexposureRecords,
       appeared ? 'exposure' : 'disexposure',
-      backgroundTargetInfo(current)!,
-      exposureID === null ? null : String(exposureID),
-      String(exposureScene),
+      backgroundTargetInfo(current),
+      exposureID,
+      exposureScene,
     );
     if (!appeared) {
       syncExposureListener(handle);
@@ -4034,21 +3989,13 @@ export function createElementPapi(
    * independent of shadow `<slot>` nodes on the event path.
    */
   function resolveFirstTarget(
-    values: readonly unknown[],
-    offset: number,
-    targetCount: number,
+    pairs: number[],
   ): [number, Handle] | undefined {
-    for (let i = 0; i < targetCount; i += 1) {
-      const candidate = Number(values[offset + 2 * i]);
-      const parentId = Number(values[offset + 2 * i + 1]);
-      const handle = handleOf(candidate) ?? (
-        handlelessPlaceholders.size > 0 && parentId > 0
-          ? placeholderHandle(parentId, candidate)
-          : undefined
-      );
-      if (handle !== undefined) {
-        return [candidate, handle];
-      }
+    for (let at = 0; at < pairs.length; at += 2) {
+      const candidate = pairs[at]!;
+      const handle = handleOf(candidate)
+        ?? placeholderHandle(pairs[at + 1]!, candidate);
+      if (handle !== undefined) return [candidate, handle];
     }
     return undefined;
   }
@@ -4060,7 +4007,7 @@ export function createElementPapi(
    * segment only the steps where this realm actually holds a registration for
    * `name`, in exact W3C execution order (capture root-inward, then bubble
    * target-outward), coalescing contiguous steps into one call whenever no
-   * observing `CustomElement` or other realm intervenes.
+   * observing `CustomElement` intervenes.
    *
    * An event that does not bubble runs its capture pass over the whole path, its
    * bubble pass at the target alone and no `global-bindEvent` handler, as in
@@ -4070,23 +4017,16 @@ export function createElementPapi(
    * `eventPhase` `NONE`.
    *
    * One `DispatchedEvent` serves every segment of a dispatch in this realm
-   * (stored on `dispatchStack[depth]` across multi-segment splits and cleared
-   * on `DISPATCH_END`). Returns a bitmask of `OUTCOME_STOPPED`,
-   * `OUTCOME_IMMEDIATE`, and `OUTCOME_REPLAN | (stepIndex << 3)`.
+   * ([`openDispatch`], across multi-segment splits and until `DISPATCH_END`).
+   * Returns a bitmask of `OUTCOME_STOPPED`, `OUTCOME_IMMEDIATE`, and `OUTCOME_REPLAN | (stepIndex << 3)`.
    */
   function walkSegment(
     session: OpenDispatch,
-    values: readonly unknown[],
-    stepsAt: number,
-    stepCount: number,
+    steps: number[],
     bubbles: boolean,
-    runGlobal: boolean,
-    isEnd: boolean,
-    depth: number,
+    mode: number,
   ): number {
     const { event, name, state } = session;
-    const prevSlot = dispatchStack[depth];
-    dispatchStack[depth] = session;
 
     const aim = (
       node: number,
@@ -4099,12 +4039,11 @@ export function createElementPapi(
       event.currentTarget = targetInfoForHandle(node, nodeHandle);
       if (target === session.targetNodeId) {
         if (session.delivered) {
-          event.target.dataset = datasetOf(session.targetHandle!);
+          event.target.dataset = datasetOf(session.targetHandle);
         }
       } else {
         session.targetNodeId = target;
-        const nextTargetHandle = handleOf(target)
-          ?? placeholderHandleOf(target);
+        const nextTargetHandle = handleOf(target);
         if (nextTargetHandle === undefined) {
           throw new Error(
             `no handle names element ${target}: the element ownership graph and the tree disagree`,
@@ -4118,22 +4057,18 @@ export function createElementPapi(
     };
 
     const runGlobalPass = (): undefined => {
-      const registered = globalNodes.get(name);
-      if (registered === undefined) {
-        return undefined;
-      }
-      for (const nodeId of [...registered]) {
+      for (const nodeId of [...globalNodes.get(name) ?? []]) {
         const handle = handleOf(nodeId);
         if (handle === undefined) {
           continue;
         }
-        const maps = handlersOf(handle);
+        const maps = handle[handlersSymbol];
         const published = maps?.[GLOBAL][STRING_HANDLER].get(name);
         const worklet = maps?.[GLOBAL][WORKLET_HANDLER].get(name);
         if (published === undefined && worklet === undefined) {
           continue;
         }
-        aim(nodeId, session.firstTarget ?? nodeId, NONE, handle);
+        aim(nodeId, session.firstTarget, NONE, handle);
         if (published !== undefined) {
           runEventHandler(published.handler, event);
         }
@@ -4149,31 +4084,20 @@ export function createElementPapi(
     let completed = false;
 
     try {
-      for (let i = 0; i < stepCount; i += 1) {
-        if (state.stopped) {
-          break;
-        }
-        const base = stepsAt + i * 3;
-        const node = Number(values[base]);
-        const target = Number(values[base + 1]);
-        const packed = Number(values[base + 2]);
+      for (let at = 0; at < steps.length && !state.stopped; at += 3) {
+        const [node, target, packed] = steps.slice(at, at + 3) as [
+          number,
+          number,
+          number,
+        ];
         const phase: 0 | 1 = (packed & 1) !== 0 ? CAPTURE : BUBBLE;
         const stepIndex = packed >>> 1;
         if (phase === BUBBLE && !bubbles && node !== target) {
           continue;
         }
-        const handle = handleOf(node) ?? placeholderHandleOf(node);
+        const handle = handleOf(node);
         if (handle === undefined) {
           continue;
-        }
-        if (
-          target !== session.targetNodeId
-          && handleOf(target) === undefined
-          && placeholderHandleOf(target) === undefined
-        ) {
-          throw new Error(
-            `no handle names element ${target}: the element ownership graph and the tree disagree`,
-          );
         }
         const staticMaps = handle[handlersSymbol]?.[STATIC];
         const published = staticMaps === undefined
@@ -4231,10 +4155,8 @@ export function createElementPapi(
           break;
         }
       }
-      if (!replanned && runGlobal && bubbles && globalNodes.has(name)) {
-        const savedImmediate = state.immediate;
+      if (!replanned && bubbles && (mode & DISPATCH_GLOBAL) !== 0) {
         runGlobalPass();
-        state.immediate = savedImmediate;
       }
       completed = true;
     } finally {
@@ -4245,12 +4167,8 @@ export function createElementPapi(
       if (!completed && state.stopped) {
         listenerErrorStop(state.immediate);
       }
-      if (!completed || (isEnd && !replanned)) {
-        if (dispatchStack.length > depth) {
-          dispatchStack.length = depth;
-        }
-      } else if (prevSlot !== undefined && dispatchStack[depth] === undefined) {
-        dispatchStack[depth] = prevSlot;
+      if (!completed || ((mode & DISPATCH_END) !== 0 && !replanned)) {
+        openDispatch = undefined;
       }
     }
 
@@ -4272,128 +4190,63 @@ export function createElementPapi(
    *
    * `extras` and `detail*` are present only when `mode & DISPATCH_BEGIN` is set;
    * continuation and closing segments reuse the open `DispatchedEvent` stored at
-   * `dispatchStack[mode >>> 3]`.
+   * [`openDispatch`], and find none where the opening one had no target with a
+   * handle: an element whose handle was collected and which the cleanup has not
+   * freed yet. It is out of the page, and nothing on its path has a handle either.
    */
   function dispatchHostEvent(
-    modeValue: unknown,
-    eventName: unknown,
-    bubbles: unknown,
-    timestamp: unknown,
+    mode: number,
+    eventName: string,
+    bubbles: boolean,
+    timestamp: number,
     ...rest: unknown[]
   ): number {
-    const mode = Number(modeValue ?? 0);
-    const isBegin = (mode & DISPATCH_BEGIN) !== 0;
-    const isEnd = (mode & DISPATCH_END) !== 0;
-    const runGlobal = (mode & DISPATCH_GLOBAL) !== 0;
-    const depth = mode >>> 3;
-    const isBubbling = Boolean(bubbles);
-    const name = String(eventName).toLowerCase();
+    const name = eventName.toLowerCase();
+    const targetsEnd = 1 + (rest[0] as number) * 2;
+    const stepsAt = targetsEnd + 1;
+    const stepsEnd = stepsAt + (rest[targetsEnd] as number) * 3;
+    const steps = rest.slice(stepsAt, stepsEnd) as number[];
+    if ((mode & DISPATCH_BEGIN) === 0) {
+      return openDispatch === undefined
+        ? 0
+        : walkSegment(openDispatch, steps, bubbles, mode);
+    }
 
-    let cursor = 0;
-    const targetCount = Number(rest[cursor++] ?? 0);
-    const targetsAt = cursor;
-    cursor += targetCount * 2;
-    const stepCount = Number(rest[cursor++] ?? 0);
-    const stepsAt = cursor;
-    cursor += stepCount * 3;
-
-    if (!isBegin) {
-      const session = dispatchStack[depth];
-      if (session === undefined) {
-        if (isEnd && dispatchStack.length > depth) {
-          dispatchStack.length = depth;
-        }
-        return 0;
+    const target = resolveFirstTarget(rest.slice(1, targetsEnd) as number[]);
+    if (target === undefined) {
+      if (steps.some((id, at) => at % 3 === 0 && handleOf(id))) {
+        throw new Error(
+          `no handle names the target of ${name}: the element ownership graph and the tree disagree`,
+        );
       }
-      return walkSegment(
-        session,
-        rest,
-        stepsAt,
-        stepCount,
-        isBubbling,
-        runGlobal,
-        isEnd,
-        depth,
-      );
-    }
-
-    const pairs = Number(rest[cursor++] ?? 0) * 2;
-    const extras = pairs > 0
-      ? extrasOf(rest.slice(cursor, cursor + pairs))
-      : undefined;
-    cursor += pairs;
-    const detailKind = rest[cursor++];
-    const detailNumbers = rest.slice(cursor);
-    const kind = Number(detailKind);
-    if (dispatchStack.length > depth) {
-      dispatchStack.length = depth;
-    }
-
-    const resolved = resolveFirstTarget(rest, targetsAt, targetCount);
-    const firstTarget = resolved?.[0];
-    const firstTargetHandle = resolved?.[1];
-    if (firstTarget === undefined && !isBubbling && stepCount === 0) {
       return 0;
     }
-    const targetNodeId = firstTarget ?? NaN;
-
-    const detail = extras !== undefined
-      ? layoutDetailOf(name, extras, targetNodeId)
-      : kind === DETAIL_CLONED
-      ? detailNumbers[0] as EventDetail
-      : detailOf(kind, detailNumbers, targetNodeId);
+    const [targetNodeId, targetHandle] = target;
+    const detailAt = stepsEnd + 1 + (rest[stepsEnd] as number) * 2;
+    const extras = rest.slice(stepsEnd + 1, detailAt);
+    const kind = rest[detailAt];
+    const values = rest.slice(detailAt + 1);
     const state: DispatchState = { stopped: false, immediate: false };
     const event = newEvent(
       name,
-      firstTargetHandle === undefined
-        ? (null as unknown as DispatchedEvent['target'])
-        : targetInfoForHandle(targetNodeId, firstTargetHandle),
-      detail,
-      Number(timestamp),
+      targetInfoForHandle(targetNodeId, targetHandle),
+      extras.length > 0
+        ? layoutDetailOf(name, extrasOf(extras), targetHandle)
+        : detailOf(kind, values, targetNodeId),
+      timestamp,
       state,
     );
-    const lists = kind === DETAIL_POSITION
-      ? touchLists(detailNumbers.slice(8))
-      : undefined;
-    if (lists !== undefined) {
-      Object.assign(event, lists);
-    }
-    if (kind === DETAIL_POSITION) {
-      const members = positionMembers(name, detailNumbers);
-      if (members !== undefined) {
-        Object.assign(event, members);
-      }
-    }
-    if (kind === DETAIL_PRESS) {
-      Object.assign(event, pressMembers(detailNumbers));
-    }
-    if (kind === DETAIL_KEY) {
-      Object.assign(event, keyMembers(detailNumbers));
-    }
-    const editing = editingMembers(kind, detailNumbers);
-    if (editing !== undefined) {
-      Object.assign(event, editing);
-    }
-
-    const session: OpenDispatch = {
+    Object.assign(event, membersOf(kind, name, values));
+    openDispatch = {
       name,
       event,
       state,
-      firstTarget,
+      firstTarget: targetNodeId,
       targetNodeId,
-      targetHandle: firstTargetHandle,
+      targetHandle,
       delivered: false,
     };
-    return walkSegment(
-      session,
-      rest,
-      stepsAt,
-      stepCount,
-      isBubbling,
-      runGlobal,
-      isEnd,
-      depth,
-    );
+    return walkSegment(openDispatch, steps, bubbles, mode);
   }
 
   /**
