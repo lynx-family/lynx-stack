@@ -482,10 +482,10 @@ export function createMainThreadRuntime(
    */
   function __LoadLepusChunk(
     path: string,
-    options: { dynamicComponentEntry?: string; chunkType?: number } = {},
+    options?: { dynamicComponentEntry?: string; chunkType?: number } | null,
   ) {
-    const entry = options.dynamicComponentEntry;
-    if (typeof entry === 'string' && cardURL(entry) !== __Card__) return false;
+    const entry = options?.dynamicComponentEntry;
+    if (entry && cardURL(entry) !== __Card__) return false;
     let body: Body;
     try {
       body = loadModuleSync(chunkURL(path, '__Card__'), '').value as Body;

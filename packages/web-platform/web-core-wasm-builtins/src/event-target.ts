@@ -5,11 +5,12 @@
 // The listeners of the contexts a card reaches through `lynx`
 // (`lynx.getEngine()`, `lynx.getJSContext()`).
 //
-// This is Lynx's `ContextProxy` and not the DOM's `EventTarget`: an event is a
-// plain object with a `type`, a listener is a function called with no
-// receiver, and there are no options, no propagation and no cancellation. The
-// Worker's own `EventTarget` takes only its own `Event`, so it cannot carry
-// one.
+// This is Lynx's `ContextProxy`: an event is a plain object with a `type`, a
+// listener is a function called with no receiver, and nothing propagates. The
+// Worker's own `EventTarget` takes only its own `Event`, so it cannot carry one.
+// A registration has the identity and the options it has in web-core, whose
+// contexts are the browser's `EventTarget`: the type, the function and `capture`,
+// with `once` and `signal`. A capturing listener is called before the others.
 //
 // A card can change the prototype of the class, so `createEventTargets` makes
 // it once per card.
@@ -21,6 +22,27 @@
 const eventTargetListeners = Symbol('eventTargetListeners');
 
 type Listener = (event: unknown) => unknown;
+
+interface Registration {
+  listener: Listener;
+  capture: boolean;
+  once: boolean;
+}
+
+/** What a listener is registered with; a boolean is `capture`. */
+export type ListenerOptions = boolean | null | {
+  capture?: boolean;
+  once?: boolean;
+  /** An `AbortSignal` of the Worker. */
+  signal?: {
+    readonly aborted: boolean;
+    addEventListener(type: 'abort', listener: () => void): void;
+  };
+};
+
+function captureOf(options: ListenerOptions | undefined): boolean {
+  return Boolean(typeof options === 'object' ? options?.capture : options);
+}
 
 /**
  * The error thrown where the standard throws a `DOMException`: an `Error`
@@ -38,9 +60,17 @@ export function hasEventListener(target: EventTarget, name: string): boolean {
 }
 
 export interface EventTarget {
-  readonly [eventTargetListeners]: Map<string, Listener[]>;
-  addEventListener(type: string, listener: Listener): void;
-  removeEventListener(type: string, listener: Listener): void;
+  readonly [eventTargetListeners]: Map<string, Registration[]>;
+  addEventListener(
+    type: string,
+    listener: Listener,
+    options?: ListenerOptions,
+  ): void;
+  removeEventListener(
+    type: string,
+    listener: Listener,
+    options?: ListenerOptions,
+  ): void;
   /** Answers native's `NotCanceled`. */
   dispatchEvent(event: { type: string; data?: unknown }): number;
 }
@@ -86,32 +116,61 @@ export function createEventTargets(): EventTargets {
   }
 
   class EventTarget {
-    readonly [eventTargetListeners] = new Map<string, Listener[]>();
+    readonly [eventTargetListeners] = new Map<string, Registration[]>();
 
-    addEventListener(type: string, listener: Listener): void {
-      const listeners = this[eventTargetListeners].get(type);
-      if (listeners === undefined) {
-        this[eventTargetListeners].set(type, [listener]);
-      } else if (!listeners.includes(listener)) {
-        listeners.push(listener);
+    addEventListener(
+      type: string,
+      listener: Listener,
+      options?: ListenerOptions,
+    ): void {
+      const { once = false, signal } = Object(options) as Exclude<
+        ListenerOptions,
+        boolean | null
+      >;
+      if (typeof listener !== 'function' || signal?.aborted) return;
+      const capture = captureOf(options);
+      const list = this[eventTargetListeners].get(type) ?? [];
+      if (
+        list.some((entry) =>
+          entry.listener === listener && entry.capture === capture
+        )
+      ) {
+        return;
       }
+      list.push({ listener, capture, once });
+      this[eventTargetListeners].set(type, list);
+      signal?.addEventListener('abort', () => {
+        this.removeEventListener(type, listener, capture);
+      });
     }
 
-    removeEventListener(type: string, listener: Listener): void {
-      const listeners = this[eventTargetListeners].get(type);
-      const index = listeners?.indexOf(listener) ?? -1;
-      if (listeners === undefined || index === -1) return;
-      listeners.splice(index, 1);
-      if (listeners.length === 0) this[eventTargetListeners].delete(type);
+    removeEventListener(
+      type: string,
+      listener: Listener,
+      options?: ListenerOptions,
+    ): void {
+      const capture = captureOf(options);
+      const list = this[eventTargetListeners].get(type)?.filter((entry) =>
+        entry.listener !== listener || entry.capture !== capture
+      );
+      if (list?.length) this[eventTargetListeners].set(type, list);
+      else this[eventTargetListeners].delete(type);
     }
 
     dispatchEvent(event: { type: string; data?: unknown }): number {
       const { type } = event;
-      // A snapshot prevents a listener added during this dispatch from running
-      // in it. Looking each entry up in the live list also honors removals made
-      // by an earlier callback.
-      for (const listener of [...this[eventTargetListeners].get(type) ?? []]) {
-        if (!this[eventTargetListeners].get(type)?.includes(listener)) continue;
+      const list = this[eventTargetListeners].get(type) ?? [];
+      // A copy, so a listener added during this dispatch does not run in it; one
+      // removed by an earlier listener is no longer in the live list.
+      for (
+        const entry of [
+          ...list.filter(({ capture }) => capture),
+          ...list.filter(({ capture }) => !capture),
+        ]
+      ) {
+        const { listener, capture, once } = entry;
+        if (!this[eventTargetListeners].get(type)?.includes(entry)) continue;
+        if (once) this.removeEventListener(type, listener, capture);
         try {
           listener(event);
         } catch (error) {

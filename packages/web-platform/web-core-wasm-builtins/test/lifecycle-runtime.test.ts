@@ -320,8 +320,15 @@ describe('main-thread lifecycle runtime', () => {
     // Without options it is a chunk of this page.
     moduleLoads.length = 0;
     expect(card.__LoadLepusChunk('worklet')).toBe(true);
-    expect(moduleLoads.map(([url]) => url)).toEqual([worklet]);
-    expect(ran).toHaveLength(4);
+    expect(card.__LoadLepusChunk('worklet', null)).toBe(true);
+    expect(card.__LoadLepusChunk('worklet', { dynamicComponentEntry: '' }))
+      .toBe(true);
+    expect(moduleLoads.map(([url]) => url)).toEqual([
+      worklet,
+      worklet,
+      worklet,
+    ]);
+    expect(ran).toHaveLength(6);
 
     // A chunk of another component is neither loaded nor run.
     moduleLoads.length = 0;

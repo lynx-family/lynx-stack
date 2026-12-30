@@ -42,6 +42,63 @@ describe('listener isolation', () => {
   });
 });
 
+describe('listener options, as those of web-core', () => {
+  it('has capture in the identity of a listener and calls the capturing ones first', () => {
+    const target = new eventTargets.EventTarget();
+    const order: string[] = [];
+    const both = () => {
+      order.push('both');
+    };
+    target.addEventListener('x', () => order.push('bubble'), null);
+    target.addEventListener('x', both, true);
+    target.addEventListener('x', both, { capture: true, once: true });
+    target.addEventListener('x', both, false);
+    target.dispatchEvent({ type: 'x' });
+    expect(order).toEqual(['both', 'bubble', 'both']);
+    order.length = 0;
+    target.removeEventListener('x', both, { capture: true });
+    target.dispatchEvent({ type: 'x' });
+    expect(order).toEqual(['bubble', 'both']);
+  });
+
+  it('removes a once listener before it runs, so it can add itself again', () => {
+    const target = new eventTargets.EventTarget();
+    let runs = 0;
+    const again = () => {
+      expect(hasEventListener(target, 'x')).toBe(false);
+      runs += 1;
+      if (runs === 1) target.addEventListener('x', again, { once: true });
+    };
+    target.addEventListener('x', again, { once: true });
+    target.dispatchEvent({ type: 'x' });
+    expect(runs).toBe(1);
+    target.dispatchEvent({ type: 'x' });
+    target.dispatchEvent({ type: 'x' });
+    expect(runs).toBe(2);
+    expect(hasEventListener(target, 'x')).toBe(false);
+  });
+
+  it('removes a listener when its signal aborts, and adds none for an aborted one', () => {
+    const target = new eventTargets.EventTarget();
+    const controller = new AbortController();
+    const { signal } = controller;
+    let runs = 0;
+    target.addEventListener('x', () => runs += 1, { signal });
+    target.dispatchEvent({ type: 'x' });
+    controller.abort();
+    target.addEventListener('x', () => runs += 1, { signal });
+    target.dispatchEvent({ type: 'x' });
+    expect(runs).toBe(1);
+    expect(hasEventListener(target, 'x')).toBe(false);
+  });
+
+  it('ignores a listener that is no function', () => {
+    const target = new eventTargets.EventTarget();
+    Reflect.apply(target.addEventListener, target, ['x', null]);
+    expect(hasEventListener(target, 'x')).toBe(false);
+  });
+});
+
 describe('native Lynx Context contract', () => {
   it('preserves FIFO and queued payload references until the structured clone copies the send', () => {
     const context = createCrossThreadContext(eventTargets);
