@@ -1676,6 +1676,12 @@ describe('__SetAttribute', () => {
     expect(mock.named('setAttribute').map(call => call.slice(2))).toEqual([
       ['markdown-style', '[object Object]'],
     ]);
+    // Under any other name the host is not asked for the tag.
+    mock.calls.length = 0;
+    __SetAttribute(view, 'content-range', [0, 10]);
+    expect(mock.calls).toEqual([
+      ['setAttribute', __GetElementUniqueID(view), 'content-range', '0,10'],
+    ]);
     // A value the property's `JSON.stringify` refuses throws, as there.
     const cyclic: { self: unknown } = { self: null };
     cyclic.self = cyclic;
