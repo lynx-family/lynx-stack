@@ -44,7 +44,6 @@
     "check:pointer-state": "node scripts/pointer-state-check.ts",
     "check:progress-animations": "node scripts/progress-animations-check.ts",
     "check:runtime": "node scripts/runtime-check.ts",
-    "check:text-width": "node scripts/text-width-check.ts",
     "check:web-view": "node scripts/web-view-check.ts",
     "test": "rstest run",
     "test:type": "tsc -b"

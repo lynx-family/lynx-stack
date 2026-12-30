@@ -218,7 +218,8 @@ What the page draws and the canvas does not measure:
 - the kerning of a letter with the space beside it, in a font that has it in a
   `kern` table alone. On macOS that is so in Times and Helvetica Neue: a text of
   40 characters and 6 spaces at 18 px in condensed Helvetica Neue is measured
-  3.3 px wider than it is drawn. `check:text-width` compares the widths.
+  3.3 px wider than it is drawn. `tests/web-core-wasm/text-width.spec.ts`
+  of `web-core-e2e` compares the widths.
 - the language of the page: Han characters may be measured in another system font
   than the one a page with a `lang` attribute draws them in.
 

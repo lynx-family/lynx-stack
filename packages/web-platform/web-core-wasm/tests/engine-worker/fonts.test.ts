@@ -4,7 +4,8 @@
 //
 // Whose font faces the engine's Worker has (`ts/engine-worker/fonts.ts`), with a
 // font set and a canvas that only record. That a face is measured as it is drawn
-// is checked in Chrome by `scripts/text-width-check.ts`.
+// is tested in Chrome by `tests/web-core-wasm/text-width.spec.ts` of
+// `web-core-e2e`.
 
 import { beforeEach, expect, it, rstest } from '@rstest/core';
 
