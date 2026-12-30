@@ -1218,7 +1218,7 @@ describe('__FirstElement, __LastElement, __NextElement and __GetParent', () => {
     expect(__NextElement(inner)).toBeNull();
   });
 
-  it('answer null for a parent whose handle was collected', () => {
+  it('answer null for a parent of the host that no handle names', () => {
     const child = __CreateView(0);
     const sibling = __CreateView(0);
     // 4242 is an element of the host that no handle names.
