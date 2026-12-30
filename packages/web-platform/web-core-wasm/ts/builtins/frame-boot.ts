@@ -2,7 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// A nested card's main-thread boot, inside the `ShadowRealm` child `frame.ts` created for a `frame` element.
+// A nested card's main-thread boot, inside the `ShadowRealm` child `frame.ts`
+// created for a `frame` element.
 //
 // It is the page's own boot, in the page's order, minus the `Document`: the
 // child shares the page realm's document, and its page is the nested page
