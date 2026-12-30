@@ -3,8 +3,7 @@
 What the main-thread script of a Lynx card finds by name in the experimental web
 runtime `@lynx-js/web-core-wasm`: the Lynx names (the Element PAPI, `lynx`,
 `SystemInfo`) and the standard globals of which a card needs a copy of its own
-(timers, `AbortController`, `EventTarget`, `console`). The package is private and
-not published.
+(the timers). The package is private and not published.
 
 All cards of a page run in one Worker, so each card has an object that stands for
 its global object, its scope. A module here is a function that makes the state of one

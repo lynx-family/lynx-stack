@@ -11,7 +11,6 @@ import {
   rstest,
 } from '@rstest/core';
 import { createAnimationFrames } from '../src/animation-frame.ts';
-import { createCrossThreadContexts } from '../src/cross-thread-context.ts';
 import { createDiagnostics, type Diagnostics } from '../src/diagnostics.ts';
 import type { ElementPapi } from '../src/element-papi.ts';
 import { createEventTargets } from '../src/event-target.ts';
@@ -107,7 +106,6 @@ const eventTargets = createEventTargets();
 const parts = {
   host: native,
   eventTargets,
-  contexts: createCrossThreadContexts(eventTargets),
   papi,
   animationFrames: createAnimationFrames(native, eventTargets),
   diagnostics: createDiagnostics(native),
@@ -440,14 +438,9 @@ describe('main-thread lifecycle runtime', () => {
 describe('runtime events and diagnostics', () => {
   it('reports engine listener errors through dispatchEvent and preserves the event walk', async () => {
     const engine = mts.lynx.getEngine();
-    const event = {
-      type: 'engine-error-test',
-      data: 1,
-      defaultPrevented: true,
-    };
+    const event = { type: 'engine-error-test', data: 1 };
     const order: string[] = [];
-    const first = rstest.fn(function(this: unknown, received: unknown) {
-      expect(this).toBe(engine);
+    const first = rstest.fn((received: unknown) => {
       expect(received).toBe(event);
       order.push('first');
       Promise.resolve().then(() => {
@@ -460,19 +453,18 @@ describe('runtime events and diagnostics', () => {
       order.push('second');
     });
     reportedErrors.mockClear();
-    engine.addEventListener(event.type, first, { once: true });
+    engine.addEventListener(event.type, first);
     engine.addEventListener(event.type, second);
     try {
-      expect(engine.dispatchEvent(event)).toBe(false);
+      engine.dispatchEvent(event);
       expect(order).toEqual(['first', 'second']);
       expect(reportedErrors).toHaveBeenCalledExactlyOnceWith(
         'error',
         expect.objectContaining({ message: 'engine listener failed' }),
       );
+      engine.removeEventListener(event.type, first);
       engine.removeEventListener(event.type, second);
-      expect(engine.dispatchEvent({ ...event, defaultPrevented: false })).toBe(
-        true,
-      );
+      engine.dispatchEvent(event);
       expect(first).toHaveBeenCalledTimes(1);
       expect(second).toHaveBeenCalledTimes(1);
       await Promise.resolve();

@@ -47,8 +47,6 @@ interface ScheduledTimer {
   repeats: boolean;
 }
 
-export type RealmTimers = ReturnType<typeof createRealmTimers>;
-
 /** Makes the timers of one card and puts the four globals on its `scope`. */
 export function createRealmTimers(
   scope: object,
@@ -82,16 +80,6 @@ export function createRealmTimers(
     if (scheduled.delete(key)) {
       clearTimer(key);
     }
-    return undefined;
-  }
-
-  /**
-   * A one-shot task on the realm's timer schedule that no global names, for
-   * the modules here whose standard waits on a timer (`AbortSignal.timeout`):
-   * a card that replaces `setTimeout` does not change them.
-   */
-  function runAfter(delay: number, task: () => void): undefined {
-    start(task, delay, [], false);
     return undefined;
   }
 
@@ -130,6 +118,5 @@ export function createRealmTimers(
 
   return {
     __WebCoreWasmRunTimer,
-    runAfter,
   };
 }

@@ -2417,9 +2417,7 @@ export function createElementPapi(
    * `componentAtIndex` appends a cell it builds (ReactLynx's `list.ts:202`)
    * and answers a reused one detached. A placeholder with a handle is replaced
    * by it (`replaceElement`) and disowned, so once script lets go nothing holds
-   * it but a listener registered on it with a `signal`, which keeps it
-   * reachable from that signal until the listener is removed or the signal
-   * aborts ([`listenersSymbol`]). One with none — the run [`fillAround`]
+   * it. One with none — the run [`fillAround`]
    * builds, unless script was handed it meanwhile, `componentAtIndex`
    * included — has the cell inserted before it and is freed at once
    * ([`releasePlaceholder`]). Either way the list's children keep their

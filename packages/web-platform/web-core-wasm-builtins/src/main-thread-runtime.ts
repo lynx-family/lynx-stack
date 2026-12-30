@@ -21,14 +21,11 @@
 // This is not an Element PAPI implementation: every `__*` element member
 // belongs to element-papi.ts, and background-thread-only bindings such as
 // `lynxCoreInject` do not belong in this realm.
-//
-// `EventTarget` is given rather than defined here, because other built-ins
-// (`abort.ts`, `cross-thread-context.ts`) need the same class.
 
 import type { BackgroundCalls } from './background-calls.js';
 import type { AnimationFrames } from './animation-frame.js';
 import { type BundleHandle, createBundleFetches } from './bundle-fetch.js';
-import type { CrossThreadContexts } from './cross-thread-context.js';
+import { createCrossThreadContext } from './cross-thread-context.js';
 import type { Diagnostics } from './diagnostics.js';
 import type { ElementPapi, ExposureRecord } from './element-papi.js';
 import { type EventTargets, hasEventListener } from './event-target.js';
@@ -75,7 +72,6 @@ function isElementPAPIName(name: string): boolean {
 export interface MainThreadParts {
   host: WebCoreWasmNative;
   eventTargets: Pick<EventTargets, 'EventTarget' | 'installExceptionReporter'>;
-  contexts: CrossThreadContexts;
   papi: ElementPapi;
   animationFrames: AnimationFrames;
   diagnostics: { reportError: Diagnostics['reportError']; console: unknown };
@@ -93,7 +89,6 @@ export function createMainThreadRuntime(
   {
     host,
     eventTargets,
-    contexts,
     papi,
     animationFrames,
     diagnostics,
@@ -101,7 +96,6 @@ export function createMainThreadRuntime(
   }: MainThreadParts,
 ) {
   const { EventTarget, installExceptionReporter } = eventTargets;
-  const { createCrossThreadContext } = contexts;
   const { cancelAnimationFrame, clearAnimationFrames, requestAnimationFrame } =
     animationFrames;
   const { reportError: _ReportError, console } = diagnostics;
@@ -150,7 +144,7 @@ export function createMainThreadRuntime(
   }
 
   const coreContext = createContextSink();
-  const jsContext = createCrossThreadContext('CoreContext');
+  const jsContext = createCrossThreadContext(eventTargets);
   const nativeContext = createContextSink();
   // A plain EventTarget: per-listener isolation is EventTarget's own, and the
   // reporter installed above is this realm's. Promise jobs a listener schedules

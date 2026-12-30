@@ -1083,7 +1083,7 @@ edits of the call, is of one moment. The answers are the card's:
     rspack 2.3.7 and Vite 7.3.6, 2026-12-24). One that merged the glue into a
     chunk would give every instance the variables of the first.
   - A card can read the `name` of a function or a class it is given, such as that of
-    `AbortController`. A bundler that shortens names changes what the card reads, so
+    `setTimeout`. A bundler that shortens names changes what the card reads, so
     `rsbuild.config.ts` keeps the names of functions and classes.
   - The Worker's half of the inspector (`web-core-wasm-inspector.js` beside the
     Worker) is a dynamic import of the Worker's file, made for a page that uses the

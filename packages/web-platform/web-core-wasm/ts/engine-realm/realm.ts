@@ -31,9 +31,7 @@
 // names the card right after boot starts.
 
 import {
-  createAbort,
   createAnimationFrames,
-  createCrossThreadContexts,
   createElementPapi,
   createEventTargets,
   createMainThreadRuntime,
@@ -75,11 +73,9 @@ export function createRealm(
   host: RealmHost,
 ): Realm {
   const eventTargets = createEventTargets();
-  const contexts = createCrossThreadContexts(eventTargets);
   const diagnostics = createWorkerDiagnostics(host, cardHost.natives.console);
   const futures = createRealmFutures(host);
   const timers = createRealmTimers(scope, host);
-  createAbort(scope, eventTargets, timers);
   const animationFrames = createAnimationFrames(host, eventTargets);
   const papi = createElementPapi(scope, host, {
     __WebCoreWasmPublishEvent: (...event) => {
@@ -94,7 +90,6 @@ export function createRealm(
     {
       host,
       eventTargets,
-      contexts,
       papi,
       animationFrames,
       diagnostics,
