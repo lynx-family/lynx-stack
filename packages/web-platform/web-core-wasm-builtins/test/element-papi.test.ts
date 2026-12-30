@@ -14,7 +14,6 @@ import { beforeEach, describe, expect, it, rstest } from '@rstest/core';
 import {
   createElementPapi,
   CSSStyleValue,
-  type ElementFrames,
   type ElementHost,
   type ElementPapi,
   type ElementRuntime,
@@ -47,31 +46,9 @@ function recordingRuntime(native: MockWebCoreWasm): ElementRuntime {
   };
 }
 
-// A frame's `src` load and its `data`/`global-props` are
-// `frame.ts`'s, tested in frame.test.ts; here each is the one call
-// `__SetAttribute` makes, recorded with the mock's calls.
-function recordingFrames(native: MockWebCoreWasm): ElementFrames {
-  return {
-    frameSourceChanged(handle, frameId, src) {
-      native.calls.push(['frameSourceChanged', handle, frameId, src]);
-    },
-    frameDataChanged(handle, name, json) {
-      native.calls.push(['frameDataChanged', handle, name, json]);
-    },
-    frameConnectionChanged(handle, frameId, connected) {
-      native.calls.push(['frameConnectionChanged', handle, frameId, connected]);
-    },
-  };
-}
-
 /** The PAPI of a fresh realm over `native`, whose global is Node's. */
 function createPapi(native: MockWebCoreWasm = mock): ElementPapi {
-  return createElementPapi(
-    globalThis,
-    native,
-    recordingRuntime(native),
-    recordingFrames(native),
-  );
+  return createElementPapi(globalThis, native, recordingRuntime(native));
 }
 
 /**
@@ -835,13 +812,9 @@ describe('installation', () => {
         // Not a PAPI member: the lifecycle export the boot module
         // constructs, which is no name a card has.
         'Document',
-        // Nor these four: `frame-boot.ts` chooses a frame realm's page
-        // root, stops its exposure and waits for its last exposure records
-        // with them, `main-thread-runtime.ts`'s `lynx` switches the realm's exposure
-        // with the second, and the host's tests find a handle by its id.
-        '__WebCoreWasmUsePageRoot',
+        // Nor these: `main-thread-runtime.ts`'s `lynx` switches the realm's
+        // exposure with the first, and the host's tests find a handle by its id.
         '__WebCoreWasmSwitchExposure',
-        '__WebCoreWasmAfterExposureRecords',
         '__WebCoreWasmHandleOf',
       ].sort(),
     );
@@ -971,17 +944,6 @@ describe('__CreatePage', () => {
     expect(first).toBeTypeOf('object');
     expect(second).toBe(first);
     expect(mock.named('createPage')).toHaveLength(2);
-  });
-
-  it('refuses a page root once the realm\'s page is chosen', () => {
-    const page = __CreatePage('card', 0);
-    expect(() => elementModule.__WebCoreWasmUsePageRoot(99)).toThrow(TypeError);
-    expect(__CreatePage('card', 0)).toBe(page);
-    expect(
-      elementModule.__WebCoreWasmHandleOf(
-        elementModule.__GetElementUniqueID(page) as number,
-      ),
-    ).toBe(page);
   });
 
   it('ignores its arguments entirely', () => {
@@ -1752,92 +1714,7 @@ describe('__SetAttribute', () => {
     ]);
   });
 
-  it('hands a frame\'s src to frame.ts after the native write', () => {
-    const frame = __CreateFrame(0);
-    const named = __CreateElement('frame', 0);
-    const view = __CreateView(0);
-    mock.calls.length = 0;
-
-    __SetAttribute(frame, 'src', 'app:///child.web.bundle');
-    __SetAttribute(named, 'src', 7);
-    __SetAttribute(frame, 'src', null);
-    // Only a frame's `src` is a load; another name, or another tag, is not.
-    __SetAttribute(frame, 'title', 'x');
-    __SetAttribute(view, 'src', 'app:///child.web.bundle');
-    expect(mock.calls).toEqual([
-      ['setAttribute', 3, 'src', 'app:///child.web.bundle'],
-      ['frameSourceChanged', frame, 3, 'app:///child.web.bundle'],
-      ['setAttribute', 4, 'src', '7'],
-      ['frameSourceChanged', named, 4, '7'],
-      ['removeAttribute', 3, 'src'],
-      ['frameSourceChanged', frame, 3, null],
-      ['setAttribute', 3, 'title', 'x'],
-      ['setAttribute', 5, 'src', 'app:///child.web.bundle'],
-    ]);
-  });
-
-  it('files the frame connection listener on every frame, where no app can list or remove it', () => {
-    mock.calls.length = 0;
-    const frame = __CreateFrame(0);
-    const named = __CreateElement('frame', 0);
-    __CreateView(0);
-    const rows = mock.calls.filter(([name]) =>
-      String(name).startsWith('listener')
-    );
-    expect(rows).toEqual([
-      ['listenerOpened', 3, 'web-core-wasm:frameconnected', 1],
-      ['listenerOpened', 3, 'web-core-wasm:framedisconnected', 1],
-      ['listenerOpened', 4, 'web-core-wasm:frameconnected', 1],
-      ['listenerOpened', 4, 'web-core-wasm:framedisconnected', 1],
-    ]);
-
-    mock.calls.length = 0;
-    const listener = () => {};
-    __AddEventListener(frame, 'web-core-wasm:frameconnected', listener, {});
-    __RemoveEventListener(frame, 'web-core-wasm:frameconnected', listener, {});
-    // An app removal under the internal name names no listener of the
-    // app's, and takes nothing away.
-    __RemoveEventListener(
-      named,
-      'web-core-wasm:framedisconnected',
-      listener,
-      {},
-    );
-    expect(mock.calls.filter(([name]) => String(name).startsWith('listener')))
-      .toEqual([]);
-    expect(__GetEvents(frame)).toEqual([]);
-  });
-
-  it('hands a frame\'s connection events to frame.ts, a detached frame\'s included', () => {
-    const page = __CreatePage('card', 0);
-    const frame = __CreateFrame(0);
-    __AppendElement(page, frame);
-    const id = __GetElementUniqueID(frame);
-    mock.calls.length = 0;
-
-    // As the host dispatches them: at the frame, not bubbling, no detail.
-    dispatch(
-      [frame, page],
-      'web-core-wasm:frameconnected',
-      { empty: true },
-      undefined,
-      false,
-    );
-    __RemoveElement(page, frame);
-    dispatch(
-      [frame],
-      'web-core-wasm:framedisconnected',
-      { empty: true },
-      undefined,
-      false,
-    );
-    expect(mock.named('frameConnectionChanged')).toEqual([
-      ['frameConnectionChanged', frame, id, true],
-      ['frameConnectionChanged', frame, id, false],
-    ]);
-  });
-
-  it('writes a frame\'s data and global-props as JSON text and hands that text to frame.ts', () => {
+  it('writes a frame\'s data and global-props as JSON text', () => {
     // ReactLynx passes each as the object itself; web-core's nested
     // `lynx-view` takes the object through its `data`/`globalProps`
     // properties, and here the attribute holds its JSON text.
@@ -1851,26 +1728,20 @@ describe('__SetAttribute', () => {
       mock.calls.length = 0;
       __SetAttribute(frame, name, data);
       __SetAttribute(frame, name, '{"label":"as written"}');
-      // Anything else is handed over as its text, for `frame.ts` to refuse.
       __SetAttribute(frame, name, 3);
       __SetAttribute(frame, name, [1]);
       __SetAttribute(frame, name, null);
       expect(mock.calls.filter(call => call[0] !== 'tagName'), name).toEqual([
         ['setAttribute', 3, name, json],
-        ['frameDataChanged', frame, name, json],
         ['setAttribute', 3, name, '{"label":"as written"}'],
-        ['frameDataChanged', frame, name, '{"label":"as written"}'],
         ['setAttribute', 3, name, '3'],
-        ['frameDataChanged', frame, name, '3'],
         ['setAttribute', 3, name, '[1]'],
-        ['frameDataChanged', frame, name, '[1]'],
         ['removeAttribute', 3, name],
-        ['frameDataChanged', frame, name, null],
       ]);
       __SetAttribute(frame, name, data);
       expect(elementModule.__GetAttributeByName(frame, name), name).toBe(json);
     }
-    // Any other element has no such property, and no frame to tell.
+    // Any other element has no such property.
     mock.calls.length = 0;
     __SetAttribute(view, 'data', data);
     __SetAttribute(view, 'global-props', data);
@@ -3518,35 +3389,6 @@ describe('__AddEvent', () => {
       ['leaf', null],
       ['leaf', 'level-0'],
     ]);
-  });
-
-  it('lazily reads and caches a pre-existing host page root id once', () => {
-    const hostPageId = 2;
-    mock.setAttribute(hostPageId, 'id', 'host-page');
-    elementModule.__WebCoreWasmUsePageRoot(hostPageId);
-    const page = __CreatePage('card', 0);
-    const seen: (string | null)[] = [];
-    __AddEventListener(page, 'tap', (event: ListenerEvent) => {
-      seen.push(event.target.id);
-    }, {});
-
-    mock.calls.length = 0;
-    dispatch([page], 'tap');
-    expect(mock.named('getAttribute')).toEqual([[
-      'getAttribute',
-      hostPageId,
-      'id',
-    ]]);
-
-    mock.calls.length = 0;
-    dispatch([page], 'tap');
-    expect(mock.named('getAttribute')).toEqual([]);
-
-    __SetID(page, 'updated-page');
-    mock.calls.length = 0;
-    dispatch([page], 'tap');
-    expect(mock.named('getAttribute')).toEqual([]);
-    expect(seen).toEqual(['host-page', 'host-page', 'updated-page']);
   });
 
   it('reflects mid-bubble dataset mutations, syncs __SetID for currentTarget, and isolates in-place dataset edits', () => {
@@ -5587,39 +5429,6 @@ describe('exposure', () => {
     ]);
   });
 
-  it('runs an after-records callback once the next flush scheduled after it has sent its lists', async () => {
-    const { outer, inner } = tree();
-    __SetAttribute(inner, 'exposure-id', 'card-7');
-    __SetAttribute(outer, 'exposure-id', 'outer');
-    const order: string[] = [];
-    const sentSoFar = () => String(sent().length);
-
-    // Nothing is queued: the callback waits for a flush that has not been
-    // scheduled yet, and no time passing runs it.
-    elementModule.__WebCoreWasmAfterExposureRecords(() =>
-      order.push(`first after ${sentSoFar()}`)
-    );
-    await flush();
-    expect(order).toEqual([]);
-
-    // A flush already scheduled when a callback is filed is not the one it
-    // waits for: that is the next one.
-    record(outer, 'outer', '', true);
-    elementModule.__WebCoreWasmAfterExposureRecords(() =>
-      order.push(`second after ${sentSoFar()}`)
-    );
-    await flush();
-    expect(order).toEqual(['first after 1']);
-
-    record(inner, 'card-7', '', false);
-    await flush();
-    expect(order).toEqual(['first after 1', 'second after 2']);
-    // Each ran once.
-    record(outer, 'outer', '', false);
-    await flush();
-    expect(order).toHaveLength(2);
-  });
-
   it('builds a detached element\'s record from its live handle', async () => {
     const { outer, inner } = tree();
     const uid = __GetElementUniqueID(inner);
@@ -5650,10 +5459,10 @@ describe('exposure', () => {
     mock.calls.length = 0;
 
     // The host's answer, the records the stop queued, is the switch's.
-    expect(elementModule.__WebCoreWasmSwitchExposure(false, true)).toBe(2);
-    expect(elementModule.__WebCoreWasmSwitchExposure(false, false)).toBe(0);
+    elementModule.__WebCoreWasmSwitchExposure(false, true);
+    elementModule.__WebCoreWasmSwitchExposure(false, false);
     // A resume reads no `sendEvent`.
-    expect(elementModule.__WebCoreWasmSwitchExposure(true, true)).toBe(0);
+    elementModule.__WebCoreWasmSwitchExposure(true, true);
     expect(mock.named('switchExposure')).toEqual([
       ['switchExposure', 0, 1, ids],
       ['switchExposure', 0, 0, ids],
@@ -7827,375 +7636,8 @@ describe('__WebCoreWasmComputedStyleMap', () => {
   });
 });
 
-describe('a frame\'s card', () => {
-  /** One `record.ts` field, as the host writes it. */
-  const field = (text: string) => `${text.length}:${text}`;
-
-  /**
-   * This realm as a frame's card: a frame element whose shadow root holds
-   * the nested page, made this realm's page root as `frame-boot.ts`
-   * makes it, with a `view` under that page. The frame's border box starts
-   * at (20, 30) in the viewport.
-   */
-  function card() {
-    const frameId = mock.createElement('frame');
-    const shadowId = mock.createElement('shadow-root');
-    const pageId = mock.createElement('page');
-    mock.insertBefore(frameId, shadowId, null);
-    mock.insertBefore(shadowId, pageId, null);
-    mock.answerElementMethod = (id: number, method: string) =>
-      id === frameId && method === 'boundingClientRect'
-        ? field('0') + field('20') + field('30') + field('200') + field('100')
-        : 3;
-    elementModule.__WebCoreWasmUsePageRoot(pageId);
-    const page = __CreatePage('0', 0);
-    const view = __CreateView(0);
-    __AppendElement(page, view);
-    mock.calls.length = 0;
-    return { frameId, page, view };
-  }
-
-  it('makes x and y relative to its frame\'s border box, and keeps client and page coordinates the viewport\'s', () => {
-    const { frameId, page, view } = card();
-    let received!: ListenerEvent & Record<string, unknown>;
-    __AddEventListener(
-      view,
-      'tap',
-      (event: ListenerEvent & Record<string, unknown>) => {
-        received = {
-          ...event,
-          touches: structuredClone(event['touches']),
-        } as ListenerEvent & Record<string, unknown>;
-      },
-      {},
-    );
-
-    dispatch([view, page], 'tap', {
-      x: 120,
-      y: 60,
-      button: 0,
-      buttons: 0,
-      touchNumbers: [1, 120, 60, 1],
-    });
-
-    expect(received.detail).toEqual({ x: 100, y: 30 });
-    expect([received['x'], received['y']]).toEqual([100, 30]);
-    expect([received['clientX'], received['clientY']]).toEqual([120, 60]);
-    expect([received['pageX'], received['pageY']]).toEqual([120, 60]);
-    expect(received['touches']).toEqual([
-      {
-        identifier: 1,
-        x: 100,
-        y: 30,
-        pageX: 120,
-        pageY: 60,
-        clientX: 120,
-        clientY: 60,
-      },
-    ]);
-    // One readback per dispatch, of the frame — the shadow root's host.
-    expect(mock.named('callElementMethod')).toEqual([
-      ['callElementMethod', frameId, 'boundingClientRect', ''],
-    ]);
-  });
-
-  it('makes a touch event\'s detail and every point\'s x and y relative to its frame\'s border box', () => {
-    const { page, view } = card();
-    let received!: ListenerEvent & Record<string, unknown>;
-    __AddEventListener(
-      page,
-      'touchstart',
-      (event: ListenerEvent & Record<string, unknown>) => {
-        received = {
-          ...event,
-          touches: structuredClone(event['touches']),
-          changedTouches: structuredClone(event['changedTouches']),
-        } as ListenerEvent & Record<string, unknown>;
-      },
-      {},
-    );
-
-    dispatch([view, page], 'touchstart', {
-      x: 130,
-      y: 60,
-      touchNumbers: [1, 130, 60, 7],
-    });
-
-    expect(received.detail).toEqual({ x: 110, y: 30 });
-    const point = {
-      identifier: 1,
-      x: 110,
-      y: 30,
-      pageX: 130,
-      pageY: 60,
-      clientX: 130,
-      clientY: 60,
-    };
-    expect(received['touches']).toEqual([point]);
-    expect(received['changedTouches']).toEqual([point]);
-  });
-
-  it('ends its own path passes at its own catch, and still runs its global pass, frame-local', () => {
-    const { page, view } = card();
-    const seen: string[] = [];
-    globalThis.runWorklet = (value, params) => {
-      const event = params[0] as ListenerEvent & {
-        detail: { x: number; y: number };
-      };
-      seen.push(
-        `${
-          (value as { label: string }).label
-        }:${event.target.uid}:${event.detail.x},${event.detail.y}`,
-      );
-    };
-    __AddEvent(view, 'catchEvent', 'tap', {
-      type: 'worklet',
-      value: { label: 'view-catch' },
-    });
-    __AddEvent(page, 'bindEvent', 'tap', {
-      type: 'worklet',
-      value: { label: 'page-bind' },
-    });
-    __AddEvent(page, 'global-bindEvent', 'tap', {
-      type: 'worklet',
-      value: { label: 'page-global' },
-    });
-    const uid = __GetElementUniqueID(view);
-
-    dispatch([view, page], 'tap', { x: 120, y: 60, button: 0, buttons: 0 });
-
-    // The page's bubble step is this realm's own walk, which the catch
-    // ended; the global pass is no step of the path. Another realm's walk
-    // is the host's to call, and nothing here reaches it.
-    expect(seen).toEqual([
-      `view-catch:${uid}:100,30`,
-      `page-global:${uid}:100,30`,
-    ]);
-  });
-
-  it('still refuses a target of its own that no handle names', () => {
-    const { view } = card();
-    const uid = __GetElementUniqueID(view);
-
-    expect(() =>
-      elementModule.__WebCoreWasmDispatchEvent(
-        DISPATCH_FULL,
-        'tap',
-        true,
-        0,
-        ...segmentedPathArgs([uid], [999], true),
-        0,
-        DETAIL_POSITION,
-        0,
-        0,
-        undefined,
-        undefined,
-      )
-    ).toThrow('ownership graph');
-  });
-
-  it('reads no origin for a dispatch without a position', () => {
-    const { view } = card();
-    let runs = 0;
-    __AddEventListener(view, 'load', () => {
-      runs += 1;
-    }, {});
-
-    dispatch([view], 'load', { empty: true }, undefined, false);
-
-    expect(runs).toBe(1);
-    expect(mock.named('callElementMethod')).toEqual([]);
-  });
-
-  it('skips the steps it holds no handle for, and aims at the first one it holds', () => {
-    const { frameId, page, view } = card();
-    const outer = mock.createElement('page');
-    const seen: unknown[] = [];
-    __AddEventListener(page, 'tap', (event: ListenerEvent) => {
-      seen.push([
-        'page',
-        event.target.uid,
-        event.currentTarget.uid,
-        event.eventPhase,
-      ]);
-    }, { capture: true });
-    __AddEventListener(view, 'tap', (event: ListenerEvent) => {
-      seen.push([
-        'view',
-        event.target.uid,
-        event.currentTarget.uid,
-        event.eventPhase,
-      ]);
-    }, {});
-    const uid = __GetElementUniqueID(view);
-    const pageUid = __GetElementUniqueID(page);
-
-    // The whole path, as the host hands it to every realm: the card's own
-    // steps, then the frame and the page realm's page, which this realm
-    // holds no handle for, retargeted to the frame.
-    elementModule.__WebCoreWasmDispatchEvent(
-      DISPATCH_FULL,
-      'tap',
-      true,
-      0,
-      ...segmentedPathArgs([uid, pageUid, frameId, outer], [
-        uid,
-        uid,
-        frameId,
-        frameId,
-      ], true),
-      0,
-      DETAIL_EMPTY,
-    );
-
-    expect(seen).toEqual([
-      ['page', uid, pageUid, 1],
-      ['view', uid, uid, 2],
-    ]);
-  });
-
-  it('takes its target from the first step it holds when the steps before it are another realm\'s', () => {
-    const { frameId, view } = card();
-    const shadowContent = mock.createElement('view');
-    let target: unknown;
-    __AddEventListener(view, 'tap', (event: ListenerEvent) => {
-      target = event.target.uid;
-    }, {});
-    const uid = __GetElementUniqueID(view);
-
-    elementModule.__WebCoreWasmDispatchEvent(
-      DISPATCH_FULL,
-      'tap',
-      true,
-      0,
-      ...segmentedPathArgs([shadowContent, uid, frameId], [
-        shadowContent,
-        uid,
-        frameId,
-      ], true),
-      0,
-      DETAIL_EMPTY,
-    );
-
-    expect(target).toBe(uid);
-  });
-
-  it('runs its global pass alone when it holds no step of the path, aimed at the element that registered', () => {
-    const { page, view } = card();
-    const documentElement = mock.createElement('page');
-    const seen: unknown[] = [];
-    globalThis.runWorklet = (value, params) => {
-      (value as { body: (event: unknown) => void }).body(params[0]);
-    };
-    const body = (event: ListenerEvent & { key?: string }) =>
-      seen.push([
-        event.type,
-        event.target.uid,
-        event.currentTarget.uid,
-        event.eventPhase,
-        event.key,
-      ]);
-    __AddEvent(view, 'global-bindEvent', 'keydown', {
-      type: 'worklet',
-      value: { body },
-    });
-    __AddEvent(view, 'bindEvent', 'keydown', {
-      type: 'worklet',
-      value: { body: () => seen.push('bind') },
-    });
-    // A second element of the card, filed after the first: delivered after
-    // it, and aimed at itself.
-    const other = __CreateView(0);
-    __AppendElement(page, other);
-    __AddEvent(other, 'global-bindEvent', 'keydown', {
-      type: 'worklet',
-      value: { body },
-    });
-    const uid = __GetElementUniqueID(view);
-    const otherUid = __GetElementUniqueID(other);
-
-    // A key's target is the document element, which is no node of a card's
-    // tree: the host hands the card the page's path, none of which it holds.
-    elementModule.__WebCoreWasmDispatchEvent(
-      DISPATCH_FULL,
-      'keydown',
-      true,
-      0,
-      ...segmentedPathArgs([documentElement], [documentElement], true),
-      0,
-      DETAIL_KEY,
-      'a',
-      'KeyA',
-      false,
-      0,
-    );
-
-    expect(seen).toEqual([
-      ['keydown', uid, uid, 0, 'a'],
-      ['keydown', otherUid, otherUid, 0, 'a'],
-    ]);
-  });
-
-  it('runs its global pass alone when handed no step', () => {
-    const { view } = card();
-    let target: unknown;
-    globalThis.runWorklet = (value, params) => {
-      (value as { body: (event: unknown) => void }).body(params[0]);
-    };
-    __AddEvent(view, 'global-bindEvent', 'keydown', {
-      type: 'worklet',
-      value: { body: (event: ListenerEvent) => (target = event.target.uid) },
-    });
-
-    elementModule.__WebCoreWasmDispatchEvent(
-      DISPATCH_FULL,
-      'keydown',
-      true,
-      0,
-      0,
-      0,
-      0,
-      DETAIL_KEY,
-      'a',
-      'KeyA',
-      false,
-      0,
-    );
-
-    expect(target).toBe(__GetElementUniqueID(view));
-  });
-
-  it('runs nothing for an event that does not bubble when it holds no step', () => {
-    const { frameId, view } = card();
-    __AddEvent(view, 'global-bindEvent', 'load', '3:0:load');
-
-    elementModule.__WebCoreWasmDispatchEvent(
-      DISPATCH_FULL,
-      'load',
-      false,
-      0,
-      0,
-      0,
-      0,
-      DETAIL_EMPTY,
-    );
-    elementModule.__WebCoreWasmDispatchEvent(
-      DISPATCH_FULL,
-      'load',
-      false,
-      0,
-      ...segmentedPathArgs([frameId], [frameId], false),
-      0,
-      DETAIL_EMPTY,
-    );
-
-    // A non-bubbling event runs no global pass, so there is nothing to run.
-    expect(mock.named('publishEvent')).toEqual([]);
-  });
-});
-
-describe('the page realm', () => {
-  it('shapes positions in the viewport and reads no origin', () => {
+describe('positions', () => {
+  it('are the viewport\'s, on the event and in its detail', () => {
     const { inner } = tree();
     let detail: unknown;
     let x: unknown;
@@ -8208,14 +7650,11 @@ describe('the page realm', () => {
       },
       {},
     );
-    mock.calls.length = 0;
 
     dispatch([inner], 'tap', { x: 120, y: 60, button: 0, buttons: 0 });
 
     expect(detail).toEqual({ x: 120, y: 60 });
     expect(x).toBe(120);
-    expect(mock.named('callElementMethod')).toEqual([]);
-    expect(mock.named('parentNode')).toEqual([]);
   });
 });
 

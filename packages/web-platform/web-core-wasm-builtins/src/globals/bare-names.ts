@@ -64,8 +64,6 @@ removeEventListener;
 // @ts-expect-error
 dispatchEvent;
 // @ts-expect-error
-ShadowRealm;
-// @ts-expect-error
 runWorklet;
 // @ts-expect-error
 lynx;

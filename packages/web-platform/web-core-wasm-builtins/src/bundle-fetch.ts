@@ -208,9 +208,7 @@ export function createBundleFetches(
     if (typeof url !== 'string') {
       throw new TypeError('fetchBundle requires a URL string');
     }
-    // A lazy bundle load, which a `resource.lazyBundle` entry reports while
-    // someone observes `resource`.
-    const started = fetchResource(url, true);
+    const started = fetchResource(url);
     if (started === true) {
       return handleOf({
         url,

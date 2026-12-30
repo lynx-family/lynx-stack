@@ -208,13 +208,6 @@ const idSymbol = Symbol('id');
 const attributeValuesSymbol = Symbol('attributeValues');
 
 /**
- * Set on a `frame` element's handle, which is what makes its `src` a load:
- * on the handle rather than in a `WeakSet`, like every other per-handle
- * fact here.
- */
-const frameSymbol = Symbol('frame');
-
-/**
  * Set on a handle while it has this file's own exposure record listener
  * filed ([`syncExposureListener`]), with whether the last record that
  * listener heard for it had the element appear.
@@ -305,11 +298,10 @@ interface Handle {
   [listCallbacksSymbol]?: ListCallbacks;
   [datasetSymbol]?: Map<string, unknown>;
   [datasetVersionSymbol]?: number;
-  [idSymbol]?: string | null;
+  [idSymbol]: string | null;
   [attributeValuesSymbol]?: Map<string, unknown>;
   [ownedChildrenSymbol]?: OwnedChildren;
   [ownerSymbol]?: number | undefined;
-  [frameSymbol]?: true;
   [exposureSymbol]?: ExposureState;
   [placeholderSymbol]?: true | undefined;
   [placeholderCountSymbol]?: number;
@@ -660,9 +652,7 @@ function runLength(span: number, size: number): number {
  * `globalProps`, `initData` and `data` properties); native's
  * `FrameElement::SetAttribute` keeps a shallow copy of the value under the
  * same two names (`lynx/core/renderer/dom/fiber/frame_element.cc:52-101`).
- * Here the attribute holds the JSON text, which is also what `frame.ts`
- * hands the nested card: that card runs in another realm, and only a
- * primitive crosses into it.
+ * Here the attribute holds the JSON text, which the nested view reads.
  */
 const STRUCTURED_PROPERTIES: ReadonlyMap<string, ReadonlyMap<string, string>> =
   (() => {
@@ -1281,28 +1271,11 @@ function extrasOf(pairs: unknown[]): EventDetail {
 }
 
 /**
- * Where a realm's own page sits in the viewport, in CSS px: `0, 0` for the
- * page realm, whose page is the view, and a frame's border-box origin for
- * that frame's card ([`pageOrigin`]). `x` and `y` — a pointer's, a touch
- * point's, a position `detail`'s — are relative to it, as both references
- * make them lynx-view-local (web-core's `createCrossThreadEvent`, native's
- * frame-local point); `clientX`/`clientY` and `pageX`/`pageY` stay the
- * viewport's.
- */
-interface PageOrigin {
-  x: number;
-  y: number;
-}
-
-const VIEW_ORIGIN: PageOrigin = { x: 0, y: 0 };
-
-/**
  * The W3C members a position detail puts on the event object itself, by
  * which shape the host's values make — never by the event's name, save the
  * one `PointerEvent` pair. `clientX`/`clientY` and `pageX`/`pageY` are the
  * viewport CSS px the host sends, which this runtime has no separate page
- * space for; `x`/`y` are the same point relative to the realm's page
- * (`origin`), which is the viewport for the page realm.
+ * space for; `x`/`y` are the same point.
  *
  * - A pointer shape (`button` sent): `x`, `y`, `clientX`, `clientY`, `pageX`,
  *   `pageY`, `button` and `buttons` — `MouseEvent`'s, which every event a
@@ -1316,13 +1289,12 @@ const VIEW_ORIGIN: PageOrigin = { x: 0, y: 0 };
 function positionMembers(
   name: string,
   values: unknown[],
-  origin: PageOrigin,
 ): Record<string, number | string> | undefined {
   const x = Number(values[0]);
   const y = Number(values[1]);
   const coordinates = {
-    x: x - origin.x,
-    y: y - origin.y,
+    x,
+    y,
     clientX: x,
     clientY: y,
     pageX: x,
@@ -1380,12 +1352,11 @@ function keyMembers(values: unknown[]): {
  * One entry of a touch event's lists.
  *
  * `clientX`/`clientY` and `pageX`/`pageY` are the viewport CSS px the raw
- * pointer events report, and `x`/`y` the same point relative to the realm's
- * page — web-core's lynx-view-local `x`/`y` rather than native Lynx's
- * element-local — which is the viewport for the page realm and the frame's
- * border box for a frame's card. This runtime has no separate screen space
- * to report. `identifier` is the host's pointer id. `screenX`/`screenY`, `radiusX`/`radiusY`, `force` and `rotationAngle`
- * are recorded gaps, not values withheld.
+ * pointer events report, and `x`/`y` the same point — web-core's
+ * lynx-view-local `x`/`y` rather than native Lynx's element-local. This
+ * runtime has no separate screen space to report. `identifier` is the host's
+ * pointer id. `screenX`/`screenY`, `radiusX`/`radiusY`, `force` and
+ * `rotationAngle` are recorded gaps, not values withheld.
  */
 interface TouchPointValues {
   identifier: number;
@@ -1412,7 +1383,7 @@ const TOUCH_CHANGED = 4;
  * finger — nothing observes the identity, and one object per finger is what
  * the lists mean.
  */
-function touchLists(numbers: unknown[], origin: PageOrigin): {
+function touchLists(numbers: unknown[]): {
   touches: TouchPointValues[];
   targetTouches: TouchPointValues[];
   changedTouches: TouchPointValues[];
@@ -1428,8 +1399,8 @@ function touchLists(numbers: unknown[], origin: PageOrigin): {
     const y = Number(numbers[at + 2]);
     const point: TouchPointValues = {
       identifier: Number(numbers[at]),
-      x: x - origin.x,
-      y: y - origin.y,
+      x,
+      y,
       pageX: x,
       pageY: y,
       clientX: x,
@@ -1459,16 +1430,13 @@ const PRESS_IDENTIFIER = 0;
  * `pageX` and `pageY`, which are the browser's own, from its viewport and its
  * document.
  */
-function pressMembers(
-  numbers: unknown[],
-  origin: PageOrigin,
-): Partial<DispatchedEvent> {
+function pressMembers(numbers: unknown[]): Partial<DispatchedEvent> {
   const { touches, changedTouches } = touchLists([
     PRESS_IDENTIFIER,
     numbers[0],
     numbers[1],
     TOUCH_ACTIVE | TOUCH_CHANGED,
-  ], origin)!;
+  ])!;
   return {
     touches,
     changedTouches,
@@ -1545,19 +1513,6 @@ interface ExposureRecordDetail {
   exposureScene: string;
   appeared: boolean;
 }
-
-/**
- * The internal events the host dispatches at a `frame` as it is connected
- * and disconnected — its custom element's `connectedCallback` and
- * `disconnectedCallback` — not bubbling, not composed, with no detail. Each
- * `frame` handle has [`frameConnectionListener`] filed for both from its
- * creation ([`markFrame`]), so the realm that holds the handle is the one
- * the listener table invites, a frame inside a card's tree and a detached
- * frame included. No app files these names: nothing reserves them, and no
- * app knows them.
- */
-const FRAME_CONNECTED_EVENT = 'web-core-wasm:frameconnected';
-const FRAME_DISCONNECTED_EVENT = 'web-core-wasm:framedisconnected';
 
 /**
  * The standard's `eventPhase` for one step.
@@ -1697,25 +1652,6 @@ export interface ElementRuntime {
   ): void;
 }
 
-/** What a `frame` element of the card does as it changes (`frame.ts`). */
-export interface ElementFrames {
-  frameSourceChanged(
-    handle: object,
-    frameId: number,
-    src: string | null,
-  ): undefined;
-  frameDataChanged(
-    handle: object,
-    name: 'data' | 'global-props',
-    json: string | null,
-  ): undefined;
-  frameConnectionChanged(
-    handle: object,
-    frameId: number,
-    connected: boolean,
-  ): undefined;
-}
-
 export type ElementPapi = ReturnType<typeof createElementPapi>;
 
 /** The host members the PAPI is written over. */
@@ -1774,7 +1710,6 @@ export function createElementPapi(
   scope: object,
   host: ElementHost,
   runtime: ElementRuntime,
-  frames: ElementFrames,
 ) {
   const {
     animateElement,
@@ -1834,28 +1769,6 @@ export function createElementPapi(
    * the collection that took its handle.
    */
   const globalNodes: Map<string, Set<number>> = new Map();
-
-  /**
-   * Marks a `frame` element's handle and files this file's listener for the
-   * frame's connection and disconnection on it ([`frameConnectionListener`]).
-   */
-  function markFrame(handle: object): object {
-    const frame = handle as Handle;
-    frame[frameSymbol] = true;
-    addListener(
-      frame,
-      FRAME_CONNECTED_EVENT,
-      frameConnectionListener,
-      undefined,
-    );
-    addListener(
-      frame,
-      FRAME_DISCONNECTED_EVENT,
-      frameConnectionListener,
-      undefined,
-    );
-    return handle;
-  }
 
   /**
    * The reverse of a handle's `nodeIdSymbol`: dispatch arrives from the host
@@ -1946,6 +1859,7 @@ export function createElementPapi(
      * the W3C `selectionchange` — reaches the listeners filed on it.
      */
     readonly [nodeIdSymbol]: number;
+    [idSymbol]: string | null = null;
 
     constructor(config: PageConfig) {
       const nodeId = createDocument(
@@ -1956,8 +1870,8 @@ export function createElementPapi(
         config.enableCssInheritance,
       );
       this[nodeIdSymbol] = nodeId;
-      // Indexed as `holdPageRoot` indexes the page, and for its reason: a
-      // dispatch at the document node has to find this handle. Never
+      // Indexed as the page is, and for its reason: a dispatch at the document
+      // node has to find this handle. Never
       // registered for collection, because nothing could collect it: the boot
       // module's exported binding holds it for the realm's life, and the
       // document goes when the realm does.
@@ -1996,14 +1910,11 @@ export function createElementPapi(
    * The document node's id, once this realm constructed its `Document`: the
    * one handle whose node is no element, so [`targetInfo`] and [`datasetOf`]
    * answer it without asking the host's attribute members, which accept a
-   * live element alone. Undefined in a realm that constructs none, a frame's
-   * child.
+   * live element alone.
    */
   let documentNodeId: number | undefined;
 
   let pageHandle: Handle | undefined;
-  /** The page root `__WebCoreWasmUsePageRoot` chose, which `__CreatePage` answers without asking the host. */
-  let pageRootHandle: Handle | undefined;
 
   function createHandle(nodeId: number): Handle {
     const handle: Handle = { [nodeIdSymbol]: nodeId, [idSymbol]: null };
@@ -2132,47 +2043,22 @@ export function createElementPapi(
     return undefined;
   }
 
-  /**
-   * The handle `__CreatePage` answers: the realm's page root, which is never
-   * registered for collection and so never dropped. It is still indexed,
-   * because an event whose path reaches the page has to find it.
-   */
-  function holdPageRoot(nodeId: number): Handle {
-    const handle: Handle = { [nodeIdSymbol]: nodeId };
-    handlesByNodeId.set(nodeId, new WeakRef(handle));
-    return handle;
-  }
-
   function __CreatePage(
     componentID?: unknown,
     componentCSSID?: unknown,
   ): object {
     void componentID;
     void componentCSSID;
-    // A frame's realm was handed its nested page before its card ran.
-    if (pageRootHandle !== undefined) return pageRootHandle;
-    // The page realm's is the document's permanent `page`, minted on the first
-    // call; every call still marks it, as the host's `createPage` does.
+    // The document's permanent `page`, minted on the first call; every call
+    // still marks it, as the host's `createPage` does. It is never registered
+    // for collection, and so never dropped. It is still indexed, because an
+    // event whose path reaches the page has to find it.
     const nodeId = createPage();
-    pageHandle ??= holdPageRoot(nodeId);
-    return pageHandle;
-  }
-
-  /**
-   * Makes `nodeId` this realm's page root, which every `__CreatePage` answers
-   * from now on: `frame-boot.ts` names the nested page of the frame its
-   * card renders in (`framePage`) before the card runs. The handle is held by
-   * the PAPI and never registered for collection, like the page realm's,
-   * so no collection of this realm's ever drops the nested page; the parent's
-   * `resetFrame` frees it with the card, after which this realm names it no
-   * more. A realm whose page is already chosen refuses.
-   */
-  function __WebCoreWasmUsePageRoot(nodeId: number): undefined {
-    if (pageHandle !== undefined) {
-      throw new TypeError('this realm\'s page root is already chosen');
+    if (pageHandle === undefined) {
+      pageHandle = { [nodeIdSymbol]: nodeId, [idSymbol]: null };
+      handlesByNodeId.set(nodeId, new WeakRef(pageHandle));
     }
-    pageRootHandle = pageHandle = holdPageRoot(nodeId);
-    return undefined;
+    return pageHandle;
   }
 
   function __CreateElement(
@@ -2180,8 +2066,7 @@ export function createElementPapi(
     parentComponentUniqueID: unknown,
   ): object {
     void parentComponentUniqueID;
-    const handle = createHandle(createElement(tag as string));
-    return tag === 'frame' ? markFrame(handle) : handle;
+    return createHandle(createElement(tag as string));
   }
 
   /**
@@ -2195,12 +2080,11 @@ export function createElementPapi(
   }
 
   /**
-   * A `frame` element: an element with a shadow root, into which `frame.ts`
-   * renders the card its `src` names. Arity 1, as web-core's
-   * `CreateFramePAPI = CreateViewPAPI` declares it.
+   * A `frame` element. The nested view that draws it renders the card its `src`
+   * names.
    */
   function __CreateFrame(parentComponentUniqueID: unknown): object {
-    return markFrame(createTag('frame', parentComponentUniqueID));
+    return createTag('frame', parentComponentUniqueID);
   }
 
   function __CreateWrapperElement(parentComponentUniqueID: unknown) {
@@ -2431,16 +2315,6 @@ export function createElementPapi(
     return undefined;
   }
 
-  function idOf(handle: Handle): string | null {
-    const cached = handle[idSymbol];
-    if (cached !== undefined) {
-      return cached;
-    }
-    const value = getAttribute(nodeIdOf(handle), 'id');
-    handle[idSymbol] = value;
-    return value;
-  }
-
   function __SetID(element: unknown, id: unknown): undefined {
     const nodeId = nodeIdOf(element);
     if (id) {
@@ -2455,7 +2329,7 @@ export function createElementPapi(
   }
 
   function __GetID(element: unknown): string | null {
-    return idOf(element as Handle);
+    return (element as Handle)[idSymbol];
   }
 
   /**
@@ -2470,9 +2344,8 @@ export function createElementPapi(
   /**
    * One attribute's value, or null when the element does not carry it.
    *
-   * `__GetID` is this member with the name fixed, and both read the cached
-   * handle slot (populated lazily on pre-existing host-wrapped handles): an id
-   * is an attribute here, not a field beside them.
+   * `__GetID` is this member with the name fixed, and both read the handle's
+   * slot: an id is an attribute here, not a field beside them.
    */
   function __GetAttributeByName(
     element: unknown,
@@ -2480,7 +2353,7 @@ export function createElementPapi(
   ): string | null {
     const key = String(name);
     if (key === 'id') {
-      return idOf(element as Handle);
+      return (element as Handle)[idSymbol];
     }
     return getAttribute(nodeIdOf(element), key);
   }
@@ -3496,14 +3369,6 @@ export function createElementPapi(
    * `update-list-info` is the one name that is not an attribute at all: it is
    * the list data protocol's one command, and it goes to [`updateListInfo`]
    * instead of being stringified onto the element.
-   *
-   * `src` on a `frame` is an attribute like any other, and then also a load:
-   * once the attribute is written, `frame.ts` is told the new value (`null`
-   * for a removal) and replaces whatever card the frame showed. So are a
-   * frame's `data` and `global-props`, as the text the attribute now holds —
-   * an object's JSON text, any other value as its string, `null` for a
-   * removal — which the frame's card boots with, or takes as an update once
-   * it booted, when it is the text of a plain object.
    */
   function __SetAttribute(
     element: unknown,
@@ -3552,13 +3417,6 @@ export function createElementPapi(
     }
     if (key === EXPOSURE_ID) {
       syncExposureListener(element as Handle);
-    }
-    if ((element as Handle)[frameSymbol] === true) {
-      if (key === 'src') {
-        frames.frameSourceChanged(element as object, nodeId, written);
-      } else if (key === 'data' || key === 'global-props') {
-        frames.frameDataChanged(element as object, key, written);
-      }
     }
     return undefined;
   }
@@ -4393,7 +4251,7 @@ export function createElementPapi(
     }
     return {
       dataset: datasetOf(nodeId, handle),
-      id: idOf(handle),
+      id: handle[idSymbol],
       uid: nodeId,
       elementRefptr: handle,
     };
@@ -4522,7 +4380,7 @@ export function createElementPapi(
       return {
         id: handle === undefined
           ? (getAttribute(nodeId, 'id') ?? '')
-          : (idOf(handle) ?? ''),
+          : (handle[idSymbol] ?? ''),
         dataset: handle === undefined ? {} : __GetDataset(handle),
         width,
         height,
@@ -4552,34 +4410,6 @@ export function createElementPapi(
       };
     }
     return extras;
-  }
-
-  /**
-   * This realm's [`PageOrigin`], read once per dispatch that carries a
-   * position. The page realm's page is the view, so it reads nothing. A
-   * frame's card — a realm `__WebCoreWasmUsePageRoot` handed a nested page — reads
-   * the border box of its frame, the host of the shadow root the nested page
-   * sits in, from the base set's `boundingClientRect`: the last layout pass's,
-   * ancestor scroll offsets applied and transforms ignored. A frame with no
-   * box, or none at all, answers the view's origin.
-   */
-  function pageOrigin(): PageOrigin {
-    if (pageRootHandle === undefined) {
-      return VIEW_ORIGIN;
-    }
-    const shadowRoot = parentNode(nodeIdOf(pageRootHandle));
-    const frame = shadowRoot === null ? null : parentNode(shadowRoot);
-    if (frame === null) {
-      return VIEW_ORIGIN;
-    }
-    const answer = callElementMethod(frame, 'boundingClientRect', '');
-    if (typeof answer !== 'string') {
-      return VIEW_ORIGIN;
-    }
-    const fields = splitRecord(answer);
-    const x = Number(fields[1] ?? 0);
-    const y = Number(fields[2] ?? 0);
-    return { x: Number.isNaN(x) ? 0 : x, y: Number.isNaN(y) ? 0 : y };
   }
 
   /**
@@ -4645,17 +4475,15 @@ export function createElementPapi(
    * before it called, so its attributes answer — and is the only kind that
    * reads the target at all.
    * `DETAIL_PRESS` is `{x, y}` too; its other numbers are [`pressMembers`]'s.
-   * `DETAIL_POSITION` is `{x, y}` for a pointer or touch shape, relative to
-   * the realm's page (`origin`), and `{}` for a wheel (native's); its other
-   * values are the event's own members ([`positionMembers`]) and the touch
-   * numbers ([`touchLists`]). Extras, when the host sends any, replace all of
-   * this.
+   * `DETAIL_POSITION` is `{x, y}` for a pointer or touch shape and `{}` for a
+   * wheel (native's); its other values are the event's own members
+   * ([`positionMembers`]) and the touch numbers ([`touchLists`]). Extras, when
+   * the host sends any, replace all of this.
    */
   function detailOf(
     kind: number,
     numbers: unknown[],
     target: number,
-    origin: PageOrigin,
   ): EventDetail {
     if (
       kind === DETAIL_EMPTY || kind === DETAIL_KEY || kind === DETAIL_INPUT
@@ -4677,10 +4505,7 @@ export function createElementPapi(
     if (kind !== DETAIL_PRESS && numbers[2] !== undefined) {
       return {};
     }
-    return {
-      x: Number(numbers[0]) - origin.x,
-      y: Number(numbers[1]) - origin.y,
-    };
+    return { x: Number(numbers[0]), y: Number(numbers[1]) };
   }
 
   /**
@@ -4820,30 +4645,24 @@ export function createElementPapi(
 
   /**
    * This realm's exposure switch: `lynx.stopExposure({sendEvent})` (`on`
-   * false) and `lynx.resumeExposure()` (`on` true), from either thread, and
-   * `frame-boot.ts`'s `dispose`, which stops its card with `sendEvent`.
+   * false) and `lynx.resumeExposure()` (`on` true), from either thread.
    *
    * It records whether the realm is stopped and hands the host
-   * `switchExposure` with the ids of every element this realm registered,
-   * comma-joined — its own elements and no other realm's, so a frame's card
-   * stops its card alone and the page leaves every card running, as both
-   * references keep one switch per card (web-core's
-   * `createNativeModules.ts:19-30`, native's `LynxExposureModule.java:22-47`).
-   * `sendEvent` is read by a stop alone. Answers what the host answers: how
-   * many `disexposure` records the stop queued, which the host's next
-   * intersection delivery entry dispatches at their elements; 0 for a resume.
+   * `switchExposure` with the ids of every element this realm registered.
+   * `sendEvent` is read by a stop alone.
    */
   function __WebCoreWasmSwitchExposure(
     on: boolean,
     sendEvent: boolean,
-  ): number {
+  ): undefined {
     exposureStopped = !on;
     const handles = registeredExposureHandles();
     const ids = new Float64Array(handles.length);
     for (let i = 0; i < handles.length; i += 1) {
       ids[i] = nodeIdOf(handles[i]!);
     }
-    return switchExposure(on ? 1 : 0, !on && sendEvent ? 1 : 0, ids.buffer);
+    switchExposure(on ? 1 : 0, !on && sendEvent ? 1 : 0, ids.buffer);
+    return undefined;
   }
 
   /**
@@ -4885,26 +4704,6 @@ export function createElementPapi(
   }
 
   /**
-   * The one listener every `frame` files for its connection events: one
-   * function rather than a closure per frame, so it holds no frame, and
-   * identifies its frame by the event's `currentTarget`. It hands the change
-   * to `frame.ts`, which loads the frame's card on a connection and lets
-   * go of it on a disconnection.
-   */
-  function frameConnectionListener(event: DispatchedEvent): undefined {
-    const current = event.currentTarget;
-    if (current === null) {
-      return undefined;
-    }
-    frames.frameConnectionChanged(
-      current.elementRefptr,
-      current.uid,
-      event.type === FRAME_CONNECTED_EVENT,
-    );
-    return undefined;
-  }
-
-  /**
    * The records queued since the last flush, one list per global event, in
    * the order their events were dispatched.
    */
@@ -4912,19 +4711,6 @@ export function createElementPapi(
   let disexposureRecords: ExposureRecord[] = [];
   /** Whether a flush of the two lists is scheduled. */
   let exposureFlushScheduled = false;
-
-  /** How many flushes have been scheduled in this realm: the last one's number. */
-  let exposureFlushesScheduled = 0;
-
-  /**
-   * The callbacks waiting for a flush: each with the number of the first
-   * flush it waits for, and the handles it holds until then.
-   */
-  let exposureFlushWaiters: {
-    after: number;
-    callback: () => void;
-    held: Handle[];
-  }[] = [];
 
   /**
    * Appends web-core's entry for one element to `list`, and schedules the one
@@ -4961,63 +4747,19 @@ export function createElementPapi(
     });
     if (!exposureFlushScheduled) {
       exposureFlushScheduled = true;
-      exposureFlushesScheduled += 1;
       void Promise.resolve().then(flushExposureRecords);
     }
     return undefined;
   }
 
-  /**
-   * Hands the queued lists to `main-thread-runtime.ts` and starts two empty ones; then
-   * runs every [`__WebCoreWasmAfterExposureRecords`] callback waiting for this
-   * flush, whatever the send did.
-   */
+  /** Hands the queued lists to `main-thread-runtime.ts` and starts two empty ones. */
   function flushExposureRecords(): undefined {
     const exposure = exposureRecords;
     const disexposure = disexposureRecords;
     exposureRecords = [];
     disexposureRecords = [];
     exposureFlushScheduled = false;
-    const flush = exposureFlushesScheduled;
-    try {
-      runtime.__WebCoreWasmSendExposureRecords(exposure, disexposure);
-    } finally {
-      const due = exposureFlushWaiters.filter((waiter) =>
-        waiter.after <= flush
-      );
-      exposureFlushWaiters = exposureFlushWaiters.filter((waiter) =>
-        waiter.after > flush
-      );
-      for (const waiter of due) waiter.callback();
-    }
-    return undefined;
-  }
-
-  /**
-   * Runs `callback` once this realm's next flush of exposure records — the
-   * first one scheduled after this call — has handed its lists to
-   * `main-thread-runtime.ts`, which posts them to the realm's BTS.
-   *
-   * `frame-boot.ts`'s `dispose` calls it after its card's stop queued
-   * records ([`__WebCoreWasmSwitchExposure`] answered more than 0): the host
-   * dispatches those records at their elements in its next intersection
-   * delivery entry, whose records — the ones a `uiappear` listener queued
-   * included — are all in before the first flush that entry schedules. So
-   * `callback` runs once the card's last list is posted, and it is what
-   * disposes of the card's BTS. Until then the handle of every element this
-   * realm registered — the ones the stop listed — is held here, so no
-   * collection frees an element whose record is owed, a detached one
-   * included, and the flush the callback waits for comes.
-   */
-  function __WebCoreWasmAfterExposureRecords(
-    callback: () => void,
-  ): undefined {
-    const held = registeredExposureHandles();
-    exposureFlushWaiters.push({
-      after: exposureFlushesScheduled + 1,
-      callback,
-      held,
-    });
+    runtime.__WebCoreWasmSendExposureRecords(exposure, disexposure);
     return undefined;
   }
 
@@ -5404,14 +5146,11 @@ export function createElementPapi(
       event = dispatched;
     } else {
       const stamp = Number(timestamp ?? 0);
-      const origin = kind === DETAIL_POSITION || kind === DETAIL_PRESS
-        ? pageOrigin()
-        : VIEW_ORIGIN;
       const detail = extras !== undefined
         ? layoutDetailOf(name, extras, targetNodeId)
         : kind === DETAIL_CLONED
         ? detailNumbers[0] as EventDetail
-        : detailOf(kind, detailNumbers, targetNodeId, origin);
+        : detailOf(kind, detailNumbers, targetNodeId);
       event = newEvent(
         name,
         firstTargetHandle === undefined
@@ -5422,19 +5161,19 @@ export function createElementPapi(
         null,
       );
       const lists = kind === DETAIL_POSITION
-        ? touchLists(detailNumbers.slice(8), origin)
+        ? touchLists(detailNumbers.slice(8))
         : undefined;
       if (lists !== undefined) {
         Object.assign(event, lists);
       }
       if (kind === DETAIL_POSITION) {
-        const members = positionMembers(name, detailNumbers, origin);
+        const members = positionMembers(name, detailNumbers);
         if (members !== undefined) {
           Object.assign(event, members);
         }
       }
       if (kind === DETAIL_PRESS) {
-        Object.assign(event, pressMembers(detailNumbers, origin));
+        Object.assign(event, pressMembers(detailNumbers));
       }
       if (kind === DETAIL_KEY) {
         Object.assign(event, keyMembers(detailNumbers));
@@ -5804,11 +5543,9 @@ export function createElementPapi(
     __StopPropagation,
     __SwapElement,
     __UpdateListCallbacks,
-    __WebCoreWasmAfterExposureRecords,
     __WebCoreWasmComputedStyleMap,
     __WebCoreWasmDispatchEvent: dispatchHostEvent,
     __WebCoreWasmHandleOf,
     __WebCoreWasmSwitchExposure,
-    __WebCoreWasmUsePageRoot,
   };
 }
