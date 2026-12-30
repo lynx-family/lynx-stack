@@ -58,13 +58,11 @@ When a change of the module's exports makes `build:wasm` fail, copy
 cargo test -p web-core-wasm --all-features
 pnpm --filter @lynx-js/web-core-wasm test:type
 pnpm --filter @lynx-js/web-core-wasm test
-pnpm --filter @lynx-js/web-core-wasm check
 ```
 
-The `check:*` scripts open the built package in an installed Google Chrome
-(`--chrome <path>` or the variable `CHROME` names another), and `check` runs
-all of them. The Rust tests and the checks read the cards of
-`@lynx-js/web-core-wasm-fixtures`, which the build compiles.
+The Rust tests read the cards of `@lynx-js/web-core-wasm-fixtures`, which the
+build compiles. `test` runs the Rstest tests in `tests/`, on Node. What needs a
+browser is in the Playwright suite.
 
 ### The Playwright suite
 

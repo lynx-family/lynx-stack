@@ -32,7 +32,6 @@
   "scripts": {
     "build": "node scripts/build.ts",
     "build:wasm": "node scripts/build-wasm.ts",
-    "check": "node scripts/check.ts",
     "test": "rstest run",
     "test:type": "tsc -b"
   },
