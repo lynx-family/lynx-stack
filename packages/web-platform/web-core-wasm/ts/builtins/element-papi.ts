@@ -1,507 +1,48 @@
 // Copyright 2026 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
+//
+// The Lynx Element PAPI of one card. `createElementPapi` writes it over the card's
+// host (`native.ts`), the one way from here to the engine. It installs no globals:
+// `main-thread-runtime.ts` puts the functions on the card's scope. What the card
+// can call is the list `createElementPapi` returns; a bundle that uses another
+// member (`__DropElement`, `__AddClass`, `__CreateComponent`, `__GetParent`,
+// `__GetAttributes`, the config and template-part members) fails at the missing
+// global.
+//
+// An element is a plain object that carries the node id, which is also its Lynx
+// `unique_id`. The engine issues the number and never issues it again. What this
+// file knows of an element is filed on that handle under symbols of this file, so
+// it is gone with the handle and keeps no element. Collection is the only way a
+// handle lets go of its element, as in web-core:
+//
+// - The page's handle is held for as long as the realm, and a handle holds the
+//   handles of its children. So the handle of a connected element is never
+//   collected, and a removed subtree is, once the card holds none of it.
+// - The way back to the parent is a node id, looked up in an index that holds
+//   handles weakly.
+// - The element of a collected handle is freed by a later cleanup. Until then it is
+//   in the tree while its handle is gone, so a missing owner does not mean that an
+//   element is detached. Only the host knows the tree and its order, and no host
+//   call is chosen by what the handles say of it.
+// - A list's placeholders have no handle before script is given one.
+//
+// The engine finds the path of an event and which of this realm's registrations it
+// reaches, and calls `dispatchHostEvent` for each segment of them (the Rust half is
+// `web-core-engine/src/lynx/page/dispatch.rs`). The callbacks stay here: the host
+// is told, per element and name, in which passes something listens. There are two
+// forms of registration, which one delivery serves: `__AddEventListener` with the
+// identity of the DOM standard, and `__AddEvent` with the forms of Lynx, filed as
+// web-core files them. An event has the members of its W3C interface on itself and
+// what Lynx adds in `detail`. No handler can cancel one, as in web-core, whose root
+// listeners are passive.
+//
+// Misuse is not checked: a value that is no handle has no node id, and the call
+// fails at the host.
 
 import { type AbortState, domError, signalOption } from './event-target.ts';
 import type { WebCoreWasmNative } from './native.ts';
 import { splitRecord } from './record.ts';
-
-// The Lynx Element PAPI runtime.
-//
-// `createElementPapi` makes the PAPI of one card. It reaches the engine only
-// through the card's host (`native.ts`). What it returns are the MTS bindings,
-// plus the one lifecycle member — the `Document` class the boot text
-// constructs — which is no PAPI member. It installs no globals:
-// `main-thread-runtime.ts` puts the same PAPI functions on the card's scope
-// (`mainThreadGlobals`).
-//
-// # Element PAPI scope
-//
-// | PAPI | Backed by |
-// | --- | --- |
-// | `__CreatePage(componentID, componentCSSID)` | native `createPage` member |
-// | `__CreateElement(tag, parentComponentUniqueID)` | native `createElement` member |
-// | `__CreateWrapperElement(parentComponentUniqueID)` | native `createElement` member |
-// | `__CreateText(parentComponentUniqueID)` | native `createElement` member |
-// | `__CreateImage(parentComponentUniqueID)` | native `createElement` member |
-// | `__CreateView(parentComponentUniqueID)` | native `createElement` member |
-// | `__CreateScrollView(parentComponentUniqueID)` | native `createElement` member |
-// | `__CreateRawText(text)` | native `createRawText` member |
-// | `__CreateList(parentComponentUniqueID, ...)` | native `createElement` member + this runtime's own store |
-// | `__CreateFrame(parentComponentUniqueID)` | native `createElement` member; its `src`, `data` and `global-props` drive `frame.ts` |
-// | `__AppendElement(parent, child)` | native `insertBefore` member |
-// | `__InsertElementBefore(parent, child, reference?)` | native `insertBefore` member |
-// | `__RemoveElement(parent, child)` | native `removeElement` member |
-// | `__ReplaceElement(newElement, oldElement)` | native `replaceElement` member |
-// | `__ReplaceElements(parent, newChildren, oldChildren?)` | native `replaceElements` member |
-// | `__SwapElement(childA, childB)` | native `swapElement` / `replaceElement` members |
-// | `__SetClasses(element, classNames)` | native `setAttribute` / `removeAttribute` members |
-// | `__SetID(element, id)` | native `setAttribute` / `removeAttribute` members |
-// | `__GetID(element)` | native `getAttribute` member |
-// | `__GetTag(element)` | native `tagName` member |
-// | `__GetChildren(element)` | native `childElementIds` member (`Float64Array`) + this runtime's handle index |
-// | `__GetAttributeByName(element, name)` | native `getAttribute` member |
-// | `__GetAttributeNames(element)` | native `attributeNames` member |
-// | `__GetElementUniqueID(element)` | the handle's own node id |  // (= its Lynx unique id)
-// | `__SetInlineStyles(element, value)` | native `setAttribute` / `removeAttribute` / `setInlineStyles` members |
-// | `__AddInlineStyle(element, property, value)` | native `setInlineStyleProperty`; CSS names, not numeric native IDs |
-// | `__SetDataset` / `__GetDataset` / `__AddDataset` | typed per-element values in this realm, each reflected as a `data-<key>` attribute through native `setAttribute` / `removeAttribute` |
-// | `__SetCSSId(elements, cssId, entryName?)` | native `setCssIds` / `setAttribute` / `removeAttribute` exports (`l-css-id`) |
-// | `__SetAttribute(element, name, value)` | native `setAttribute` / `removeAttribute` exports; `update-list-info` instead drives the list callbacks over `childElementIds` / `createPlaceholders` / `removeElement` / `releaseElement` |
-// | `__UpdateListCallbacks(list, ...)` | this runtime's own store |
-// | `__AddEvent(element, type, name, handler)` | this runtime's own store |
-// | `__GetEvent(element, name, type)` | this runtime's own store |
-// | `__GetEvents(element)` | this runtime's own store |
-// | `__SetEvents(element, events)` | this runtime's own store |
-// | `__AddEventListener(element, name, callback, options?)` | this runtime's own store |
-// | `__RemoveEventListener(element, name, callback, options?)` | this runtime's own store |
-// | `__StopPropagation(event)` | the event object's own method |
-// | `__StopImmediatePropagation(event)` | the event object's own method |
-// | `__CreateEvent(type, name, options, detail)` | native `timelineMilliseconds` member; the event object is this runtime's |
-// | `__DispatchEvent(element, event)` | native `dispatchEvent` member + this runtime's own walk |
-// | `__GetPageElement()` | the page handle `__CreatePage` minted |
-// | `__QuerySelector(element, selector, params)` | native `queryElementIds` member + this runtime's handle index |
-// | `__QuerySelectorAll(element, selector, params)` | native `queryElementIds` member + this runtime's handle index |
-// | `__InvokeUIMethod(element, method, params, callback)` | native `callElementMethod` + `getAttribute` exports + this runtime's dataset store; a `canvas`'s `transferControlToOffscreen`, native `canvasTransferControl` + `canvasDetach` |
-// | `__GetComputedStyleByKey(element, key)` | native `getComputedStyleMap` member |
-// | `__ElementAnimate(element, [operation, name, keyframes?, options?])` | native `animateElement` / `playAnimation` / `pauseAnimation` / `cancelAnimation` / `finishAnimation` / `releaseAnimation` exports + this runtime's per-name table |
-// | `__FlushElementTree(element?, options?)` | native `flushElementTree` member, with `options.pipelineOptions.pipelineID` and `options.__lynx_timing_flag`; a list cell's flush (`options.listID`) commits nothing |
-//
-// Everything else — `__DropElement` (absent from every web-core
-// generation), `__AddClass`,
-// component-info, config and template-part members, the rest of
-// tree querying (`__GetParent`, `__FirstElement`, `__LastElement`,
-// `__NextElement`, `__ElementIsEqual`, `__GetAttributes`), and list cell
-// recycling — is not implemented. A bundle that reaches for another member
-// fails at the missing global, not silently.
-//
-// `__SetCSSId` writes web-core's `l-css-id` attribute
-// (`packages/web-platform/web-core/src/main_thread/client/element_apis/style_apis.rs:16-52`).
-// The engine lowers each scoped `StyleInfo` fragment's rules with a
-// `:where([l-css-id="N"])` guard, so the attribute is what selects which
-// fragment's rules an element matches; the cascade itself is stylo's.
-//
-// A `frame` handle — from `__CreateFrame`, or `__CreateElement("frame")` — is
-// marked under a realm-local symbol, and an `src` written to it is handed,
-// after the native write, to `frame.ts`, which loads that card into
-// a `ShadowRealm` that renders under the frame's nested page; so are its `data`
-// and `global-props`, as JSON text, which that card boots with or takes as an
-// update. The handle also gets this file's own listener for the two internal
-// events the host dispatches at a frame as it is connected and disconnected,
-// `web-core-wasm:frameconnected` and `web-core-wasm:framedisconnected`, which
-// hand the change to `frame.ts`; so the listener table invites the
-// realm that holds the frame's handle, a card's own frames included, and no app
-// can name, list or remove that listener. In that child, `__CreatePage` answers
-// the nested page: `frame-boot.ts` names it with
-// `__WebCoreWasmUsePageRoot` before the card runs. Native's `FiberCreateFrame`
-// (`lynx/core/runtime/lepus/bindings/renderer_functions.cc`) and web-core's
-// `__CreateFrame` (`CreateFramePAPI = CreateViewPAPI`) both take the parent
-// component id alone.
-//
-// # Events
-//
-// An element handle is an `EventTarget`. Listeners are JavaScript closures
-// filed on the handle itself, under this file's symbols, and they die with
-// it — no callback ever crosses into Rust. On the handle rather
-// than in a map keyed by it: a map that held its values strongly would, for a
-// listener that captured its own element, keep the handle — and through it the
-// element, and everything the element
-// holds — alive for the life of the realm. A closure reachable only from the
-// handle it captures is a cycle with no root, which the collector does free.
-//
-// Registration is the standard's: identity is (element, name, callback,
-// capture), a second add of those four is ignored outright, and `once` and
-// capture behave as `addEventListener`'s do.
-//
-// **The kernel walks; this file runs the Lynx walk over the steps it holds.**
-// The host computes the event path while it holds the document and walks it
-// once, in Rust: the engine's components hear each step there, and at the
-// path's top step the host releases the document and calls each realm that
-// listens once, the page realm first, with the whole path:
-// `__WebCoreWasmDispatchEvent(name, bubbles, timestamp, stepCount,
-// ...nodeTargetPairs, extraCount, ...extraNameValuePairs, detailKind,
-// ...detailValues)`, where the `stepCount` pairs are the path in target-first
-// order — every step but the shadow roots and the nodes freed since the path
-// was computed — each the step's node id and then the shadow-retargeted target
-// of that step. Numbers, as a touch event's points cross, because the boundary
-// takes primitives and structured clones only and a clone can be minted by the
-// realm alone. Releasing the document before the call is what lets a listener
-// mutate the tree. This file runs the Lynx walk over the steps it holds handles
-// for and skips the rest: in the page realm a UA component's shadow content and
-// every frame's card, in a frame's card everything outside its nested page.
-// `event.target` is the target of the first step it holds. The host calls this
-// realm only when it has something to run: a registration on the path that the
-// path's passes reach, a `global-bindEvent` for the name on a node whose tree
-// root (the document node, or the frame's shadow root for a card) is on the
-// path, or, for `keydown` and `keyup`, a `global-bindEvent` for the name
-// anywhere — web-core listens for those on `document`. A realm that holds no
-// step of the path — a frame's card hearing a key, whose target is the document
-// element — runs its global pass alone, with each delivery's `target` the
-// element that registered. Several realms on one path each run their own walk,
-// the page's first: one realm's `catch` ends its own walk and no other's, as
-// web-core walks each card's shadow root apart.
-//
-// **Kernel events are W3C; this file is the Lynx layer**. The host dispatches every event whose name exists in W3C with
-// W3C's shape: `detailKind` and the values behind it are the W3C payload, and
-// the members a W3C event interface has (`MouseEvent`'s, `WheelEvent`'s,
-// `KeyboardEvent`'s, `PointerEvent`'s) go on the event object here. What a Lynx
-// handler reads beside that, when the host can compute it cheaply, crosses as
-// **extras**: `extraCount` name/value pairs, which become the Lynx `detail`
-// whenever there are any — an `<image>` `load`'s `{width, height}`, a
-// `scroll`'s `scrollTop`, `scrollLeft`, `scrollHeight`, `scrollWidth`,
-// `deltaX`, `deltaY` and `isDragging`, an `<x-markdown>` `link`'s `url`,
-// `content` and `contentId` (strings; a key the component had no value for is
-// not sent, so the `detail` has no such key). No rule here knows an extra's
-// name, except for the two Lynx layout events, whose `detail` is built from
-// their extras by `layoutDetailOf`: `layoutchange`'s `{id, dataset, width,
-// height, left, top, right, bottom}` from four numbers and the target, and a
-// `text` `layout`'s `{lineCount, lines, size}` from three numbers and the
-// lines' JSON text. With no extras, the `detail` is this file's default shaping
-// of the payload: `{x, y}` for a pointer or touch event, `{}` for a wheel
-// (native's), the exposure object for `uiappear`/`uidisappear`, `{}` otherwise.
-// The Lynx-only events (`tap`, `longpress`, `uiappear`, the components' own)
-// keep Lynx's structure.
-//
-// `timestamp` is the event's own, in milliseconds on the view's timeline.
-// `detailKind` names one W3C payload *shape*, never an event name:
-//
-// - `DETAIL_POSITION` — every routed pointer, wheel and touch event, eight
-//   values: the device position; the wheel delta; `button`, `buttons`,
-//   `pointerId` and `pointerType` — each `undefined` for a shape without
-//   it, which is how the three shapes are told apart — then four numbers per
-//   touch point (`identifier`, `x`, `y`, and a flag bitmask over
-//   `touches`/`targetTouches`/`changedTouches`), which the four touch events
-//   alone carry. A pointer shape puts `x`, `y`, `clientX`, `clientY`,
-//   `pageX`, `pageY`, `button` and `buttons` on the event object, and a
-//   `pointer*` event `pointerId` and `pointerType` too; a wheel shape puts
-//   `deltaX`, `deltaY` and the six coordinates there (`positionMembers`).
-// - `DETAIL_EMPTY` — nothing: an `error`, a `load`, a `scroll`, a dialog's
-//   events.
-// - `DETAIL_KEY` — `keydown` and `keyup`: the W3C `key` and `code` strings,
-//   `repeat` as a boolean, and a modifier bitmask (alt 1, ctrl 2, meta 4,
-//   shift 8). They become `key`, `code`, `repeat`, `altKey`, `ctrlKey`,
-//   `metaKey` and `shiftKey` on the event object itself, where
-//   `KeyboardEvent` and web-core (`createCrossThreadEvent.ts`) put them; the
-//   `detail` is `{}`. The target is the focused editing host, or the page
-//   element when nothing is focused.
-// - `DETAIL_INPUT` — `beforeinput` and `input` (Input Events Level 2): the
-//   `inputType` string, `data` as a string or null, and `isComposing` as a
-//   boolean, which become those three members of the event object itself,
-//   where `InputEvent` puts them; the `detail` is `{}`.
-// - `DETAIL_COMPOSITION` — `compositionstart`, `compositionupdate` and
-//   `compositionend`: the `data` string, `CompositionEvent.data` on the event
-//   object; the `detail` is `{}`.
-// - `DETAIL_FOCUS` — `focus`, `blur`, `focusin` and `focusout`: the
-//   `relatedTarget`'s node id, or null. The event's `relatedTarget` is that
-//   element's descriptor, or null when there is none or script holds no
-//   handle of it (an element of a UA shadow tree); the `detail` is `{}`.
-// - `DETAIL_EXPOSURE` — an element's `uiappear` or `uidisappear`: no values
-//   either. The `detail` is web-core's (`ExposureServices.ts:198-208`), built
-//   here out of the event's own target: its node id as `unique-id`, and its
-//   `exposure-id` (null when it has none) and `exposure-scene` (`""` when it
-//   has none), each under both of web-core's spellings. The target is live,
-//   because the host resolves it before it calls, so its attributes answer.
-//   An element's global exposure records are not this kind: each is an
-//   event of its own, `web-core-wasm:exposure`, dispatched at the element, not
-//   bubbling, with three extras (`exposureID`, `exposureScene`, `appeared`)
-//   — see "Exposure records" below.
-// - `DETAIL_CONTENT_VISIBILITY` — `contentvisibilityautostatechange`
-//   (css-contain-2 §4.4): `skipped` as a boolean, which becomes
-//   `ContentVisibilityAutoStateChangeEvent.skipped` on the event object; the
-//   `detail` is `{}`, as web-core's cross-thread event has it. It bubbles
-//   and is targeted at the `content-visibility: auto` element itself.
-// - `DETAIL_ANIMATION` — an `animation*` or `transition*` event: the
-//   `@keyframes` name or the transitioned property's name, which becomes
-//   web-core's `params` on the event object
-//   (`createCrossThreadEvent.ts`); the `detail` is `{}`.
-// - `DETAIL_CLONED` — a synthetic event another realm dispatched (below):
-//   one value, that realm's `event.detail` as the structured clone the host
-//   was handed, which becomes the `detail` as it is, with no member put on
-//   the event object.
-// - `DETAIL_DISPATCHED` — a synthetic event this realm dispatched (below):
-//   no values. The event walked is the object `__DispatchEvent` was given,
-//   which it left in `pendingSynthetic` for this call, `detail` and all.
-//
-// From there this file runs the standard's dispatch over that path: the
-// capture pass from the last entry to the first, the bubble pass from the
-// first to the last, one event object for both, `eventPhase` derived per
-// step from whether the step is its own target, and `currentTarget` rebuilt
-// per step. One object for the whole dispatch is both the standard's model
-// and web-core's, and it is what makes a property one listener writes
-// visible to the next. When the dispatch ends — normally, or because a
-// listener threw — the standard's last dispatch step runs: `eventPhase` back
-// to `NONE` and `currentTarget` to null, so an event a listener kept does not
-// go on naming the node the walk stopped on.
-//
-// **A non-bubbling event narrows two of the three passes and cancels the
-// third.** The whole path is always sent, because the capture pass runs over
-// all of it whether the event bubbles or not; `bubbles` is what decides the
-// rest. The bubble pass runs on the at-target steps alone — the target, plus
-// any shadow host standing in for it — and the `global-bindEvent` pass does
-// not run at all. That is web-core's `common_event_handler`
-// (`web-core/src/main_thread/client/element_apis/event_apis.rs:413-432`):
-// capture over the full path unconditionally, then either the full path or
-// `[path.first()]`, and `dispatch_global_bind_event` only `if is_bubble`. It
-// is handed the event's own `bubbles`
-// (`ts/client/mainthread/elementAPIs/WASMJSBinding.ts:254-258`), so nothing
-// about it is per-event-name. Lynx's own `<image>` `load` and `error` are the
-// events this carries today: web-core builds both with `bubbles: false`
-// (`web-elements/src/elements/common/commonEventInitConfiguration.ts`).
-//
-// Both stop methods are pure local state, kept on the event object under a
-// realm-local symbol. `stopPropagation` ends the remaining steps of this
-// realm's walk and `stopImmediatePropagation` also skips the rest of the
-// current node's registrations; neither crosses the boundary, as web-core's
-// never reach the DOM event: the kernel's walk, the components' and the
-// other realms' go on.
-//
-// **A synthetic event is a routed one.** `__CreateEvent(type, name,
-// options, detail)` and `__DispatchEvent(element, event)` are native's
-// renderer functions of the same names (`renderer_functions.cc:1216-1275`),
-// which web-core does not have. `__CreateEvent` builds an
-// event object of the shape above, in no dispatch yet: `type` the name
-// lowercased, `detail` the given object by reference, `timestamp` read once
-// from the host's `timelineMilliseconds`, and `options.bubbles` and
-// `options.composed` (both false unless given) kept in its hidden state. Its
-// numeric `type`, `options.capture` and `options.cancelable` are accepted
-// and ignored: the capture pass always runs, as in web-core and DOM, and
-// nothing is cancelable here (below). `__DispatchEvent` leaves the event in
-// `pendingSynthetic` and hands the host's `dispatchEvent(node, name,
-// bubbles, composed, timestamp, detail)` the element, those facts and the
-// event's `detail`, which the call structured-clones, so a `detail` holding
-// a function throws there. The host then runs the dispatch the kernel runs
-// for a routed event, the same code: the path, the components' walk, and at
-// the path's top step one `__WebCoreWasmDispatchEvent` call into each realm the
-// listener table invites, the page realm first and then the frames' cards in
-// construction order. Every other realm is handed the clone as a
-// `DETAIL_CLONED` detail, so the page realm's `bindEvent` on a frame hears a
-// card's `composed` event, retargeted to the frame. This realm is called in
-// its own place in that order, when it is invited, with `DETAIL_DISPATCHED`,
-// and walks the pending object rather than a new one, so its listeners see
-// the object `__DispatchEvent` was given and `__StopPropagation` on it ends
-// this walk. What any realm's listener throws, this realm's included, is
-// that realm's failure, reported by the host, and does not reach the
-// `__DispatchEvent` call, which answers `true`, since nothing cancels. A
-// listener may dispatch an event of its own from inside the walk, which
-// leaves its own pending object and puts the outer one back when it ends. An
-// event whose dispatch is running cannot be dispatched again (a `TypeError`,
-// where DOM throws `InvalidStateError`); a finished one can.
-//
-// **What the host learns is the registrations, minus the callbacks.** Per
-// (element, name), the passes this realm's registrations there run in:
-// `listenerOpened(node, name, kinds)` — `kinds` 1 for the bubble pass
-// (`__AddEventListener`'s bubble list, `bindEvent`, `catchEvent`), 2 for the
-// capture pass (the capture list, `capture-bind`, `capture-catch`), 4 for
-// `global-bindEvent`, or'ed — when the element's first registration for the
-// name appears or its kinds change, and `listenerClosed(node, name)` when its
-// last goes. Only this file can know those transitions, because every
-// registration kind lives here — two closure lists and four `__AddEvent` maps —
-// so [`reconcile`] decides them, and keeps the kinds it last reported on the
-// handle's collection record. The host keeps them in the document's listener
-// table, which decides which realms a dispatch calls and where, the name set
-// the view listens for (a name nothing listens for never becomes a dispatch),
-// whether a component produces an event no one would hear, and which elements
-// are detected for exposure: an element with a `web-core-wasm:exposure` row is,
-// and one with a `uiappear` or `uidisappear` row besides hears those two. A
-// collected element tells nothing: the host drops a freed element's rows
-// itself.
-//
-// # Exposure records
-//
-// The `exposure` and `disexposure` global events the background thread hears
-// are built here, one entry per element, out of the `web-core-wasm:exposure`
-// events the host dispatches at each element whose exposure changed and which
-// carries a non-empty `exposure-id`. This file files its own listener for that
-// name on an element while the element wants its records — while its
-// `exposure-id` is non-empty, or while any registration of any form for
-// `uiappear` or `uidisappear` is filed on it — and that row is what registers
-// the element with the host. An exposed element keeps the row until its
-// `disexposure` arrives, so the record the host owes for an `exposure-id`
-// removed or changed still reaches it ([`syncExposureListener`]). One
-// delivery's records are dispatched under one microtask checkpoint, and one
-// promise job sends them as one `exposure` list and then one `disexposure` list
-// through `main-thread-runtime.ts` ([`queueExposureRecord`]). A freed element is
-// sent no record: nothing is left to dispatch at. A frame's card let go of
-// waits for its next flush before its BTS is disposed of
-// ([`__WebCoreWasmAfterExposureRecords`]), so the last `disexposure` list its
-// stop queued reaches that BTS first.
-//
-// The elements this file filed that listener on are this realm's
-// registered elements, and they are what its exposure switch reaches
-// ([`__WebCoreWasmSwitchExposure`]): `lynx.stopExposure` and `resumeExposure`
-// hand the host their ids, which only this realm knows, so a frame's card
-// stops its own elements and the page its own. The
-// host keeps one stopped mark per element; this file keeps whether the
-// realm is stopped, and stops an element it registers meanwhile right after
-// filing its listener, so the element waits for the resume.
-//
-// # `__AddEvent`, the other registration form
-//
-// `__AddEventListener` files a callable under the standard's identity.
-// `__AddEvent` files handlers under a Lynx dispatch form — `bindEvent`,
-// `catchEvent`, `capture-bind`, `capture-catch`, `global-bindEvent`. It is
-// the form ReactLynx's compiled output uses for every `bind*`/`catch*` prop,
-// so it is the one a real card exercises.
-//
-// **Two handler kinds, filed apart.** A *string* is an opaque
-// background-thread handler name; an *object* is a worklet. Each element
-// holds one of each per event name, and a call of one kind never disturbs
-// the other — a `main-thread:bindtap` and a `bindtap` on the same element
-// both run. That is both references' shape: native Lynx keeps `static_events_`
-// beside `lepus_events_` (`attribute_holder.h`), and web-core keeps a
-// cross-thread-handler map beside a run-worklet map, which its `__AddEvent`
-// writes to by the handler's type (`createElementAPI.ts`). Only a nullish
-// handler clears, and it clears both kinds, as web-core's does.
-//
-// Within a kind the key is the event *name* alone, with the dispatch form
-// carried inside the entry, which is native Lynx's `insert_or_assign`: filing
-// `catchtap` over `bindtap` of the same kind replaces it, form included.
-//
-// The two registration forms share one delivery per step and one name count.
-// The form supplies what the standard's identity does not carry: which pass
-// to file in, and whether the walk ends after this node.
-//
-// What a handler *is* decides where it runs. A worklet runs through the
-// card's own `runWorklet`. A string is published with a snapshot of the event
-// through the MTS runtime. A `catch` form ends the walk before either
-// kind is delivered, because ending it is the form's doing, not the
-// handler's. Anything else non-nullish is ignored, neither filed nor clearing
-// what the name held, which is web-core's behavior for it. Native Lynx would
-// take a callable and file it as a Lepus handler; web-core has nowhere to run
-// one, and matching web-core is the compatibility target.
-//
-// `global-bindEvent` is filed in its own slot and delivered in a pass of its
-// own, after the two path passes. It is not a pass over the path: every
-// element holding a global registration for the name is delivered to, in
-// registration order, whatever path the event took and whether or not a
-// `catch` ended the walk over it — web-core's `common_event_handler` calls
-// `dispatch_global_bind_event` unconditionally. The ids to visit are kept in
-// this file's own registry of (name, node ids), which is what web-core's
-// `update_global_bind_events` keeps too. A global delivery therefore has no
-// `eventPhase`: `NONE`, since no step of any path produced it.
-//
-// # What is deliberately absent
-//
-// The pieces of `__AddEventListener` that duplicate `__AddEvent`:
-// `closure_type` selecting a background handler string, and `bind_type`
-// selecting Lynx's `catch` forms. A card that wants either has `__AddEvent`.
-//
-// List cell *recycling*. The data protocol itself is here:
-// `__CreateList`/`__UpdateListCallbacks` file the callbacks and
-// `__SetAttribute(element, "update-list-info", …)` services them in a
-// microtask over the host's `childElementIds`, `createPlaceholders`,
-// `removeElement` and `releaseElement` (see [`updateListInfo`]). What is
-// absent is the layer above it — a recycling pool, a virtualization window,
-// and the `componentAtIndexes` batch callback, which is filed and never
-// called, as in web-core.
-//
-// There is no `preventDefault`, no `cancelable` and no `defaultPrevented`
-// (the 2026-08-17 ruling, which stands): a Lynx event object has no
-// `preventDefault`, and web-core registers its root listeners
-// `passive: true`, so no Lynx handler cancels anything there either. The
-// editing events (`beforeinput` among them) are dispatched not cancelable,
-// and their default actions run whatever a listener does. Suppressing a
-// built-in behavior goes through gesture arbitration, on the separate
-// `InputEvent::default_prevented` seam.
-//
-// # Identity and lifecycle
-//
-// - An element handle is a plain object carrying its DOM `NodeId` under a
-//   realm-local symbol — web-core's `uniqueIdSymbol` shape; every PAPI
-//   return of an element yields the same object it was created with.
-//   `parentComponentUniqueID` and `__CreatePage`'s arguments are accepted
-//   for PAPI shape and unused. In web-core an element inherits the css id
-//   of the component it is created under (`create_element_common`,
-//   `web-core/src/main_thread/client/main_thread_context.rs:106-148`), but
-//   ReactLynx creates the page as `__CreatePage('0', 0)`
-//   (`react/runtime/src/snapshot/lynx/calledByNative.ts:101`) and every
-//   element under it, so what it would inherit is 0; its scoped elements
-//   are marked by `__SetCSSId` instead. `__CreateComponent`, the creator
-//   that names a css id of its own, is not implemented.
-// - **That number is Lynx's `unique_id`, and nothing here mints it.** The
-//   DOM issues it when the element is created and this runtime only carries
-//   it: there is no counter in this file, and `__GetElementUniqueID` reports
-//   back exactly what the creating PAPI was handed. One id space, one
-//   authority. Older web-core generations kept a JS-side counter beside the
-//   native id; that split does not exist here.
-// - A `unique_id` is never reissued. Freeing an element retires its id for
-//   the life of the document, so an id a bundle stashed in a variable after
-//   its handle died can only ever name something gone, never a later element
-//   that happens to sit in the freed one's storage. Nothing in this file has
-//   to guard against that case because it cannot arise.
-// - **A handle is the one thing that holds its element.** Collection is the
-//   only way it lets go, web-core's model: every non-page handle is
-//   registered with a FinalizationRegistry whose cleanup calls the native
-//   `dropElement`, which frees that element: outside a shadow tree its
-//   element children are unlinked and go on as detached roots, each held by
-//   its own handle, and inside one (a frame's nested page and what is under
-//   it) they are freed with it, while the text node a `raw-text` reflects
-//   goes with it in both cases, because no handle could ever name one.
-//   Cleanup runs as a pending job at the host's job checkpoints, and never
-//   at realm teardown, so the last committed tree survives the bootstrap
-//   realm.
-// - **A handle holds the handles of its children**, in the set under
-//   [`ownedChildren`], maintained by the six tree mutations. That is what
-//   makes the rule above safe: the page's handle is permanent, so every
-//   *connected* element's handle is reachable from it through this chain and
-//   cannot be collected while its element is on screen. A ReactLynx list
-//   recycling a cell — handing its elements from one snapshot instance to
-//   another, then deleting the old `__elements` array — drops the card's own
-//   references and no more; the elements stay because their parents hold
-//   them. What ends a subtree is detaching it: `__RemoveElement` takes its
-//   root out of its parent's set, and once the card lets go too, the whole
-//   subtree's handles become unreachable together and are collected as one.
-//   The set is unordered and holds nothing but membership — the tree's order
-//   is the host's, and asking this side to mirror it would be a second
-//   source of truth for the one thing the native tree already answers.
-// - **A list's placeholders are the one exception: no handle until script
-//   is handed one.** The list keeps their node ids alone
-//   ([`handlelessPlaceholders`]), a handle is minted when `__GetChildren`, a
-//   query or a dispatch hands one out, and one that never got a handle is
-//   freed explicitly, with no collection owed for it.
-// - The link the other way is a **number**, the owner's node id, not a
-//   reference: a child that pointed back at its parent would make every
-//   parent/child pair a cycle, which only a collection can resolve, where
-//   plain reference counting frees an unreachable subtree at once. The id is
-//   resolved through [`handlesByNodeId`], which holds handles weakly.
-// - **A handle reading as gone does not mean its element is.** The
-//   cleanup that calls `dropElement` runs in a task after a collection, so
-//   between script letting go of a handle and that task the handle is
-//   unreachable and its element is fully allocated and fully parented. So
-//   the graph answers exactly one question — *which live handle owns this
-//   one* — and never "is this element attached", which only the host knows.
-//   The same line is what a user-agent component owes this file: it may
-//   build and tear down its own shadow content freely, but detaching one of
-//   its host's *light* children behind script's back would leave that child
-//   filed under a parent it no longer has, and held alive by it.
-//   What it does answer soundly is the contrapositive the graph is built on:
-//   an owner with no live handle cannot be connected, because a connected
-//   element's handle is held by its parent's up to the permanent page
-//   handle. So a child of one is off screen whatever the tree says, its
-//   owner's set is gone, and its owner's pending `dropElement` will unlink
-//   it — which is why filing it under nothing is safe, and why no native
-//   operation is ever chosen from this graph.
-// - No misuse is validated here: a foreign handle resolves to undefined
-//   and the call crashes at the native boundary.
-// - **The document is not on this schedule at all.** `class Document`'s
-//   constructor calls the native `createDocument`, which builds the document
-//   from the configuration it is given plus the view's own resources, which
-//   stay on the host side; a realm
-//   gets exactly one, and a second construction is refused by the host
-//   whichever module asks. The boot module's first statement constructs it and
-//   an exported binding holds it for the realm's life, so nothing here
-//   releases it and there is no member that could: the document goes when the
-//   realm does, and the host frees it after the realm, not from a cleanup
-//   job. That is the opposite of the element path above, where cards genuinely
-//   unroot handles and deferred idle / high-watermark collection frees what they
-//   named.
-//   The `Document` is the handle of the document node, whose id
-//   `createDocument` answers: it is indexed in [`handlesByNodeId`] as the
-//   page handle is, and, like it, never registered for collection. It is an
-//   event target — `addEventListener` and `removeEventListener`, and
-//   `__AddEventListener` takes it as it takes any handle — and the target of
-//   the W3C `selectionchange` the host fires at the document node, a path of
-//   one step with no element.
 
 /**
  * The card's scope, as far as `runWorklet` goes: installed there by
@@ -537,8 +78,9 @@ const BUBBLING_PHASE = 3;
  * indexed by [`BUBBLE`, `CAPTURE`]. A list holds `{ callback, once }` in
  * registration order, which is firing order.
  *
- * On the handle, not in a map keyed by it — see the header's note on
- * maps — so a registration is not what keeps its element
+ * On the handle, not in a `Map` keyed by it: a listener often captures its own
+ * element, and a `Map` would hold both for the life of the realm. So a
+ * registration is not what keeps its element
  * alive: it dies with the handle, and nothing else reaches it. The exception
  * is a registration made with a `signal`: the removal it files on that
  * signal holds the handle, which stays reachable from the signal until the
@@ -645,7 +187,8 @@ const KIND_GLOBAL = 4;
  * live on the handle because the list element is what a card names them for,
  * and they are retained rather than dropped because a callback dropped at
  * `__CreateList` time cannot be recovered later: the card hands each over
- * exactly once.
+ * exactly once. `componentAtIndexes` is filed and never called, as in web-core,
+ * and no cell is recycled.
  *
  * **Read at service time, not at the call.** ReactLynx's
  * `ListUpdateInfoRecording.flush` writes the operations first and files the
@@ -721,7 +264,9 @@ function copyElementValue<T>(value: T, copies = new Map<object, unknown>()): T {
  *
  * Membership only. Order is the native tree's, and the six tree mutations
  * that maintain this set never touch it — mirroring it here would be a second
- * answer to a question the host already answers, and the two could disagree.
+ * answer to a question the host already answers, and the two could disagree. For
+ * the same reason a component of the engine must not detach a child the card gave
+ * its element: the child would stay filed here under a parent it no longer has.
  *
  * Created on first use, because most elements are leaves.
  */
@@ -731,12 +276,9 @@ type OwnedChildren = Set<Handle>;
 /**
  * The node id of the handle whose [`ownedChildren`] holds this one.
  *
- * A number rather than the handle itself: a strong link back would make every
- * parent/child pair a reference cycle, and a cycle is freed only by a
- * collection, where an unreachable subtree of one-way links is freed by
- * reference counting the moment script lets go of its root. Resolved through
- * [`handlesByNodeId`], which is weak, so an owner whose handle has died reads
- * as no owner at all — see the header.
+ * A number rather than the handle itself, so a child does not hold its parent.
+ * Resolved through [`handlesByNodeId`], which is weak, so an owner whose handle
+ * has died reads as no owner at all — see the header.
  */
 const ownerSymbol = Symbol('owner');
 
@@ -1440,28 +982,7 @@ function kindsOf(handle: Handle, name: string): number {
   return kinds;
 }
 
-/**
- * Reconciles what the host and this realm's global-bind registry know of one
- * (handle, name) against everything registered on that handle now. Every
- * registration change calls it, and it is the only place a registration
- * reaches the host.
- *
- * The host keeps the document's listener table: per element and name, which
- * realm listens in which passes ([`kindsOf`]). It is told on a change of
- * that answer alone, so a second handler of a form already reported crosses
- * nothing: `listenerOpened(node, name, kinds)` when the kinds become
- * non-zero or change — the host replaces what it had for this element, name
- * and realm, so a `global-bindEvent` filed beside a `bindEvent` reports the
- * union again — and `listenerClosed(node, name)` when they drop to zero.
- * What the host does with the table is its own: which realms a dispatch
- * calls and where, which names the view listens for, whether a component's
- * event is produced at all, and whether an element is detected for
- * exposure, which its `web-core-wasm:exposure` row asks for. A change for
- * `uiappear` or `uidisappear` also re-checks that row
- * ([`syncExposureListener`]): a registration of any form for either is one
- * of the two things that make an element want it (native's rule; see the
- * host's `hears_exposure`).
- */
+/** The mode bits of a call for a segment, and those of its answer, as the host has them. */
 const DISPATCH_BEGIN = 1;
 const DISPATCH_END = 2;
 const DISPATCH_GLOBAL = 4;
@@ -1707,8 +1228,24 @@ function exposureDetail(
 
 /**
  * The detail kinds the host discriminates with, mirroring its own `DETAIL_*`
- * constants (`main/runtime/lib.rs`). One per shape the numbers make, so
- * nothing here branches on the event's name.
+ * constants (`web-core-engine/src/lynx/page/dispatch.rs`). One per shape the
+ * values behind it make, so nothing here branches on the event's name:
+ *
+ * - `DETAIL_POSITION`: the position (two numbers), a wheel's delta (two), then
+ *   `button`, `buttons`, `pointerId` and `pointerType`, each `undefined` for a
+ *   shape without it, then four numbers per touch point (`identifier`, `x`, `y`
+ *   and the `TOUCH_*` flags).
+ * - `DETAIL_EMPTY`, `DETAIL_EXPOSURE`: nothing.
+ * - `DETAIL_KEY`: `key`, `code`, `repeat` and the `MODIFIER_*` bits.
+ * - `DETAIL_INPUT`: `inputType`, `data` (a string or null) and `isComposing`.
+ *   `DETAIL_COMPOSITION`: `data`. `DETAIL_FOCUS`: the node id of the
+ *   `relatedTarget`, or null. The host has no number for these three and sends
+ *   such an event as `DETAIL_EMPTY`.
+ * - `DETAIL_CLONED`: the `detail` as a structured clone.
+ * - `DETAIL_DISPATCHED`: nothing. The event is the one `__DispatchEvent` was given.
+ * - `DETAIL_CONTENT_VISIBILITY`: `skipped`.
+ * - `DETAIL_ANIMATION`: the name of the keyframes or of the transitioned property.
+ * - `DETAIL_PRESS`: the position, the client position and the page position.
  */
 const DETAIL_POSITION = 0;
 const DETAIL_EMPTY = 2;
@@ -2647,6 +2184,11 @@ export function createElementPapi(
     return tag === 'frame' ? markFrame(handle) : handle;
   }
 
+  /**
+   * `parentComponentUniqueID` is unused, here and in every other creator. web-core
+   * gives an element the css id of the component it names; ReactLynx creates the
+   * page with css id 0 and marks scoped elements with `__SetCSSId`.
+   */
   function createTag(tag: string, parentComponentUniqueID: unknown): object {
     void parentComponentUniqueID;
     return createHandle(createElement(tag));
@@ -3252,7 +2794,8 @@ export function createElementPapi(
 
   /**
    * Marks each element with the css id whose scoped rules it matches: a
-   * non-zero id becomes the `l-css-id` attribute, and 0 — or a nullish id,
+   * non-zero id becomes the `l-css-id` attribute, which the selectors of the scoped
+   * rules ask for (`src/bundle/lower_style.rs`), and 0 — or a nullish id,
    * which web-core turns into 0 — removes it, leaving the element to the
    * unscoped rules alone. web-core's `set_css_id`
    * (`web-core/src/main_thread/client/element_apis/style_apis.rs:16-52`); the
@@ -4437,6 +3980,27 @@ export function createElementPapi(
     return false;
   }
 
+  /**
+   * Reconciles what the host and this realm's global-bind registry know of one
+   * (handle, name) against everything registered on that handle now. Every
+   * registration change calls it, and it is the only place a registration
+   * reaches the host.
+   *
+   * The host keeps the document's listener table: per element and name, which
+   * realm listens in which passes ([`kindsOf`]). It is told on a change of
+   * that answer alone, so a second handler of a form already reported crosses
+   * nothing: `listenerOpened(node, name, kinds)` when the kinds become
+   * non-zero or change — the host replaces what it had for this element, name
+   * and realm, so a `global-bindEvent` filed beside a `bindEvent` reports the
+   * union again — and `listenerClosed(node, name)` when they drop to zero.
+   * What the host does with the table is its own: which realms a dispatch
+   * calls and where, which names the view listens for, whether a component's
+   * event is produced at all, and whether an element is detected for
+   * exposure, which its `web-core-wasm:exposure` row asks for. A change for
+   * `uiappear` or `uidisappear` also re-checks that row
+   * ([`syncExposureListener`]): a registration of any form for either is one
+   * of the two things that make an element want it, which is native's rule.
+   */
   function reconcile(handle: Handle, name: string): undefined {
     const told = handle[kindsSymbol];
     const prevKinds = told?.get(name) ?? 0;
@@ -5543,6 +5107,13 @@ export function createElementPapi(
    * target-outward), coalescing contiguous steps into one call whenever no
    * observing `CustomElement` or other realm intervenes.
    *
+   * An event that does not bubble runs its capture pass over the whole path, its
+   * bubble pass at the target alone and no `global-bindEvent` handler, as in
+   * web-core's `common_event_handler`
+   * (`web-core/src/main_thread/client/element_apis/event_apis.rs`). A global
+   * handler runs after the path, whether or not the walk was stopped, with
+   * `eventPhase` `NONE`.
+   *
    * One `DispatchedEvent` serves every segment of a dispatch in this realm
    * (stored on `dispatchStack[depth]` across multi-segment splits and cleared
    * on `DISPATCH_END`). Returns a bitmask of `OUTCOME_STOPPED`,
@@ -5912,7 +5483,7 @@ export function createElementPapi(
    * kept in the event's hidden state and read by `__DispatchEvent`. The
    * numeric `type`, `options.capture` and `options.cancelable` are accepted
    * and ignored: the capture pass always runs, as in web-core and DOM, and
-   * nothing here is cancelable (the 2026-08-17 ruling).
+   * nothing here is cancelable.
    */
   function __CreateEvent(
     type: unknown,
@@ -6023,6 +5594,11 @@ export function createElementPapi(
     return true;
   }
 
+  /**
+   * The registration of the DOM standard ([`addListener`]). web-core's options
+   * `closure_type`, for the name of a background handler, and `bind_type`, for the
+   * `catch` forms, are not read: `__AddEvent` files either.
+   */
   function __AddEventListener(
     element: unknown,
     eventName: unknown,
