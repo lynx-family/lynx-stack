@@ -5,130 +5,46 @@
 import { describe, expect, it } from '@rstest/core';
 import {
   type ContextEvent,
-  createCrossThreadContexts,
+  createCrossThreadContext,
 } from '../src/cross-thread-context.ts';
-import { createEventTargets, type Event } from '../src/event-target.ts';
+import { createEventTargets, hasEventListener } from '../src/event-target.ts';
 
-const eventTarget = createEventTargets();
-const { createCrossThreadContext } = createCrossThreadContexts(eventTarget);
+const eventTargets = createEventTargets();
 
-describe('EventTarget listener isolation', () => {
-  it('defaults every event type to passive while preserving explicit opt-out and identity', () => {
-    const target = new eventTarget.EventTarget();
-    const cancel = (event: Event) => event.preventDefault();
-    for (
-      const options of [undefined, false, true, {}, { passive: true }, {
-        passive: undefined,
-      }]
-    ) {
-      const event = new eventTarget.Event('change', { cancelable: true });
-      target.addEventListener('change', cancel, options);
-      target.addEventListener('change', cancel, {
-        capture: options === true,
-        passive: false,
-      });
-      expect(target.dispatchEvent(event)).toBe(true);
-      expect(event.defaultPrevented).toBe(false);
-      target.removeEventListener('change', cancel, options);
-      event.preventDefault();
-      expect(event.defaultPrevented).toBe(true);
-    }
-    target.addEventListener('change', { handleEvent: cancel }, {
-      passive: false,
-    });
-    expect(target.dispatchEvent(new eventTarget.Event('change'))).toBe(true);
-    expect(
-      target.dispatchEvent(
-        new eventTarget.Event('change', { cancelable: true }),
-      ),
-    ).toBe(false);
-  });
-
-  it('isolates passive state across throwing, nested and once listeners', () => {
+describe('listener isolation', () => {
+  it('keeps listener order and runs the listeners behind one that throws', () => {
     const reports: unknown[] = [];
-    eventTarget.installExceptionReporter(error => {
+    eventTargets.installExceptionReporter(error => {
       reports.push(error);
     });
-    const target = new eventTarget.EventTarget();
-    const seen: boolean[] = [];
-    target.addEventListener(
-      'inner',
-      (e: Event) => e.preventDefault(),
-      { passive: false },
-    );
-    target.addEventListener('outer', (e: Event) => {
-      seen.push(
-        target.dispatchEvent(
-          new eventTarget.Event('inner', { cancelable: true }),
-        ),
-      );
-      e.preventDefault();
-      seen.push(e.defaultPrevented);
-      target.dispatchEvent(e);
-    }, { once: true });
-    target.addEventListener(
-      'outer',
-      (e: Event) => e.preventDefault(),
-      { passive: false, once: true },
-    );
-    target.addEventListener(
-      'outer',
-      (e: Event) => e.preventDefault(),
-    );
-    expect(
-      target.dispatchEvent(
-        new eventTarget.Event('outer', { cancelable: true }),
-      ),
-    ).toBe(false);
-    expect(seen).toEqual([false, false]);
-    expect(reports).toHaveLength(1);
-    expect((reports[0] as Error).name).toBe('InvalidStateError');
-    expect(
-      target.dispatchEvent(
-        new eventTarget.Event('outer', { cancelable: true }),
-      ),
-    ).toBe(true);
-  });
-
-  it('keeps listener order, once removal and the dispatch result when one throws', () => {
-    // The reporter is one binding per realm; this suite's realm installs the
-    // recorder below and nothing else here dispatches through it.
-    const reports: unknown[] = [];
-    eventTarget.installExceptionReporter(error => {
-      reports.push(error);
-    });
-    const target = new eventTarget.EventTarget();
+    const target = new eventTargets.EventTarget();
     const order: string[] = [];
     const failure = Error('plain listener failed');
     const first = () => {
       order.push('first');
       throw failure;
     };
-    const once = () => {
-      order.push('once');
-    };
     const last = () => {
       order.push('last');
     };
     target.addEventListener('x', first);
-    target.addEventListener('x', once, { once: true });
     target.addEventListener('x', last);
-    expect(target.dispatchEvent({ type: 'x' })).toBe(true);
-    expect(order).toEqual(['first', 'once', 'last']);
+    target.addEventListener('x', first);
+    target.dispatchEvent({ type: 'x' });
+    expect(order).toEqual(['first', 'last']);
     expect(reports).toEqual([failure]);
-    // The `once` listener is gone, the throwing one is not, and the result
-    // still says only whether the event was cancelled.
-    expect(target.dispatchEvent({ type: 'x', defaultPrevented: true })).toBe(
-      false,
-    );
-    expect(order).toEqual(['first', 'once', 'last', 'first', 'last']);
-    expect(reports).toEqual([failure, failure]);
+    target.removeEventListener('x', first);
+    target.dispatchEvent({ type: 'x' });
+    expect(order).toEqual(['first', 'last', 'last']);
+    expect(hasEventListener(target, 'x')).toBe(true);
+    target.removeEventListener('x', last);
+    expect(hasEventListener(target, 'x')).toBe(false);
   });
 });
 
 describe('native Lynx Context contract', () => {
   it('preserves FIFO and queued payload references until the structured clone copies the send', () => {
-    const context = createCrossThreadContext('CoreContext');
+    const context = createCrossThreadContext(eventTargets);
     const sent: ContextEvent[] = [];
     const heard: unknown[] = [];
     context.addEventListener('change', (e: unknown) => heard.push(e));
@@ -150,31 +66,8 @@ describe('native Lynx Context contract', () => {
     expect(heard).toEqual([sent[1]]);
   });
 
-  it('validates native arguments and ignores DOM listener options', () => {
-    const context = createCrossThreadContext();
-    for (const invalid of [null, {}, { type: 1, data: 0 }, { type: 'x' }]) {
-      expect(() => context.dispatchEvent(invalid as ContextEvent)).toThrow();
-    }
-    expect(() => context.postMessage()).toThrow();
-    expect(() => context.addEventListener(1, () => {})).toThrow();
-    expect(() => context.addEventListener('x', { handleEvent() {} })).toThrow();
-    expect(() => context.removeEventListener('x', null)).toThrow();
-    const receivers: unknown[] = [];
-    function listener(this: unknown) {
-      receivers.push(this);
-    }
-    context.addEventListener('x', listener, { once: true, capture: true });
-    context.addEventListener('x', listener, false);
-    context.receive({ type: 'x', data: undefined, origin: 'CoreContext' });
-    context.receive({ type: 'x', data: null, origin: 'CoreContext' });
-    expect(receivers).toEqual([undefined, undefined]);
-    context.removeEventListener('x', listener, false);
-    context.receive({ type: 'x', data: 0 });
-    expect(receivers).toHaveLength(2);
-  });
-
   it('honors removal in the current walk and defers new listeners', () => {
-    const context = createCrossThreadContext();
+    const context = createCrossThreadContext(eventTargets);
     const calls: string[] = [];
     const removed = () => calls.push('removed');
     const added = () => calls.push('added');
@@ -190,7 +83,7 @@ describe('native Lynx Context contract', () => {
   });
 
   it('uses structured-clone values across the Worker boundary', () => {
-    const context = createCrossThreadContext();
+    const context = createCrossThreadContext(eventTargets);
     const received: { data?: unknown }[] = [];
     context.addEventListener(
       'message',

@@ -8,10 +8,8 @@
 // `record.ts` has an entry of its own (`./record`) and is not exported here: a
 // program that only reads records must not get the Element PAPI with it.
 
-export { createAbort } from './abort.js';
 export { createAnimationFrames } from './animation-frame.js';
 export type { BackgroundCalls } from './background-calls.js';
-export { createCrossThreadContexts } from './cross-thread-context.js';
 export { createDiagnostics, type Diagnostics } from './diagnostics.js';
 export { createElementPapi } from './element-papi.js';
 export { createEventTargets } from './event-target.js';
