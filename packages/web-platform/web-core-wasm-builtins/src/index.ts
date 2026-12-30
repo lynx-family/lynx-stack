@@ -16,4 +16,4 @@ export {
   type MainThreadRuntime,
   type Startup,
 } from './main-thread-runtime.js';
-export type { LoadedModuleSource, WebCoreWasmNative } from './native.js';
+export type { WebCoreWasmNative } from './native.js';

@@ -11,8 +11,7 @@
   "exclude": [
     "ts/decode-worker",
     "ts/engine-realm",
-    "ts/engine-worker",
-    "ts/shared/realm-host.ts"
+    "ts/engine-worker"
   ],
   "references": [
     { "path": "../web-core/tsconfig.json" },

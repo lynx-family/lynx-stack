@@ -34,14 +34,8 @@
 
 import type {
   BackgroundCalls,
-  LoadedModuleSource,
   WebCoreWasmNative,
 } from '@lynx-js/web-core-wasm-builtins';
-import {
-  type ModuleSources,
-  loadModuleSync as loadFrom,
-  resolveUrl as resolveAgainst,
-} from '../../shared/realm-host.js';
 import type {
   AnimationKeyframe,
   BundleSections,
@@ -343,11 +337,12 @@ export function createHost(
     natives.queueTask(dispatchEngineEvents);
   }
 
-  const sources: ModuleSources = {
-    compile: createCompileFunction(scope),
-    base: () => context.baseUrl,
-    body: (url) => engine().mainThreadBody(url),
-  };
+  const compile = createCompileFunction(scope);
+
+  /** `url` resolved against the page's base URL, as web-core resolves what a card fetches. */
+  function absolute(url: string): string {
+    return new URL(url, context.baseUrl).href;
+  }
 
   /** `CardCalls.installContainer`: a container with a style sheet of its own changes the page without a flush of the card's. */
   function installContainer(url: string, bundle: BundleSections): void {
@@ -390,11 +385,11 @@ export function createHost(
   }
 
   function hasStyleSheet(url: string): boolean {
-    return engine().hasStyleSheet(resolveAgainst(url, context.baseUrl));
+    return engine().hasStyleSheet(absolute(url));
   }
 
   function adoptStyleSheet(url: string): void {
-    engine().adoptStyleSheet(resolveAgainst(url, context.baseUrl));
+    engine().adoptStyleSheet(absolute(url));
   }
 
   /** The hot update runtime calls it once per CSS id of one update, each time with the same bundle. */
@@ -824,7 +819,7 @@ export function createHost(
   function fetchResource(url: string): true | Promise<void> {
     if (
       URL.canParse(url, context.baseUrl)
-      && context.fetched.has(resolveAgainst(url, context.baseUrl))
+      && context.fetched.has(absolute(url))
     ) return true;
     return new Promise((resolve, reject) => {
       /** The answer is an entry of its own: the card's reactions are the promise jobs after it. */
@@ -844,15 +839,14 @@ export function createHost(
     });
   }
 
-  function resolveUrl(url: string): string {
-    return resolveAgainst(url, context.baseUrl);
-  }
-
   function loadModuleSync(
     url: string,
     parameters: string,
-  ): LoadedModuleSource {
-    return loadFrom(url, parameters, sources);
+  ): ((...values: unknown[]) => unknown) | undefined {
+    const resolved = absolute(url);
+    const body = engine().mainThreadBody(resolved);
+    if (body === undefined) return undefined;
+    return compile(parameters, `${body}\n//# sourceURL=${resolved}`);
   }
 
   return {
@@ -909,7 +903,6 @@ export function createHost(
     reportScriptError,
     reportThrown,
     requestAnimationFrame,
-    resolveUrl,
     runDispatch,
     scheduleCommit,
     scheduleEngineEvents,

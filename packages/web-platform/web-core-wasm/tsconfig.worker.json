@@ -15,8 +15,7 @@
     "ts/shared/cdp-params.ts",
     "ts/shared/describe.ts",
     "ts/shared/inspector-calls.ts",
-    "ts/shared/message-time.ts",
-    "ts/shared/realm-host.ts"
+    "ts/shared/message-time.ts"
   ],
   "references": [
     { "path": "../web-core/tsconfig.json" },

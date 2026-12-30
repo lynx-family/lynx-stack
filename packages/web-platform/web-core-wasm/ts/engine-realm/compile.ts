@@ -17,12 +17,12 @@
 // The boot text takes everything it reads from `require` and is compiled
 // without the scope.
 
-import type { CompileBody } from '../shared/realm-host.js';
-
 /** Compiles over the `scope` of one card. */
-export function createCompileFunction(scope: object): CompileBody {
+export function createCompileFunction(
+  scope: object,
+): (parameters: string, body: string) => (...values: unknown[]) => unknown {
   return (parameters, body) =>
-    // eslint-disable-next-line @typescript-eslint/no-implied-eval, @typescript-eslint/no-unsafe-call
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-return
     new Function(
       '__WebCoreWasmScope',
       `with (__WebCoreWasmScope) return function (${parameters}) {${body}\n}`,
@@ -34,5 +34,7 @@ const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor as new(
   body: string,
 ) => unknown;
 
-export const compileAsyncFunction: CompileBody = (parameters, body) =>
-  new AsyncFunction(parameters, body);
+export const compileAsyncFunction = (
+  parameters: string,
+  body: string,
+): unknown => new AsyncFunction(parameters, body);

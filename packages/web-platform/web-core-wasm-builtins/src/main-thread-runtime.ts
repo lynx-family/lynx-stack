@@ -39,9 +39,6 @@ import { createSystemInfo } from './system-info.js';
 
 type Context = ReturnType<typeof createContext>;
 
-/** A function body of a container, as the host compiled it. */
-type Body = (...values: unknown[]) => unknown;
-
 /**
  * Whether a member of `element-papi.ts`'s PAPI is an Element PAPI member: every
  * `__` name except this runtime's own `__WebCoreWasm` entry points.
@@ -99,7 +96,6 @@ export function createMainThreadRuntime(
     clearTimeout,
     setInterval,
     setTimeout,
-    resolveUrl,
     fetchResource,
   } = host;
 
@@ -142,7 +138,8 @@ export function createMainThreadRuntime(
 
   /** Runs the card's entry. It throws what the entry throws, and a `SyntaxError` for one that does not compile; boot raises either again. */
   function __WebCoreWasmRunEntry(url: string): void {
-    const body = loadModuleSync(url, '').value as Body;
+    const body = loadModuleSync(url, '');
+    if (!body) throw new Error(`the card has no main-thread script: ${url}`);
     body();
   }
 
@@ -371,41 +368,23 @@ export function createMainThreadRuntime(
   }
 
   /**
-   * `__LoadLepusChunk`: load this page's chunk of that name and run it.
-   *
-   * The chunk is a script resource of its own, at the URL `chunkURL` builds and
-   * `ContainerSources` registered it under, and it is loaded through the same
-   * synchronous host loader a `require` uses — so the job this call runs in
-   * parks until the host answers, and no other job of this realm runs meanwhile.
-   * **It runs on every call**, as native's `TemplateEntry` does.
-   *
-   * Without `options` the chunk is the card's own, as in web-core, whose lowering
-   * of a Lynx XML `<page>` writes that call.
+   * `__LoadLepusChunk`: runs a chunk, at each call. It is the card's own unless
+   * `options` name the container of another component.
    *
    * A chunk does not share the entry's lexical scope. What it has is this
    * card's `scope`, and a `var` at its top level is local to the call.
    *
-   * The answer is native's: `false` for a chunk this page does not carry and for
-   * a different component entry, and `true` for a chunk that was found — even
-   * when running it threw, which is reported and nothing more. A chunk that
-   * does not *compile* was found too: the host answers a `SyntaxError`, where a
-   * chunk it could not load at all is an ordinary `Error`.
+   * The answer is web-core's: `false` for a chunk that is not there, and `true`
+   * for one that is, even when it does not compile or throws, which is reported.
    */
   function __LoadLepusChunk(
     path: string,
     options?: { dynamicComponentEntry?: string; chunkType?: number } | null,
   ) {
-    const entry = options?.dynamicComponentEntry;
-    if (entry && cardURL(entry) !== __Card__) return false;
-    let body: Body;
+    const entry = options?.dynamicComponentEntry || '__Card__';
     try {
-      body = loadModuleSync(chunkURL(path, '__Card__'), '').value as Body;
-    } catch (error) {
-      if (!(error instanceof SyntaxError)) return false;
-      _ReportError(error);
-      return true;
-    }
-    try {
+      const body = loadModuleSync(chunkURL(path, entry), '');
+      if (!body) return false;
       body();
     } catch (error) {
       _ReportError(error);
@@ -461,65 +440,42 @@ export function createMainThreadRuntime(
   }
 
   /**
-   * `lynx.loadScript(key, {bundleName})`: one named custom section of a
-   * container this realm has, evaluated once per realm.
-   *
-   * The load is the synchronous one `__LoadLepusChunk` is written over, of the
-   * URL the section name builds under the container's. A function body is
-   * compiled with `module` and `exports` as its parameters and answers
-   * `module.exports`: a `main-thread` body assigns its expression's value there,
-   * and a `*__main-thread` body is a `CommonJS` file. JSON answers the value
-   * parsed.
+   * `lynx.loadScript(key, {bundleName})`: what one named section of a container
+   * exports, evaluated at each call as in web-core.
    *
    * Unlike the background thread's, this answers the value itself rather than an `{init}` object:
    * ReactLynx calls what it gets (`lynx.loadScript('main-thread', …)(entry)`),
    * and a container's `main-thread` section is the function expression it
    * calls.
    */
-  const loadScript = function loadScript(
-    key: string,
-    options: { bundleName?: string },
-  ): unknown {
-    return loadSection(chunkURL(key, options.bundleName ?? '__Card__'));
-  };
-
-  /** What each section URL answered, which its one evaluation made. */
-  const sections = new Map<string, unknown>();
-
-  function loadSection(url: string): unknown {
-    if (sections.has(url)) return sections.get(url);
-    const { kind, value } = loadModuleSync(url, 'module, exports');
-    let answer = value;
-    if (kind === 'commonjs') {
-      const module = { exports: {} as unknown };
-      const body = value as Body;
-      body(module, module.exports);
-      answer = module.exports;
+  function loadScript(key: string, options: { bundleName?: string }): unknown {
+    const bundleName = options.bundleName ?? '__Card__';
+    const body = loadModuleSync(chunkURL(key, bundleName), 'module, exports');
+    if (!body) {
+      throw new Error(
+        `lynx.loadScript: section "${key}" not found in bundle ${bundleName}`,
+      );
     }
-    sections.set(url, answer);
-    return answer;
+    const module = { exports: {} as unknown };
+    body(module, module.exports);
+    return module.exports;
   }
 
-  /** The value of each component that has been evaluated, by name. */
+  /** The value of each component that has been evaluated, by the URL the card gave, under which ReactLynx files it. */
   const components = new Map<string, unknown>();
 
   /**
    * Runs the main-thread root of the container at `url` once and answers its
-   * value, or what the card's `processEvalResult` makes of it, as web-core does
-   * for either thread. `name` is the URL as the script wrote it, under which
-   * ReactLynx files the component.
+   * value, or what the card's `processEvalResult` makes of it, as in web-core.
    */
-  function __WebCoreWasmEvaluateComponent(
-    url: string,
-    name: string,
-  ): unknown {
-    if (components.has(name)) return components.get(name);
-    const root = loadSection(sectionURL('root', url));
+  function evaluateComponent(url: string): unknown {
+    if (components.has(url)) return components.get(url);
+    const root = loadScript('root', { bundleName: url });
     const processEvalResult = scope['processEvalResult'];
     const value: unknown = typeof processEvalResult === 'function'
-      ? Reflect.apply(processEvalResult, scope, [root, name]) ?? root
+      ? Reflect.apply(processEvalResult, scope, [root, url]) ?? root
       : root;
-    components.set(name, value);
+    components.set(url, value);
     return value;
   }
 
@@ -535,8 +491,10 @@ export function createMainThreadRuntime(
     ) => void,
   ): null {
     Promise.resolve(fetchResource(url)).then(() => {
-      const evalResult = __WebCoreWasmEvaluateComponent(resolveUrl(url), url);
-      callback?.({ code: 0, data: { url, evalResult } });
+      callback?.({
+        code: 0,
+        data: { url, evalResult: evaluateComponent(url) },
+      });
     }).catch(_ReportError);
     return null;
   }
@@ -631,7 +589,6 @@ export function createMainThreadRuntime(
     _ReportError,
     __WebCoreWasmConnectBackground,
     __WebCoreWasmDispose,
-    __WebCoreWasmEvaluateComponent,
     __WebCoreWasmInitializeMTS,
     __WebCoreWasmProcessInitData,
     __WebCoreWasmPublishEvent,

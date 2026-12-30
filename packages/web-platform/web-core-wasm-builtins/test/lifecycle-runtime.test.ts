@@ -77,7 +77,6 @@ const native = {
     loadModuleSync(url, parameters),
   // Every container is held: nothing here is fetched or waited for.
   fetchResource: (url: string) => fetchResource(url),
-  resolveUrl: (url: string) => url,
   markLoadTiming: rstest.fn(() => false),
 } as unknown as WebCoreWasmNative;
 
@@ -129,15 +128,7 @@ const moduleLoads: [string, string][] = [];
 function loadModuleSync(url: string, parameters: string) {
   moduleLoads.push([url, parameters]);
   const text = hostFiles.get(url);
-  if (text === undefined) throw new Error(`cannot load '${url}'`);
-  if (url.split(/[?#]/)[0]!.endsWith('.json')) {
-    return { url, kind: 'json' as const, value: JSON.parse(text) };
-  }
-  return {
-    url,
-    kind: 'commonjs' as const,
-    value: new Function(...parameters.split(', '), text),
-  };
+  return text && new Function(...parameters.split(', '), text);
 }
 
 /** What this suite installs on Node's `globalThis`, the realm's global. */
@@ -322,19 +313,21 @@ describe('main-thread lifecycle runtime', () => {
     ]);
     expect(ran).toHaveLength(6);
 
-    // A chunk of another component is neither loaded nor run.
-    moduleLoads.length = 0;
-    expect(
-      card.__LoadLepusChunk('worklet', { dynamicComponentEntry: 'absent' }),
-    )
-      .toBe(false);
-    expect(moduleLoads).toEqual([]);
+    // The container of another component has chunks of its own.
+    const other = { dynamicComponentEntry: 'https://cdn.test/other.bundle' };
+    expect(card.__LoadLepusChunk('worklet', other)).toBe(false);
+    hostFiles.set(
+      'https://cdn.test/other.bundle/worklet.js',
+      '__webCoreWasmChunkRan("other");',
+    );
+    expect(card.__LoadLepusChunk('worklet', other)).toBe(true);
+    expect(ran.slice(6)).toEqual([['other']]);
   });
 
   it('answers a chunk the host cannot load with false, and a chunk that fails with true', () => {
     moduleLoads.length = 0;
     reportedErrors.mockClear();
-    // No such chunk: the load throws an ordinary Error, and nothing is
+    // No such chunk: the host answers none, and nothing is
     // reported — this page simply does not carry that name.
     expect(card.__LoadLepusChunk('missing', {})).toBe(false);
     expect(moduleLoads.map(([url]) => url))
@@ -354,8 +347,7 @@ describe('main-thread lifecycle runtime', () => {
     expect(reportedErrors.mock.calls[0]![1])
       .toMatchObject({ message: 'chunk failed' });
 
-    // Found, and it does not compile: the host answers a SyntaxError, which
-    // is a chunk that exists too.
+    // Found, and it does not compile, which is a chunk that exists too.
     reportedErrors.mockClear();
     hostFiles.set(
       'https://example.test/page/main.js/broken.js?version=2#entry',
@@ -400,27 +392,6 @@ describe('main-thread lifecycle runtime', () => {
         data: ['first-screen'],
       }],
     ]);
-  });
-
-  it('runs the root of a component once per URL and hands its value to processEvalResult', () => {
-    const root = 'https://cdn.test/lazy.bundle/root.js';
-    hostFiles.set(root, 'module.exports = { component: true };');
-    moduleLoads.length = 0;
-    const seen = rstest.fn();
-    scope.processEvalResult = seen;
-    try {
-      mts.__WebCoreWasmEvaluateComponent(
-        'https://cdn.test/lazy.bundle',
-        './lazy.bundle',
-      );
-    } finally {
-      scope.processEvalResult = undefined;
-    }
-    expect(seen.mock.calls).toEqual([[{ component: true }, './lazy.bundle']]);
-    expect(moduleLoads.map(([url]) => url)).toEqual([root]);
-    expect(() =>
-      mts.__WebCoreWasmEvaluateComponent('https://cdn.test/none.bundle', 'x')
-    ).toThrow('cannot load');
   });
 });
 
@@ -827,16 +798,20 @@ describe('the names a card reads', () => {
     }
   });
 
-  it('loads a section once per URL, with module and exports', () => {
+  it('evaluates a section at each call, with module and exports', () => {
     const url = `${cardUrl}/main-thread.js`;
     hostFiles.set(
       url,
       `module.exports = { runs: globalThis.sectionRuns = (globalThis.sectionRuns ?? 0) + 1 };`,
     );
-    const first = runtime.lynx.loadScript('main-thread', {});
-    expect(runtime.lynx.loadScript('/main-thread', {})).toBe(first);
-    expect(first).toEqual({ runs: 1 });
+    const { loadScript } = runtime.lynx;
+    expect(loadScript('main-thread', {})).toEqual({ runs: 1 });
+    expect(loadScript('/main-thread', { bundleName: cardUrl }))
+      .toEqual({ runs: 2 });
     expect(moduleLoads.at(-1)).toEqual([url, 'module, exports']);
+    expect(() => loadScript('none', { bundleName: cardUrl })).toThrow(
+      `lynx.loadScript: section "none" not found in bundle ${cardUrl}`,
+    );
     delete global['sectionRuns'];
   });
 
@@ -889,22 +864,23 @@ describe('the names a card reads', () => {
         code: 0,
         data: { url, evalResult },
       });
-      // The background thread's query of the same component finds it made.
-      expect(runtime.__WebCoreWasmEvaluateComponent(url, url))
-        .toEqual(evalResult);
+      card.__QueryComponent(url, callback);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(callback.mock.calls[1]).toEqual(callback.mock.calls[0]);
       expect(process).toHaveBeenCalledTimes(1);
+      callback.mockClear();
 
       reportedErrors.mockClear();
       card.__QueryComponent('https://cdn.test/no-root.bundle', callback);
       await new Promise((resolve) => setTimeout(resolve, 0));
-      expect(callback).toHaveBeenCalledTimes(1);
+      expect(callback).not.toHaveBeenCalled();
       expect(reportedErrors).toHaveBeenCalledTimes(1);
 
       const gone = new Error('gone');
       fetchResource.mockReturnValueOnce(Promise.reject(gone));
       card.__QueryComponent('https://cdn.test/gone.bundle', callback);
       await new Promise((resolve) => setTimeout(resolve, 0));
-      expect(callback).toHaveBeenCalledTimes(1);
+      expect(callback).not.toHaveBeenCalled();
       expect(reportedErrors).toHaveBeenLastCalledWith('error', gone);
     } finally {
       delete global['processEvalResult'];
