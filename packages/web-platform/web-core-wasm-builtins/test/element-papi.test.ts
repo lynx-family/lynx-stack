@@ -2858,16 +2858,15 @@ describe('__AddEvent', () => {
     const outerUid = __GetElementUniqueID(outer);
     const innerUid = __GetElementUniqueID(inner);
     __SetID(inner, 'button');
-    __SetAttribute(inner, 'data-item-name', 'before');
-    __SetAttribute(inner, 'data-count', '2');
-    __SetAttribute(outer, 'data-section', 'actions');
+    __SetDataset(inner, { itemName: 'before', count: '2' });
+    __SetDataset(outer, { section: 'actions' });
     __AddEvent(inner, 'bindEvent', 'tap', 'inner:tap');
     __AddEvent(outer, 'bindEvent', 'tap', 'outer:tap');
     let retained!: ListenerEvent;
     __AddEventListener(inner, 'tap', (event: ListenerEvent) => {
       retained = event;
       event.detail.x = 99;
-      __SetAttribute(inner, 'data-item-name', 'after');
+      __AddDataset(inner, 'itemName', 'after');
     }, {});
 
     dispatch([inner, outer], 'tap', { x: 12, y: 30 });
@@ -3268,9 +3267,8 @@ describe('__AddEvent', () => {
 
     dispatch([inner], 'tap');
 
-    // web-core's `generateTargetObject` gives every descriptor a `dataset`,
-    // the `data-*` attributes camelCased with the typed values merged over.
-    const dataset = { itemName: 'row', typed: 7 };
+    // As in web-core, a `data-*` attribute is not in the dataset.
+    const dataset = { typed: 7 };
     expect(seen).toEqual([dataset, dataset, dataset, dataset]);
   });
 
@@ -3376,7 +3374,7 @@ describe('__AddEvent', () => {
       __SetID(inner, 'mid-id');
       __SetAttribute(outer, 'id', 'outer-after');
       __AddDataset(inner, 'count', 2);
-      __SetAttribute(inner, 'data-extra-key', 'yes');
+      __AddDataset(inner, 'extraKey', 'yes');
     }, {});
 
     __AddEventListener(outer, 'tap', (event: ListenerEvent) => {
@@ -4731,7 +4729,7 @@ describe('the dataset\'s data-* attributes', () => {
     ]);
   });
 
-  it('answers an event\'s dataset with the typed values alone, under the keys they were filed with', () => {
+  it('answers an event\'s dataset with the filed values alone, under the keys they were filed with', () => {
     const { inner } = tree();
     __SetAttribute(inner, 'data-item-name', 'row');
     __SetDataset(inner, {
@@ -4747,10 +4745,7 @@ describe('the dataset\'s data-* attributes', () => {
 
     dispatch([inner], 'tap');
 
-    // Neither `foobar: "1"` (the attribute `data-foobar`) nor a string
-    // `fooBar` (the attribute `data-foo-bar`, camelCased) is in it.
     expect(seen).toEqual([{
-      itemName: 'row',
       fooBar: 1,
       'foo-bar': { nested: true },
       plain: 'text',
