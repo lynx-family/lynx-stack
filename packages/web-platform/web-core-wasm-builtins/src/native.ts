@@ -450,14 +450,21 @@ export interface WebCoreWasmNative {
    */
   switchExposure(on: boolean, sendEvent: boolean): void;
   /**
-   * Arms one timer `delayMilliseconds` from now — repeating until cleared
-   * when `repeats` — and returns the id it is armed under. The delay goes
-   * through HTML's `long` conversion and nesting clamp here, so any number
-   * is accepted.
+   * The browser's four timer functions, whose timers end with the card. What
+   * `handler` changes is committed after it, and what it throws is reported.
    */
-  setTimer(delayMilliseconds: number, repeats: boolean): number;
-  /** Disarms a timer, whether or not one is armed under that id. */
-  clearTimer(id: number): void;
+  setTimeout(
+    handler: (...args: unknown[]) => void,
+    delay?: number,
+    ...args: unknown[]
+  ): number;
+  setInterval(
+    handler: (...args: unknown[]) => void,
+    delay?: number,
+    ...args: unknown[]
+  ): number;
+  clearTimeout(id?: number): void;
+  clearInterval(id?: number): void;
   /**
    * The init data the view was given, a copy of this realm's own, or
    * `undefined` when it was given none. Answers once: the value is handed

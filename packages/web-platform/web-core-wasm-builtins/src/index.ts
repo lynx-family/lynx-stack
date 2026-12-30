@@ -18,4 +18,3 @@ export {
   type MainThreadRuntime,
 } from './main-thread-runtime.js';
 export type { LoadedModuleSource, WebCoreWasmNative } from './native.js';
-export { createRealmTimers } from './timers.js';
