@@ -213,10 +213,14 @@ const BACKGROUND_THREAD: readonly string[] = [
 ];
 
 const EXPECTED_IMAGE_NOT_COMMITTED: readonly string[] = [
+  'reactlynx.spec.ts › reactlynx3 tests › elements › text › basic-element-text-baseline',
   'reactlynx.spec.ts › reactlynx3 tests › elements › text › basic-element-text-linear-gradient-color',
   'reactlynx.spec.ts › reactlynx3 tests › elements › text › basic-element-text-maxlength',
   'reactlynx.spec.ts › reactlynx3 tests › elements › text › basic-element-text-maxline',
+  'reactlynx.spec.ts › reactlynx3 tests › elements › text › basic-element-text-nest-text',
+  'reactlynx.spec.ts › reactlynx3 tests › elements › text › basic-element-text-nest-view',
   'reactlynx.spec.ts › reactlynx3 tests › elements › text › basic-element-text-tail-color-convert',
+  'reactlynx.spec.ts › reactlynx3 tests › elements › text › basic-element-text-text-selection › selection-true-boolean-flatten-false',
   'reactlynx.spec.ts › reactlynx3 tests › elements › text › basic-element-text-word-break',
   'reactlynx.spec.ts › reactlynx3 tests › elements › x-swiper › basic-element-x-swiper-mode-carry',
   'reactlynx.spec.ts › reactlynx3 tests › elements › x-textarea › basic-element-x-textarea-maxlength',

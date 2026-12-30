@@ -27,6 +27,31 @@ const keysOf = (
   ];
 };
 
+/** What the listing command said, for a run of it that did not end with exit code 0. */
+const failureText = (
+  { code, signal, stdout, stderr }: {
+    code?: number | string | null;
+    signal?: string | null;
+    stdout?: string;
+    stderr?: string;
+  },
+): string => {
+  let said: string;
+  try {
+    const { errors } = JSON.parse(stdout ?? '') as JSONReport;
+    said = `errors: ${JSON.stringify(errors, null, 2)}`;
+  } catch {
+    said = `stdout, which is no JSON: ${(stdout ?? '').slice(0, 2000)}`;
+  }
+  return [
+    'the listing of the tests failed',
+    `exit code: ${String(code)}`,
+    `signal: ${String(signal)}`,
+    `stderr: ${stderr ?? ''}`,
+    said,
+  ].join('\n');
+};
+
 test('no pending test is listed twice', () => {
   const keys = PENDING_ENTRIES.map(([key]) => key);
   expect(keys.filter((key, i) => keys.indexOf(key) !== i)).toEqual([]);
@@ -49,7 +74,9 @@ test('every pending test is a test of the project', async () => {
       cwd: path.join(import.meta.dirname, '..'),
       maxBuffer: Infinity,
     },
-  );
+  ).catch((error: Parameters<typeof failureText>[0]) => {
+    throw new Error(failureText(error), { cause: error });
+  });
   const { suites } = JSON.parse(stdout) as JSONReport;
   const tests = new Set(suites.flatMap((suite) => keysOf(suite)));
   expect(tests.size).toBeGreaterThan(0);
