@@ -1,16 +1,9 @@
 // Copyright 2026 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
-
-import {
-  settleFuture,
-  takeFuture,
-  waitFuture,
-} from 'web-core-wasm-internal:host';
-
-// One host-backed operation, usable either way, preloaded as the
-// `web-core-wasm:future` ESM of a view's main-thread realm. It is an explicit
-// import, and nothing is installed as a global.
+//
+// One host-backed operation, usable either way. Nothing is installed as a
+// global.
 //
 // # What lives here and what lives in the host
 //
@@ -43,6 +36,8 @@ import {
 // it. `wait()` with no argument names no deadline at all and so never times
 // out.
 
+import type { WebCoreWasmNative } from './native.ts';
+
 /** What `Future.wait` throws when its deadline passed. */
 export class TimeoutError extends Error {
   override name = 'TimeoutError';
@@ -54,127 +49,161 @@ interface Settling {
   reject(reason: unknown): void;
 }
 
-/**
- * Every Future converted to a Promise whose host settle has not arrived, by
- * the host's own id. It is also the authority on whether a delivery is still
- * wanted: a settle for an id no longer here is dropped.
- */
-const settling: Map<number, Settling> = new Map();
-
 /** What a completed `wait` answered, memoized for whatever asks next. */
 type Answer<T> = { readonly value: T } | { readonly error: unknown };
-
-export class Future<T = unknown> implements PromiseLike<T> {
-  /** The host's number for the operation. */
-  readonly #id: number;
-  #answer: Answer<T> | undefined;
-  /** The one Promise `then` converted this Future into, if it did. */
-  #promise: Promise<T> | undefined;
-  /** Whether that conversion asked the host for an asynchronous settle. */
-  #converted = false;
-
-  constructor(id: number) {
-    if (typeof id !== 'number') {
-      throw new TypeError('Future expects a host future id');
-    }
-    this.#id = id;
-  }
-
-  /**
-   * The operation's value, waiting for it here if it has not settled.
-   *
-   * `timeout` is a number of milliseconds; omitted, it is no deadline at all.
-   * A deadline that passes throws a `TimeoutError` and leaves this Future
-   * usable.
-   */
-  wait(timeout?: number): T {
-    if (this.#converted) {
-      throw new TypeError('this Future is already a Promise');
-    }
-    const answer = this.#answer;
-    if (answer !== undefined) {
-      return unwrap(answer);
-    }
-    const milliseconds = timeout === undefined ? Infinity : Number(timeout);
-    if (Number.isNaN(milliseconds)) {
-      throw new TypeError('Future.wait expects a number of milliseconds');
-    }
-    if (!waitFuture(this.#id, milliseconds)) {
-      throw new TimeoutError(
-        `the Future did not settle within ${milliseconds} ms`,
-      );
-    }
-    try {
-      this.#answer = { value: takeFuture(this.#id) as T };
-    } catch (reason) {
-      // A rejection reaches a host member's caller as an `InternalError`
-      // carrying the host's own wording; the class is this realm's to choose.
-      const message = reason instanceof Error ? reason.message : String(reason);
-      this.#answer = { error: new Error(message) };
-    }
-    return unwrap(this.#answer);
-  }
-
-  /**
-   * This Future as the one Promise it converts to.
-   *
-   * A Future that has already answered needs no host settle: the Promise is
-   * built from what the `wait` left here.
-   */
-  then<R1 = T, R2 = never>(
-    onFulfilled?: ((value: T) => R1 | PromiseLike<R1>) | null,
-    onRejected?: ((reason: unknown) => R2 | PromiseLike<R2>) | null,
-  ): Promise<R1 | R2> {
-    this.#promise ??= this.#convert();
-    return this.#promise.then(onFulfilled, onRejected);
-  }
-
-  #convert(): Promise<T> {
-    const answer = this.#answer;
-    if (answer !== undefined) {
-      return 'error' in answer
-        ? Promise.reject(answer.error)
-        : Promise.resolve(answer.value);
-    }
-    this.#converted = true;
-    return new Promise<T>((resolve, reject) => {
-      settling.set(this.#id, {
-        resolve: resolve as (value: unknown) => void,
-        reject,
-      });
-      settleFuture(this.#id);
-    });
-  }
-}
-
-/**
- * Settles the Promise one Future was converted into.
- *
- * `value` is the host's settled value for a fulfilment and its reason for a
- * rejection. A settle for a Future nothing is waiting on is dropped, which is
- * what a realm released between the request and the delivery leaves.
- */
-export function __WebCoreWasmSettleFuture(
-  id: number,
-  rejected: boolean,
-  value: unknown,
-): undefined {
-  const pending = settling.get(id);
-  if (pending === undefined) {
-    return undefined;
-  }
-  settling.delete(id);
-  if (rejected) {
-    pending.reject(new Error(String(value)));
-  } else {
-    pending.resolve(value);
-  }
-  return undefined;
-}
 
 function unwrap<T>(answer: Answer<T>): T {
   if ('error' in answer) {
     throw answer.error;
   }
   return answer.value;
+}
+
+/** One host-backed operation, waited on here or converted to a Promise. */
+export interface Future<T = unknown> extends PromiseLike<T> {
+  wait(timeout?: number): T;
+  then<R1 = T, R2 = never>(
+    onFulfilled?: ((value: T) => R1 | PromiseLike<R1>) | null,
+    onRejected?: ((reason: unknown) => R2 | PromiseLike<R2>) | null,
+  ): Promise<R1 | R2>;
+}
+
+export interface RealmFutures {
+  /** The host's number for the operation names it. */
+  Future: new<T = unknown>(id: number) => Future<T>;
+  __WebCoreWasmSettleFuture(
+    id: number,
+    rejected: boolean,
+    value: unknown,
+  ): undefined;
+}
+
+/** Makes the futures of one card. */
+export function createRealmFutures(
+  { settleFuture, takeFuture, waitFuture }: Pick<
+    WebCoreWasmNative,
+    'settleFuture' | 'takeFuture' | 'waitFuture'
+  >,
+): RealmFutures {
+  /**
+   * Every Future converted to a Promise whose host settle has not arrived, by
+   * the host's own id. It is also the authority on whether a delivery is still
+   * wanted: a settle for an id no longer here is dropped.
+   */
+  const settling: Map<number, Settling> = new Map();
+
+  class Future<T = unknown> implements PromiseLike<T> {
+    /** The host's number for the operation. */
+    readonly #id: number;
+    #answer: Answer<T> | undefined;
+    /** The one Promise `then` converted this Future into, if it did. */
+    #promise: Promise<T> | undefined;
+    /** Whether that conversion asked the host for an asynchronous settle. */
+    #converted = false;
+
+    constructor(id: number) {
+      if (typeof id !== 'number') {
+        throw new TypeError('Future expects a host future id');
+      }
+      this.#id = id;
+    }
+
+    /**
+     * The operation's value, waiting for it here if it has not settled.
+     *
+     * `timeout` is a number of milliseconds; omitted, it is no deadline at all.
+     * A deadline that passes throws a `TimeoutError` and leaves this Future
+     * usable.
+     */
+    wait(timeout?: number): T {
+      if (this.#converted) {
+        throw new TypeError('this Future is already a Promise');
+      }
+      const answer = this.#answer;
+      if (answer !== undefined) {
+        return unwrap(answer);
+      }
+      const milliseconds = timeout === undefined ? Infinity : Number(timeout);
+      if (Number.isNaN(milliseconds)) {
+        throw new TypeError('Future.wait expects a number of milliseconds');
+      }
+      if (!waitFuture(this.#id, milliseconds)) {
+        throw new TimeoutError(
+          `the Future did not settle within ${milliseconds} ms`,
+        );
+      }
+      try {
+        this.#answer = { value: takeFuture(this.#id) as T };
+      } catch (reason) {
+        // A rejection reaches a host member's caller as an `InternalError`
+        // carrying the host's own wording; the class is this realm's to choose.
+        const message = reason instanceof Error
+          ? reason.message
+          : String(reason);
+        this.#answer = { error: new Error(message) };
+      }
+      return unwrap(this.#answer);
+    }
+
+    /**
+     * This Future as the one Promise it converts to.
+     *
+     * A Future that has already answered needs no host settle: the Promise is
+     * built from what the `wait` left here.
+     */
+    then<R1 = T, R2 = never>(
+      onFulfilled?: ((value: T) => R1 | PromiseLike<R1>) | null,
+      onRejected?: ((reason: unknown) => R2 | PromiseLike<R2>) | null,
+    ): Promise<R1 | R2> {
+      this.#promise ??= this.#convert();
+      return this.#promise.then(onFulfilled, onRejected);
+    }
+
+    #convert(): Promise<T> {
+      const answer = this.#answer;
+      if (answer !== undefined) {
+        return 'error' in answer
+          ? Promise.reject(answer.error)
+          : Promise.resolve(answer.value);
+      }
+      this.#converted = true;
+      return new Promise<T>((resolve, reject) => {
+        settling.set(this.#id, {
+          resolve: resolve as (value: unknown) => void,
+          reject,
+        });
+        settleFuture(this.#id);
+      });
+    }
+  }
+
+  /**
+   * Settles the Promise one Future was converted into.
+   *
+   * `value` is the host's settled value for a fulfilment and its reason for a
+   * rejection. A settle for a Future nothing is waiting on is dropped, which is
+   * what a realm released between the request and the delivery leaves.
+   */
+  function __WebCoreWasmSettleFuture(
+    id: number,
+    rejected: boolean,
+    value: unknown,
+  ): undefined {
+    const pending = settling.get(id);
+    if (pending === undefined) {
+      return undefined;
+    }
+    settling.delete(id);
+    if (rejected) {
+      pending.reject(new Error(String(value)));
+    } else {
+      pending.resolve(value);
+    }
+    return undefined;
+  }
+
+  return {
+    Future,
+    __WebCoreWasmSettleFuture,
+  };
 }

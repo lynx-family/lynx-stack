@@ -2,17 +2,14 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The `web-core-wasm:diagnostics` ESM: the realm's `console` and `reportError`.
+// The realm's `console` and `reportError`.
 //
 // The host reports each message for the realm that made the call.
 //
 // This is the MVP console surface: no formatting directives, no grouping, no
 // inspection and no native `alog`.
 
-import {
-  logScriptMessage,
-  reportScriptError,
-} from 'web-core-wasm-internal:host';
+import type { WebCoreWasmNative } from './native.ts';
 
 /**
  * One value as the text a diagnostic carries: an `Error`'s stack, starting
@@ -36,37 +33,52 @@ export function printable(value: unknown): string {
   }
 }
 
-/**
- * The five console methods. Each joins its arguments' printable forms with
- * spaces and hands them to the host under its own name as the level.
- */
-export const console = Object.fromEntries(
-  ['log', 'info', 'debug', 'warn', 'error'].map(
-    level => [
-      level,
-      (...args: unknown[]) =>
-        logScriptMessage(level, args.map(printable).join(' ')),
-    ],
-  ),
-);
+export type Diagnostics = ReturnType<typeof createDiagnostics>;
 
-/**
- * `lynx.reportError(error, {level})`: reports `error`, the value itself, to
- * the page as a diagnostic at the level lynx-core accepts it at, spelled as the console
- * method would spell it — `'warning'` is `"warn"`, `'fatal'` is `"fatal"`,
- * and `'error'`, a level lynx-core does not know and no level at all are
- * `"error"`.
- *
- * A diagnostic and nothing more: it throws nothing into its caller, reaches
- * no `error` event and ends nothing, `"fatal"` included.
- */
-export function reportError(
-  error?: unknown,
-  options?: { level?: string },
-): void {
-  const level = options?.level;
-  reportScriptError(
-    level === 'warning' ? 'warn' : level === 'fatal' ? 'fatal' : 'error',
-    error,
+/** Makes the `console` and the `reportError` of one card. */
+export function createDiagnostics(
+  { logScriptMessage, reportScriptError }: Pick<
+    WebCoreWasmNative,
+    'logScriptMessage' | 'reportScriptError'
+  >,
+) {
+  /**
+   * The five console methods. Each joins its arguments' printable forms with
+   * spaces and hands them to the host under its own name as the level.
+   */
+  const console = Object.fromEntries(
+    ['log', 'info', 'debug', 'warn', 'error'].map(
+      level => [
+        level,
+        (...args: unknown[]) =>
+          logScriptMessage(level, args.map(printable).join(' ')),
+      ],
+    ),
   );
+
+  /**
+   * `lynx.reportError(error, {level})`: reports `error`, the value itself, to
+   * the page as a diagnostic at the level lynx-core accepts it at, spelled as the console
+   * method would spell it — `'warning'` is `"warn"`, `'fatal'` is `"fatal"`,
+   * and `'error'`, a level lynx-core does not know and no level at all are
+   * `"error"`.
+   *
+   * A diagnostic and nothing more: it throws nothing into its caller, reaches
+   * no `error` event and ends nothing, `"fatal"` included.
+   */
+  function reportError(
+    error?: unknown,
+    options?: { level?: string },
+  ): void {
+    const level = options?.level;
+    reportScriptError(
+      level === 'warning' ? 'warn' : level === 'fatal' ? 'fatal' : 'error',
+      error,
+    );
+  }
+
+  return {
+    console,
+    reportError,
+  };
 }

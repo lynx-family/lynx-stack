@@ -2,9 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The `web-core-wasm:performance` ESM: the pipeline hooks of
-// `lynx.performance`. It imports nothing: the runtime hands it the host members
-// of its realm.
+// The pipeline hooks of `lynx.performance`. The runtime hands it the host
+// members of its realm.
 //
 // The hooks unpack the options object ReactLynx passes into primitive
 // arguments, so no object crosses into the host.

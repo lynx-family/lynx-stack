@@ -2,8 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The one place a realm's `SystemInfo` is built, preloaded as the
-// `web-core-wasm:system-info` ESM. The BTS is given the object made here.
+// The one place a realm's `SystemInfo` is built. The BTS is given the object made here.
 //
 // `platform` and `lynxSdkVersion` name the runtime this engine
 // is: the selected runtime target, independent of the minimum SDK a card was

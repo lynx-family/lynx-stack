@@ -1,21 +1,17 @@
 // Copyright 2026 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
+//
+// The host of a card's realm, as the built-ins call it and
+// `ts/engine-realm/host/host.ts` makes it. Its error texts and the boot text
+// name it `web-core-wasm-internal:host`.
 
 /**
- * Whether the sources are built for a host that draws the page's elements
- * outside the realm, from the output of the engine's layout. It is no
- * global of a realm: every build replaces the name with `true` or `false`, so a
- * branch on it is written with the name first and is absent from the text of the build it is false in.
+ * The members of the host. They speak DOM vocabulary over numeric `NodeId`s and
+ * own the document and style/layout commit; misuse crashes at this boundary
+ * instead of being validated.
  */
-declare const LAYOUT_OUTPUT: boolean;
-
-/**
- * The native functions exported by `web-core-wasm-internal:host`. They speak DOM
- * vocabulary over numeric `NodeId`s and own the document and style/layout
- * commit; misuse crashes at this boundary instead of being validated.
- */
-interface WebCoreWasmNative {
+export interface WebCoreWasmNative {
   /**
    * Builds the realm's one document out of the five page switches, in
    * `PageConfig`'s order, and the view's own resources, which never reach
@@ -39,7 +35,7 @@ interface WebCoreWasmNative {
   /**
    * Returns the `NodeId` of the document's permanent `page`, in every realm.
    * A frame's `ShadowRealm` child does not call it: its `__CreatePage`
-   * answers the nested page `web-core-wasm:frame-boot` named.
+   * answers the nested page `frame-boot.ts` named.
    */
   createPage(): number;
   /** Creates a detached element and returns its `NodeId`. */
@@ -106,7 +102,7 @@ interface WebCoreWasmNative {
    *   (a dialog's `InvalidStateError`), and it did nothing.
    * - `8` (`OPERATION_ERROR`): the method ran and its operation failed.
    * - `0` (`SUCCESS`): the method ran and has no data to answer.
-   * - a string: a record (`web-core-wasm:record`) whose first field is the status
+   * - a string: a record (`record.ts`) whose first field is the status
    *   code `0` and whose remaining fields are the method's data, as the
    *   method wrote them. Six methods answer one: `boundingClientRect`,
    *   whose fields are `left`, `top`, `width`, `height` in that order, the
@@ -246,10 +242,10 @@ interface WebCoreWasmNative {
    * Runs no style, layout or paint: it reads the last completed pass, and
    * user code decides when to flush.
    *
-   * A host built with `LAYOUT_OUTPUT` may answer a `Promise` of the finished
+   * The host may answer a `Promise` of the finished
    * `{code, data}` instead, whose codes and data are that host's: `data` goes
    * to the caller as it is, and the caller hears of it when the promise
-   * settles. The two callers inside `web-core-wasm:element` that need a rectangle in
+   * settles. The two callers inside `element-papi.ts` that need a rectangle in
    * the same call (a list sizing its next run, a frame's card reading its
    * origin) read a promise as an element with no box. Any other host never
    * answers one.
@@ -546,94 +542,56 @@ interface WebCoreWasmNative {
    * order the view was given its modules, as one record payload: one
    * `<utf16Length>:<text>` field per specifier, empty for none. The page's
    * boot module carries the same list as literals; a `<frame>` card's boot
-   * (`web-core-wasm:frame-boot`) reads it, handed down by `web-core-wasm:frame`, and
+   * (`frame-boot.ts`) reads it, handed down by `frame.ts`, and
    * imports each one before the card's `root`. Answers once, like
    * `initData`, and `undefined` after that and in a `ShadowRealm`
    * child, which is handed the page realm's list instead.
    */
   nativeModuleEsmsBeforeEntry(): string | undefined;
-}
-
-declare module 'web-core-wasm-internal:host' {
   /** Initial processor name, handed over once as a plain string. */
-  export function initialProcessor(): string | undefined;
-  export function requestScriptFrame(pending: boolean): void;
+  initialProcessor(): string | undefined;
+  requestScriptFrame(pending: boolean): void;
   /**
    * Whether the view's fetcher holds a stylesheet at `url` (as the realm
    * names it, unresolved), answered synchronously from what is registered:
    * no request, no wait, no network. `true` for a fetcher that cannot tell.
    * `__LoadStyleSheet` answers `null` when this is `false`.
    */
-  export function hasStyleSheet(url: string): boolean;
-  export function preloadStyleSheet(url: string): void;
+  hasStyleSheet(url: string): boolean;
+  preloadStyleSheet(url: string): void;
   /**
    * Requests the stylesheet at `url`, waits for it inside the job and mounts
    * it: on the shadow root `shadowRoot` names (a frame's, which
-   * `web-core-wasm:frame-boot` mounts its card's page CSS on), or on the document
+   * `frame-boot.ts` mounts its card's page CSS on), or on the document
    * without one, behind the view's listed sheets. Throws for a
    * `shadowRoot` that is no live shadow root, and for a sheet that fails.
    */
-  export function adoptStyleSheet(url: string, shadowRoot?: number): void;
+  adoptStyleSheet(url: string, shadowRoot?: number): void;
   /**
    * Reports one diagnostic to the page,
-   * named by this realm. `web-core-wasm:diagnostics` passes `"warn"`, `"error"` or
+   * named by this realm. `diagnostics.ts` passes `"warn"`, `"error"` or
    * `"fatal"` as `level`. The host sends it itself and relays it through no
    * other realm; nothing is thrown and nothing ends.
    */
-  export function reportScriptError(level: string, error: unknown): void;
+  reportScriptError(level: string, error: unknown): void;
   /** The `release` the page names with every later error of this thread. */
-  export function setSourceMapRelease(release: string | undefined): void;
+  setSourceMapRelease(release: string | undefined): void;
   /**
    * The same for console output, as `EngineEvent::ConsoleMessage`: `level` is
    * the console method's name.
    */
-  export function logScriptMessage(level: string, message: string): void;
-  export const createDocument: WebCoreWasmNative['createDocument'];
-  export const createPage: WebCoreWasmNative['createPage'];
-  export const createElement: WebCoreWasmNative['createElement'];
-  export const createRawText: WebCoreWasmNative['createRawText'];
-  export const setAttribute: WebCoreWasmNative['setAttribute'];
-  export const setCssIds: WebCoreWasmNative['setCssIds'];
-  export const setInlineStyles: WebCoreWasmNative['setInlineStyles'];
-  export const queryElementIds: WebCoreWasmNative['queryElementIds'];
-  export const setInlineStyleProperty:
-    WebCoreWasmNative['setInlineStyleProperty'];
-  export const removeAttribute: WebCoreWasmNative['removeAttribute'];
-  export const getAttribute: WebCoreWasmNative['getAttribute'];
-  export const tagName: WebCoreWasmNative['tagName'];
-  export const attributeNames: WebCoreWasmNative['attributeNames'];
-  export const callElementMethod: WebCoreWasmNative['callElementMethod'];
-  export const animateElement: WebCoreWasmNative['animateElement'];
-  export const playAnimation: WebCoreWasmNative['playAnimation'];
-  export const pauseAnimation: WebCoreWasmNative['pauseAnimation'];
-  export const cancelAnimation: WebCoreWasmNative['cancelAnimation'];
-  export const finishAnimation: WebCoreWasmNative['finishAnimation'];
-  export const releaseAnimation: WebCoreWasmNative['releaseAnimation'];
-  export const getComputedStyleMap: WebCoreWasmNative['getComputedStyleMap'];
-  export const childElementIds: WebCoreWasmNative['childElementIds'];
-  export const parentNode: WebCoreWasmNative['parentNode'];
-  export const childIndex: WebCoreWasmNative['childIndex'];
-  export const scrollRelevanceSpan: WebCoreWasmNative['scrollRelevanceSpan'];
-  export const insertBefore: WebCoreWasmNative['insertBefore'];
-  export const removeElement: WebCoreWasmNative['removeElement'];
-  export const replaceElement: WebCoreWasmNative['replaceElement'];
-  export const replaceElements: WebCoreWasmNative['replaceElements'];
-  export const swapElement: WebCoreWasmNative['swapElement'];
-  export const createPlaceholders: WebCoreWasmNative['createPlaceholders'];
-  export const releaseElement: WebCoreWasmNative['releaseElement'];
-  export const dropElement: WebCoreWasmNative['dropElement'];
-  export const flushElementTree: WebCoreWasmNative['flushElementTree'];
+  logScriptMessage(level: string, message: string): void;
   /**
    * A fresh pipeline id, from one atomic increment. Every realm kind.
    */
-  export function generatePipelineId(): number;
+  generatePipelineId(): number;
   /**
    * `_onPipelineStart`: opens the pipeline's record now. `origin` is a Lynx
    * origin name (`""` for the realm kind's own), `needTimestamps` `0` or
    * `1`; a pipeline that carries none is recorded only while something
    * observes. Every realm kind.
    */
-  export function onPipelineStart(
+  onPipelineStart(
     id: number,
     origin: string,
     dsl: string,
@@ -644,16 +602,16 @@ declare module 'web-core-wasm-internal:host' {
    * `_markTiming`: `mtsRenderStart`/`mtsRenderEnd` are the pipeline's
    * render, every other key a framework mark. Every realm kind.
    */
-  export function markPipelineTiming(id: number, key: string): void;
+  markPipelineTiming(id: number, key: string): void;
   /** `_bindPipelineIdWithTimingFlag`. Every realm kind. */
-  export function bindPipelineTimingFlag(id: number, flag: string): void;
+  bindPipelineTimingFlag(id: number, flag: string): void;
   /**
    * One of the realm's load milestones. In a main-thread realm:
    * `vmExecuteStart` (the load begins, of the bundle at `url`),
    * `vmExecuteEnd` and `mtsRenderStart`; the load ends at the realm's next
    * flush. Any other key does nothing and answers `false`.
    */
-  export function markLoadTiming(
+  markLoadTiming(
     key: string,
     url?: string,
   ): boolean | undefined;
@@ -662,54 +620,42 @@ declare module 'web-core-wasm-internal:host' {
    * arrived — `origin` its Lynx origin name, `flag` its
    * `__lynx_timing_flag` (`""` for none). The realm's next flush binds it.
    */
-  export function openNativePipeline(origin: string, flag: string): void;
+  openNativePipeline(origin: string, flag: string): void;
   /**
    * The CSS hot update of the bundle `entry` names, the card's when there is
    * none: the page decodes `bundle`, a whole bundle in base64, and changes the
    * view after the call has returned.
    */
-  export function replaceStyleSheet(
+  replaceStyleSheet(
     bundle: string,
     entry: string | undefined,
   ): void;
   /** The card's background thread, as functions of the host (`ts/shared/background-calls.ts`). */
-  export function background(): import('../shared/background-calls.ts').BackgroundCalls;
+  background(): import('../shared/background-calls.ts').BackgroundCalls;
   /**
    * The `NodeId` of the nested page (`page[part=page]`) the `frame` element
    * `frame` holds in its shadow root now, which belongs to the card rendered
    * under it until `resetFrame` frees it. Read-only. Throws for a node that is not a live frame, and for a frame
    * that sits more than eight frames deep.
    */
-  export function framePage(frame: number): number;
+  framePage(frame: number): number;
   /**
    * Lets go of the card the `frame` element `frame` shows: frees its nested
    * page with its whole subtree, removes every sheet mounted on the frame's
    * shadow root, and builds a fresh nested page, which the next card's
    * `framePage` answers.
    */
-  export function resetFrame(frame: number): void;
+  resetFrame(frame: number): void;
   /**
    * Retires the `ShadowRealm` child that calls it: the host frees it outside
    * every JavaScript call, whoever still refers to it, and its `dropElement`
    * does nothing from now on. Throws in the page realm, which cannot close
    * itself.
    */
-  export function closeRealm(): void;
-  export const listenerOpened: WebCoreWasmNative['listenerOpened'];
-  export const listenerClosed: WebCoreWasmNative['listenerClosed'];
-  export const listenerErrorStop: WebCoreWasmNative['listenerErrorStop'];
-  export const timelineMilliseconds: WebCoreWasmNative['timelineMilliseconds'];
-  export const dispatchEvent: WebCoreWasmNative['dispatchEvent'];
-  export const switchExposure: WebCoreWasmNative['switchExposure'];
-  export const setTimer: WebCoreWasmNative['setTimer'];
-  export const clearTimer: WebCoreWasmNative['clearTimer'];
-  export const initData: WebCoreWasmNative['initData'];
-  export const globalProps: WebCoreWasmNative['globalProps'];
-  export const nativeModuleEsmsBeforeEntry:
-    WebCoreWasmNative['nativeModuleEsmsBeforeEntry'];
+  closeRealm(): void;
   /**
    * Fetches `url` the way an image is fetched and answers the id of a
-   * `web-core-wasm:future` that settles when the fetch is over: fulfilled with
+   * `future.ts` that settles when the fetch is over: fulfilled with
    * `undefined`, rejected with the host's reason. The realm ending under a
    * wait throws.
    *
@@ -727,7 +673,7 @@ declare module 'web-core-wasm-internal:host' {
    * entry. A `<frame>`'s fetch of its card leaves it out, as native reports
    * no such entry for a frame's bundle.
    */
-  export function fetchResource(
+  fetchResource(
     url: string,
     lazyBundle?: boolean,
   ): number | true;
@@ -737,10 +683,10 @@ declare module 'web-core-wasm-internal:host' {
    * resolves a URL it is handed against that same base. An absolute URL
    * answers itself; one that does not resolve throws. Requests nothing.
    *
-   * `web-core-wasm:frame` resolves a frame's `src` once, so the card's sections
+   * `frame.ts` resolves a frame's `src` once, so the card's sections
    * and its background thread all hang under the URL it fetched.
    */
-  export function resolveUrl(url: string): string;
+  resolveUrl(url: string): string;
   /**
    * Loads the source at `url` and compiles it, before returning.
    *
@@ -768,7 +714,7 @@ declare module 'web-core-wasm-internal:host' {
    * promise jobs, and not a realm sharing its thread. A load the host cannot
    * answer throws.
    */
-  export function loadModuleSync(
+  loadModuleSync(
     url: string,
     parameters: string,
   ): LoadedModuleSource;
@@ -787,25 +733,25 @@ declare module 'web-core-wasm-internal:host' {
    * does a future that is not pending — one already settled and untaken, or
    * one handed to `settleFuture`.
    */
-  export function waitFuture(id: number, timeoutMs: number): boolean;
+  waitFuture(id: number, timeoutMs: number): boolean;
   /**
    * What the future `id` names settled to, removing it.
    *
    * A rejection throws the host's own reason. A future that has not settled —
    * one never waited to completion, or one already taken — throws too.
    */
-  export function takeFuture(id: number): unknown;
+  takeFuture(id: number): unknown;
   /**
    * Asks the host to settle the future `id` names asynchronously: it is
    * awaited on a task of the realm's owner, and delivered by a later call
-   * into `web-core-wasm:future`. A future that is not pending throws.
+   * into `future.ts`. A future that is not pending throws.
    */
-  export function settleFuture(id: number): void;
+  settleFuture(id: number): void;
   /**
    * Takes the canvas entry `target` out of this realm's table and answers a
    * token for it, a number.
    */
-  export function canvasDetach(target: number): number;
+  canvasDetach(target: number): number;
   /**
    * HTML's `transferControlToOffscreen()` on the element `nodeId`: a new
    * canvas entry bound to the element as its placeholder, answered as
@@ -813,12 +759,12 @@ declare module 'web-core-wasm-internal:host' {
    * `"InvalidStateError"` for an element whose control was transferred
    * before. Throws for an id that is not a live element.
    */
-  export function canvasTransferControl(nodeId: number): ArrayBuffer | string;
+  canvasTransferControl(nodeId: number): ArrayBuffer | string;
 }
 
 /**
  * The TC39 `ShadowRealm`, a global of every realm this engine builds,
- * installed by the host rather than by ES2025: `web-core-wasm:frame` creates one per
+ * installed by the host rather than by ES2025: `frame.ts` creates one per
  * card a `frame` loads. Only primitives and callables cross: an object
  * crossing either way is a `TypeError`, and a callable crosses as a wrapped
  * function of the other realm. A type only: the constructor is read off the
@@ -826,7 +772,7 @@ declare module 'web-core-wasm-internal:host' {
  * whose realms share one global reaches that global's names, not the realm's,
  * by bare name.
  */
-interface ShadowRealm {
+export interface ShadowRealm {
   /** Evaluates `sourceText` as a script in the child and answers its value. */
   evaluate(sourceText: string): unknown;
   /**
@@ -837,12 +783,12 @@ interface ShadowRealm {
 }
 
 /** The realm's `globalThis`, as far as the `ShadowRealm` constructor goes. */
-interface ShadowRealmGlobal {
+export interface ShadowRealmGlobal {
   ShadowRealm: new() => ShadowRealm;
 }
 
 /** What one synchronous load answers with. */
-interface LoadedModuleSource {
+export interface LoadedModuleSource {
   /**
    * The URL the load answered from, which a redirect makes different from the
    * URL that was asked for. It is what the source was compiled under, the base

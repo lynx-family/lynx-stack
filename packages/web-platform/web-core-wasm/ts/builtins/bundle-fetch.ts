@@ -3,10 +3,10 @@
 // LICENSE file in the root directory of this source tree.
 //
 // `lynx.fetchBundle`: the handle native answers with, over one plain host
-// fetch and the `web-core-wasm:future` `Future` it answers with.
+// fetch and the `future.ts` `Future` it answers with.
 //
 // `fetchResource(url)` is a fetch and nothing else, the same thing that
-// happens to an image source: this module learns that a URL was fetched and
+// happens to an image source: this side learns that a URL was fetched and
 // never what came back. Whether those bytes were a Lynx container whose
 // sections are now loadable is the host's business, settled before the fetch
 // completes. Everything Lynx-shaped about a `fetchBundle` lives here.
@@ -17,7 +17,7 @@
 // one. `options` is accepted and ignored, as native ignores it.
 //
 // `.then` is the one conversion of the Future into its Promise, so a `wait`
-// after a `then` throws a `TypeError`, `web-core-wasm:future`'s structural
+// after a `then` throws a `TypeError`, `future.ts`'s structural
 // refusal.
 //
 // Nothing here remembers a URL; the host does, and answers a repeat fetch
@@ -31,8 +31,8 @@
 // Only the main-thread realm has this handle: the background thread's
 // `lynx.fetchBundle` is web-core's, a promise.
 
-import { fetchResource } from 'web-core-wasm-internal:host';
-import { Future, TimeoutError } from 'web-core-wasm:future';
+import { type Future, type RealmFutures, TimeoutError } from './future.ts';
+import type { WebCoreWasmNative } from './native.ts';
 
 /** One settled fetch, as native spells it. */
 export interface BundleInfo {
@@ -101,7 +101,12 @@ function reasonOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function createBundleFetches(options: BundleFetchOptions) {
+/** Makes the `fetchBundle` of one card. */
+export function createBundleFetches(
+  { fetchResource }: Pick<WebCoreWasmNative, 'fetchResource'>,
+  { Future }: Pick<RealmFutures, 'Future'>,
+  options: BundleFetchOptions,
+) {
   function run(callback: (info: BundleInfo) => void, info: BundleInfo) {
     // In its own try/catch: one callback that throws neither stops the ones
     // behind it nor ends the realm, exactly as a listener does.

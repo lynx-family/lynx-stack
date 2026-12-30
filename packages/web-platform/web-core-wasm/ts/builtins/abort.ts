@@ -2,10 +2,9 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The DOM Standard's `AbortController` and `AbortSignal` (§3.1–3.2), as the
-// `web-core-wasm:abort` ESM. Importing it installs both as globals, as
-// `web-core-wasm:timers` installs the timers: `web-core-wasm:runtime` imports
-// it for the main-thread realm and a frame's `ShadowRealm` child.
+// The DOM Standard's `AbortController` and `AbortSignal` (§3.1–3.2).
+// `createAbort` puts both on the card's scope, as `timers.ts` puts the timers.
+// A card can change the prototypes of both, so each card has classes of its own.
 //
 // Native Lynx installs lynx-core's polyfill on the
 // background thread only (`js_libraries/lynx-core/src/modules/fetch/AbortController.ts`, an
@@ -16,8 +15,8 @@
 // script has the browser's.
 //
 // Nothing in the engine takes a signal except `addEventListener`'s `signal`
-// option (`web-core-wasm:event-target`, and the element handles of
-// `web-core-wasm:element`): there is no `fetch`, and the WebSocket and
+// option (`event-target.ts`, and the element handles of
+// `element-papi.ts`): there is no `fetch`, and the WebSocket and
 // EventSource standards take none.
 //
 // A dependent signal (`AbortSignal.any`) is held strongly by its sources until
@@ -27,7 +26,7 @@
 // rule are not built.
 //
 // `AbortSignal.timeout` waits on the realm's timer schedule through
-// `web-core-wasm:timers`, not through the `setTimeout` global, so a pending one
+// `timers.ts`, not through the `setTimeout` global, so a pending one
 // keeps a closed `ShadowRealm` child as a pending `setTimeout` does. Its
 // reasons are `Error`s named after the `DOMException`, as everywhere in the
 // engine.
@@ -36,12 +35,38 @@ import {
   abortState,
   type AbortState,
   domError,
-  dispatchEventListeners,
-  Event,
-  EventTarget,
+  type Event,
+  type EventTarget,
+  type EventTargets,
   installEventHandler,
-} from 'web-core-wasm:event-target';
-import { runAfter } from 'web-core-wasm:timers';
+} from './event-target.ts';
+import type { RealmTimers } from './timers.ts';
+
+export interface AbortSignal extends EventTarget {
+  readonly [abortState]: SignalState;
+  onabort: ((event: Event) => void) | null;
+  readonly aborted: boolean;
+  readonly reason: unknown;
+  throwIfAborted(): undefined;
+}
+
+export interface AbortSignalConstructor {
+  /** Refuses a script, which has no key. */
+  new(key?: typeof constructing): AbortSignal;
+  abort(reason?: unknown): AbortSignal;
+  timeout(milliseconds: unknown): AbortSignal;
+  any(signals: unknown): AbortSignal;
+}
+
+export interface AbortController {
+  readonly signal: AbortSignal;
+  abort(reason?: unknown): undefined;
+}
+
+export interface Abort {
+  AbortController: new() => AbortController;
+  AbortSignal: AbortSignalConstructor;
+}
 
 /** What the standard keeps on a signal beyond what a listener reads. */
 interface SignalState extends AbortState {
@@ -56,47 +81,6 @@ const MAX_DELAY = 2_147_483_647;
 
 const constructing = Symbol('constructing');
 
-function stateOf(signal: unknown): SignalState {
-  if (
-    signal !== null && typeof signal === 'object'
-    && Object.hasOwn(signal, abortState)
-  ) {
-    return (signal as AbortSignal)[abortState];
-  }
-  throw new TypeError('not an AbortSignal');
-}
-
-/** The standard's "run the abort steps". */
-function runAbortSteps(state: SignalState): undefined {
-  const algorithms = [...state.algorithms];
-  state.algorithms.clear();
-  for (const algorithm of algorithms) algorithm();
-  dispatchEventListeners(state.signal, new Event('abort'));
-  return undefined;
-}
-
-/** The standard's "signal abort". */
-function signalAbort(state: SignalState, reason: unknown): undefined {
-  if (state.reason !== undefined) return undefined;
-  state.reason = reason === undefined
-    ? domError('AbortError', 'signal is aborted without reason')
-    : reason;
-  const dependents: SignalState[] = [];
-  for (const dependent of state.dependents) {
-    if (dependent.reason === undefined) {
-      dependent.reason = state.reason;
-      dependents.push(dependent);
-    }
-  }
-  state.dependents.clear();
-  runAbortSteps(state);
-  for (const dependent of dependents) {
-    dependent.sources = undefined;
-    runAbortSteps(dependent);
-  }
-  return undefined;
-}
-
 /** WebIDL's `[EnforceRange] unsigned long long`. */
 function enforceRange(value: unknown): number {
   const number = Math.trunc(+(value as number));
@@ -108,120 +92,176 @@ function enforceRange(value: unknown): number {
   return number;
 }
 
-function after(milliseconds: number, task: () => void): undefined {
-  const wait = Math.min(milliseconds, MAX_DELAY);
-  return runAfter(
-    wait,
-    milliseconds > wait ? () => after(milliseconds - wait, task) : task,
-  );
-}
-
-export class AbortSignal extends EventTarget {
-  declare [abortState]: SignalState;
-  declare onabort: ((event: Event) => void) | null;
-
-  constructor(key?: typeof constructing) {
-    if (key !== constructing) throw new TypeError('Illegal constructor');
-    super();
-    this[abortState] = {
-      reason: undefined,
-      algorithms: new Set(),
-      signal: this,
-      sources: undefined,
-      dependents: new Set(),
-    };
-    installEventHandler(this, 'abort');
-  }
-
-  static abort(reason?: unknown): AbortSignal {
-    const signal = new AbortSignal(constructing);
-    signal[abortState].reason = reason === undefined
-      ? domError('AbortError', 'signal is aborted without reason')
-      : reason;
-    return signal;
-  }
-
-  static timeout(milliseconds: unknown): AbortSignal {
-    const delay = enforceRange(milliseconds);
-    const signal = new AbortSignal(constructing);
-    after(delay, () => {
-      signalAbort(
-        signal[abortState],
-        domError('TimeoutError', 'signal timed out'),
-      );
-    });
-    return signal;
-  }
-
-  /** The standard's "create a dependent abort signal". */
-  static any(signals: unknown): AbortSignal {
+/** Makes the two classes of one card and puts them on its `scope`. */
+export function createAbort(
+  scope: object,
+  { dispatchEventListeners, Event, EventTarget }: Pick<
+    EventTargets,
+    'dispatchEventListeners' | 'Event' | 'EventTarget'
+  >,
+  { runAfter }: Pick<RealmTimers, 'runAfter'>,
+): Abort {
+  function stateOf(signal: unknown): SignalState {
     if (
-      signals === null
-      || (typeof signals !== 'object' && typeof signals !== 'function')
+      signal !== null && typeof signal === 'object'
+      && Object.hasOwn(signal, abortState)
     ) {
-      throw new TypeError(
-        'AbortSignal.any requires a sequence of AbortSignals',
-      );
+      return (signal as AbortSignal)[abortState];
     }
-    const states = [...(signals as Iterable<unknown>)].map(stateOf);
-    const result = new AbortSignal(constructing);
-    const resultState = result[abortState];
-    const aborted = states.find((state) => state.reason !== undefined);
-    if (aborted !== undefined) {
-      resultState.reason = aborted.reason;
-      return result;
-    }
-    const sources = new Set<SignalState>();
-    for (const state of states) {
-      for (const source of state.sources ?? [state]) {
-        sources.add(source);
-        source.dependents.add(resultState);
-      }
-    }
-    resultState.sources = sources;
-    return result;
+    throw new TypeError('not an AbortSignal');
   }
 
-  get aborted(): boolean {
-    return this[abortState].reason !== undefined;
-  }
-
-  get reason(): unknown {
-    return this[abortState].reason;
-  }
-
-  throwIfAborted(): undefined {
-    const { reason } = this[abortState];
-    if (reason !== undefined) throw reason;
+  /** The standard's "run the abort steps". */
+  function runAbortSteps(state: SignalState): undefined {
+    const algorithms = [...state.algorithms];
+    state.algorithms.clear();
+    for (const algorithm of algorithms) algorithm();
+    dispatchEventListeners(state.signal, new Event('abort'));
     return undefined;
   }
 
-  override get [Symbol.toStringTag]() {
-    return 'AbortSignal';
+  /** The standard's "signal abort". */
+  function signalAbort(state: SignalState, reason: unknown): undefined {
+    if (state.reason !== undefined) return undefined;
+    state.reason = reason === undefined
+      ? domError('AbortError', 'signal is aborted without reason')
+      : reason;
+    const dependents: SignalState[] = [];
+    for (const dependent of state.dependents) {
+      if (dependent.reason === undefined) {
+        dependent.reason = state.reason;
+        dependents.push(dependent);
+      }
+    }
+    state.dependents.clear();
+    runAbortSteps(state);
+    for (const dependent of dependents) {
+      dependent.sources = undefined;
+      runAbortSteps(dependent);
+    }
+    return undefined;
   }
-}
 
-export class AbortController {
-  readonly #signal = new AbortSignal(constructing);
-
-  get signal(): AbortSignal {
-    return this.#signal;
+  function after(milliseconds: number, task: () => void): undefined {
+    const wait = Math.min(milliseconds, MAX_DELAY);
+    return runAfter(
+      wait,
+      milliseconds > wait ? () => after(milliseconds - wait, task) : task,
+    );
   }
 
-  abort(reason?: unknown): undefined {
-    return signalAbort(this.#signal[abortState], reason);
+  class AbortSignal extends EventTarget {
+    declare [abortState]: SignalState;
+    declare onabort: ((event: Event) => void) | null;
+
+    constructor(key?: typeof constructing) {
+      if (key !== constructing) throw new TypeError('Illegal constructor');
+      super();
+      this[abortState] = {
+        reason: undefined,
+        algorithms: new Set(),
+        signal: this,
+        sources: undefined,
+        dependents: new Set(),
+      };
+      installEventHandler(this, 'abort');
+    }
+
+    static abort(reason?: unknown): AbortSignal {
+      const signal = new AbortSignal(constructing);
+      signal[abortState].reason = reason === undefined
+        ? domError('AbortError', 'signal is aborted without reason')
+        : reason;
+      return signal;
+    }
+
+    static timeout(milliseconds: unknown): AbortSignal {
+      const delay = enforceRange(milliseconds);
+      const signal = new AbortSignal(constructing);
+      after(delay, () => {
+        signalAbort(
+          signal[abortState],
+          domError('TimeoutError', 'signal timed out'),
+        );
+      });
+      return signal;
+    }
+
+    /** The standard's "create a dependent abort signal". */
+    static any(signals: unknown): AbortSignal {
+      if (
+        signals === null
+        || (typeof signals !== 'object' && typeof signals !== 'function')
+      ) {
+        throw new TypeError(
+          'AbortSignal.any requires a sequence of AbortSignals',
+        );
+      }
+      const states = [...(signals as Iterable<unknown>)].map(stateOf);
+      const result = new AbortSignal(constructing);
+      const resultState = result[abortState];
+      const aborted = states.find((state) => state.reason !== undefined);
+      if (aborted !== undefined) {
+        resultState.reason = aborted.reason;
+        return result;
+      }
+      const sources = new Set<SignalState>();
+      for (const state of states) {
+        for (const source of state.sources ?? [state]) {
+          sources.add(source);
+          source.dependents.add(resultState);
+        }
+      }
+      resultState.sources = sources;
+      return result;
+    }
+
+    get aborted(): boolean {
+      return this[abortState].reason !== undefined;
+    }
+
+    get reason(): unknown {
+      return this[abortState].reason;
+    }
+
+    throwIfAborted(): undefined {
+      const { reason } = this[abortState];
+      if (reason !== undefined) throw reason;
+      return undefined;
+    }
+
+    override get [Symbol.toStringTag]() {
+      return 'AbortSignal';
+    }
   }
 
-  get [Symbol.toStringTag]() {
-    return 'AbortController';
-  }
-}
+  class AbortController {
+    readonly #signal = new AbortSignal(constructing);
 
-for (const value of [AbortController, AbortSignal]) {
-  Object.defineProperty(globalThis, value.name, {
-    configurable: true,
-    writable: true,
-    enumerable: false,
-    value,
-  });
+    get signal(): AbortSignal {
+      return this.#signal;
+    }
+
+    abort(reason?: unknown): undefined {
+      return signalAbort(this.#signal[abortState], reason);
+    }
+
+    get [Symbol.toStringTag]() {
+      return 'AbortController';
+    }
+  }
+
+  for (const value of [AbortController, AbortSignal]) {
+    Object.defineProperty(scope, value.name, {
+      configurable: true,
+      writable: true,
+      enumerable: false,
+      value,
+    });
+  }
+
+  return {
+    AbortController,
+    AbortSignal,
+  };
 }

@@ -2,9 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The one reader of the records the host writes, preloaded as the
-// `web-core-wasm:record` ESM: the Element PAPI's attribute and computed-style
-// answers.
+// The one reader of the records the host writes: the Element PAPI's attribute
+// and computed-style answers.
 
 /**
  * Reads a record the native side wrote: a flat sequence of

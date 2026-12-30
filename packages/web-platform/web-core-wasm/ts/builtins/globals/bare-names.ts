@@ -2,12 +2,12 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The names a realm puts on its own global scope (the built-in modules
-// install them, a card's runtime adds its own), each used here by bare name.
-// A built-in module must reach every one of them through `globalThis`, or
-// through an import of the module that owns the value: the realm is the window
-// of a frame, whose global has the browser's own `setTimeout` and others, so a
-// bare name that no built-in installed would still resolve to something.
+// The names a realm puts on the scope of its card (the built-ins install them,
+// a card's runtime adds its own), each used here by bare name. A built-in must
+// reach every one of them through the `scope` it is given, or through a
+// parameter that is the value: the cards of a page share the Worker, whose
+// global has the browser's own `setTimeout` and others, so a bare name would
+// resolve to something that is not the card's.
 //
 // The sources are checked with `lib: es2025`, `types: []` and no ambient
 // declaration of a value, so none of these names exists for them and a bare
