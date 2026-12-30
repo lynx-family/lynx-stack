@@ -52,39 +52,12 @@ interface WorkletGlobal {
 
 const nodeIdSymbol = Symbol('nodeId');
 
-/**
- * Which listener list a registration belongs to, and which pass runs it: the
- * bubble pass walks the path's steps in order, the capture pass in reverse.
- */
-const BUBBLE = 0;
-const CAPTURE = 1;
-
-/**
- * The standard's `Event.eventPhase` values, which are not the pass numbers
- * above: at the target the two do not even correspond, since both passes
- * visit it. A step derives its phase from whether it is its own target.
- */
+/** The standard's `Event.eventPhase` values. */
 const NONE = 0;
 const CAPTURING_PHASE = 1;
 const AT_TARGET = 2;
 const BUBBLING_PHASE = 3;
 
-/**
- * Where a handle files its listeners: an event name to a pair of lists
- * indexed by [`BUBBLE`, `CAPTURE`]. A list holds `{ callback, once }` in
- * registration order, which is firing order.
- *
- * On the handle, not in a `Map` keyed by it: a listener often captures its own
- * element, and a `Map` would hold both for the life of the realm. So a
- * registration is not what keeps its element alive: it dies with the handle, and nothing else reaches it.
- */
-const listenersSymbol = Symbol('listeners');
-interface Registration {
-  callback: Function;
-  once: boolean;
-  removed: boolean;
-}
-type ListenerLists = Map<string, [Registration[], Registration[]]>;
 /** What `__AddEventListener` reads of its options. */
 type ListenerOptions =
   | { capture?: unknown; once?: unknown }
@@ -92,83 +65,65 @@ type ListenerOptions =
   | undefined;
 
 /**
- * The `type` strings `__AddEvent` has to recognize, lowercased the way
- * web-core lowercases both halves on the way in. The fifth form,
- * `bindEvent`, is the default every other test falls through to and so is
- * never compared against.
+ * The passes of a dispatch, as bits: the listener table of the host holds, for
+ * an element and an event name, those something is filed for.
  */
-const CATCH_EVENT = 'catchevent';
-const CAPTURE_BIND = 'capture-bind';
-const CAPTURE_CATCH = 'capture-catch';
-const GLOBAL_BIND = 'global-bindevent';
+const BUBBLE_PASS = 1;
+const CAPTURE_PASS = 2;
+/** After the path, for every event of the name on any path. */
+const GLOBAL_PASS = 4;
+
+/** web-core's `EVENT_TYPES`, in the order it lists them. No other type is ever delivered. */
+const EVENT_TYPES = [
+  'bindevent',
+  'capture-bind',
+  'catchevent',
+  'capture-catch',
+  'global-bindevent',
+];
+
+function passOfType(type: string): number {
+  switch (type) {
+    case 'bindevent':
+    case 'catchevent':
+      return BUBBLE_PASS;
+    case 'capture-bind':
+    case 'capture-catch':
+      return CAPTURE_PASS;
+    case 'global-bindevent':
+      return GLOBAL_PASS;
+    default:
+      return 0;
+  }
+}
 
 /**
- * Which of an element's two handler slots a `type` selects: the path forms
- * (`bindEvent`, `catchEvent`, `capture-bind`, `capture-catch`) file in
- * `STATIC`, `global-bindEvent` in `GLOBAL`. Native Lynx splits the same way
- * — every setter in `AttributeHolder` tests `kGlobalBind` first and writes
- * `global_bind_events_` rather than the maps its path walk reads — and so
- * does web-core, whose `update_global_bind_events` keeps the same index of
- * the elements a global delivery has to visit that [`globalNodes`] is.
- *
- * Native folds both handler kinds into its one global map, where web-core
- * keeps them apart and its `dispatch_global_bind_event` reads both. web-core
- * is the compatibility target, so the kind split below applies to this slot
- * as much as to the other.
+ * The `typeof` of the three kinds of handler, in the order web-core runs them on
+ * one element: the name of a background handler, a worklet, a callback of
+ * `__AddEventListener`.
  */
-const STATIC = 0;
-const GLOBAL = 1;
+const HANDLER_KINDS = ['string', 'object', 'function'];
 
 /**
- * Which of a slot's two maps a *handler* selects, decided by what the handler
- * is rather than by its type: a string names a background-thread handler, an
- * object is a worklet. Filing one never disturbs the other, so an element can
- * carry both for one event name and both run.
+ * What a handle files for its events, by event name. As in web-core there is one
+ * background handler and one worklet of a type, and any number of callbacks. A
+ * list is replaced and never changed, so a dispatch goes on over the one it began
+ * with.
  *
- * This is the pair native Lynx keeps as `static_events_` beside
- * `lepus_events_` (`AttributeHolder::SetStaticEvent` against
- * `SetWorkletEvent`), and web-core as its cross-thread map beside its
- * run-worklet map — two maps its `__AddEvent` chooses between by `typeof`,
- * clearing both only for a nullish handler.
- *
- * Each map is keyed by event *name* alone, with the dispatch form carried
- * inside the entry, which is native's `insert_or_assign` rather than
- * web-core's (name, type) pair: filing `catchtap` over `bindtap` of the same
- * kind replaces it, form included.
- */
-const STRING_HANDLER = 0;
-const WORKLET_HANDLER = 1;
-
-/**
- * Where a handle files its `__AddEvent` handlers: at most one per name in
- * each of the two kinds of each of the two slots. On the handle, for the
- * reason the listener lists are.
+ * On the handle, not in a `Map` keyed by it: a callback often captures its own
+ * element, and a `Map` would hold both for the life of the realm.
  */
 const handlersSymbol = Symbol('handlers');
 interface FiledHandler {
   type: string;
   handler: unknown;
+  once?: boolean;
 }
-/** One slot's two kinds, indexed by [`STRING_HANDLER`, `WORKLET_HANDLER`]. */
-type HandlerKinds = [Map<string, FiledHandler>, Map<string, FiledHandler>];
-/** Both slots, indexed by [`STATIC`, `GLOBAL`]. */
-type HandlerMaps = [HandlerKinds, HandlerKinds];
 
-/**
- * The kinds bits a registration reports to the host, the document listener
- * table's: which passes of a dispatch it runs in. `listenerOpened(node, name,
- * kinds)` carries their union for one (element, name).
- *
- * - `KIND_BUBBLE`: the bubble list of `__AddEventListener`, and `bindEvent`
- *   and `catchEvent`, which run at the target and on the bubble pass.
- * - `KIND_CAPTURE`: the capture list, and `capture-bind` and
- *   `capture-catch`, which run on the capture pass.
- * - `KIND_GLOBAL`: `global-bindEvent`, heard for every event of its name on
- *   any path.
- */
-const KIND_BUBBLE = 1;
-const KIND_CAPTURE = 2;
-const KIND_GLOBAL = 4;
+/** The passes a list of handlers is for. */
+function passesOf(filed: FiledHandler[]): number {
+  return filed.reduce((passes, { type }) => passes | passOfType(type), 0);
+}
 
 /**
  * The list callbacks `__CreateList` and `__UpdateListCallbacks` file.
@@ -218,17 +173,6 @@ type OwnedChildren = Set<Handle>;
 /** The parent's handle. As in the DOM, a child keeps its parent. */
 const parentSymbol = Symbol('parent');
 
-/**
- * The kinds the host was last told this handle registered, per event name
- * ([`reconcile`]): what a registration change is compared against, so a
- * second handler of a form already reported crosses nothing.
- *
- * Created on first registration. Most elements never get one. The
- * collection that frees the element does not read it: what it prunes is
- * found by the node id it is handed (see [`registry`]).
- */
-const kindsSymbol = Symbol('kinds');
-
 /** The unique id of the parent component of an element, unless that is the page. */
 const parentComponentSymbol = Symbol('parentComponent');
 
@@ -248,9 +192,7 @@ interface ComponentRecord {
  */
 interface Handle {
   readonly [nodeIdSymbol]: number;
-  [listenersSymbol]?: ListenerLists;
-  [handlersSymbol]?: HandlerMaps;
-  [kindsSymbol]?: Map<string, number>;
+  [handlersSymbol]?: Map<string, FiledHandler[]>;
   [listCallbacksSymbol]?: ListCallbacks;
   [datasetSymbol]?: Map<string, unknown>;
   [idSymbol]: string | null;
@@ -616,62 +558,12 @@ function effectTimingArguments(options: unknown): EffectTimingArguments {
   ];
 }
 
-/**
- * The pass a `__AddEvent` type is delivered in. Lynx's four path-walking
- * forms collapse onto the two passes over the path: the `capture-` pair is
- * the capture pass, `bindEvent`/`catchEvent` the bubble pass.
- * `global-bindEvent` is not one of them and never reaches this — it is filed
- * in the `GLOBAL` slot, whose whole content is the pass after both.
- */
-function phaseOfType(type: string): 0 | 1 {
-  return type === CAPTURE_BIND || type === CAPTURE_CATCH ? CAPTURE : BUBBLE;
-}
-
-/**
- * Whether a type ends the walk after its node. Both `catch` forms do, and
- * they do it because of what they are: native Lynx decides from the
- * registration's existence, not from what its handler did or whether one
- * ran at all.
- */
-function isCatchType(type: string): boolean {
-  return type === CATCH_EVENT || type === CAPTURE_CATCH;
-}
-
-/**
- * The kinds of everything registered on this handle for `name`, as the
- * host's listener table takes them: the closures of either pass, and the
- * handlers of both kinds in both `__AddEvent` slots, each by its form. `0`
- * is nothing registered.
- */
-function kindsOf(handle: Handle, name: string): number {
-  let kinds = 0;
-  const lists = handle[listenersSymbol]?.get(name);
-  if (lists !== undefined) {
-    if (lists[BUBBLE].length > 0) kinds |= KIND_BUBBLE;
-    if (lists[CAPTURE].length > 0) kinds |= KIND_CAPTURE;
-  }
-  const maps = handle[handlersSymbol];
-  if (maps !== undefined) {
-    for (const kind of maps[STATIC]) {
-      const filed = kind.get(name);
-      if (filed !== undefined) {
-        kinds |= phaseOfType(filed.type) === CAPTURE
-          ? KIND_CAPTURE
-          : KIND_BUBBLE;
-      }
-    }
-    if (maps[GLOBAL].some((kind) => kind.has(name))) kinds |= KIND_GLOBAL;
-  }
-  return kinds;
-}
-
 /** The mode bits of a call for a segment, and those of its answer, as the host has them. */
 const DISPATCH_BEGIN = 1;
 const DISPATCH_END = 2;
 const DISPATCH_GLOBAL = 4;
 
 const OUTCOME_STOPPED = 1;
-const OUTCOME_IMMEDIATE = 2;
 const OUTCOME_REPLAN = 4;
 
 interface OpenDispatch {
@@ -679,13 +571,10 @@ interface OpenDispatch {
   event: DispatchedEvent;
   state: DispatchState;
   /** The target a `global-bindEvent` handler is given, which is outside the path. */
-  firstTarget: number;
-  targetNodeId: number;
-  targetHandle: Handle;
-  delivered: boolean;
+  target: Handle;
 }
 
-/** How an event names one element ([`targetInfoForHandle`]). */
+/** How an event names one element ([`targetInfo`]). */
 interface TargetInfo {
   dataset: Record<string, unknown>;
   id: string | null;
@@ -1119,34 +1008,6 @@ export interface ExposureChange {
   appeared: boolean;
 }
 
-/**
- * The standard's `eventPhase` for one step.
- *
- * A step whose target is itself is at-target — crossing a shadow boundary
- * sets the target to the node it crossed to, and nothing else makes the two
- * equal — and both passes visit it. Every other step takes its phase from
- * the pass it belongs to.
- */
-function eventPhaseOf(node: number, target: number, phase: number): number {
-  if (node === target) {
-    return AT_TARGET;
-  }
-  return phase === CAPTURE ? CAPTURING_PHASE : BUBBLING_PHASE;
-}
-
-/**
- * The handler of one kind on a path step, or undefined when the one filed
- * belongs to the other pass.
- */
-function handlerInPass(
-  filed: FiledHandler | undefined,
-  phase: 0 | 1,
-): FiledHandler | undefined {
-  return filed !== undefined && phaseOfType(filed.type) === phase
-    ? filed
-    : undefined;
-}
-
 /** What the two stop methods of an event set, which no listener reads. */
 interface DispatchState {
   /**
@@ -1214,8 +1075,8 @@ export type ElementHost = Pick<
   | 'getComputedStyleMap'
   | 'insertBefore'
   | 'listenerClosed'
-  | 'listenerErrorStop'
   | 'listenerOpened'
+  | 'listenerErrorStop'
   | 'parentNode'
   | 'pauseAnimation'
   | 'playAnimation'
@@ -1257,8 +1118,8 @@ export function createElementPapi(scope: object, host: ElementHost) {
     getComputedStyleMap,
     insertBefore,
     listenerClosed,
-    listenerErrorStop,
     listenerOpened,
+    listenerErrorStop,
     parentNode,
     pauseAnimation,
     playAnimation,
@@ -1279,16 +1140,9 @@ export function createElementPapi(scope: object, host: ElementHost) {
   } = host;
 
   /**
-   * The node ids holding a `global-bindEvent` handler of either kind, per
-   * event name, in registration order — which is delivery order, since no
-   * path orders a global registration.
-   *
-   * A `Set` keeps the position of its first insertion when a member is added
-   * again while still present, which is exactly the rule wanted: re-filing a
-   * handler on an element already registered must not move it behind the ones
-   * that followed it. Ids rather than handles, so this registry cannot be what
-   * keeps an element alive; a dead one is skipped at delivery and pruned by
-   * the collection that took its handle.
+   * The node ids with a `global-bindEvent` handler, per event name, in the order
+   * they were filed, which is that of delivery. Ids rather than handles, so this
+   * is not what keeps an element.
    */
   const globalNodes: Map<string, Set<number>> = new Map();
 
@@ -1335,8 +1189,7 @@ export function createElementPapi(scope: object, host: ElementHost) {
    *
    * Its registrations died with the handle. The host's listener table drops
    * the element's rows itself when it frees the element, so nothing about them
-   * crosses; what is pruned here is this realm's own global-bind registry,
-   * every name of which the node is filed under. The held value is the node id
+   * crosses; what is pruned here is this realm's own global-bind registry. The held value is the node id
    * alone, because the cleanup runs when the handle — and every map on it — is
    * already unreachable, and a held value that reached its target would keep
    * it alive forever, which a `FinalizationRegistry` is specified to reject.
@@ -1345,9 +1198,7 @@ export function createElementPapi(scope: object, host: ElementHost) {
   const registry = new FinalizationRegistry(
     (nodeId: number) => {
       handlesByNodeId.delete(nodeId);
-      for (const name of globalNodes.keys()) {
-        forgetGlobalNode(name, nodeId);
-      }
+      for (const nodes of globalNodes.values()) nodes.delete(nodeId);
       const placeholders = handlelessPlaceholders.get(nodeId);
       if (placeholders === undefined) {
         dropElement(nodeId);
@@ -3040,84 +2891,54 @@ export function createElementPapi(scope: object, host: ElementHost) {
   }
 
   /**
-   * Takes one node out of a name's global-bind registry, dropping the name's
-   * entry with its last member so the registry holds only names something is
-   * registered for.
-   */
-  function forgetGlobalNode(name: string, nodeId: number): undefined {
-    const nodes = globalNodes.get(name);
-    nodes?.delete(nodeId);
-    if (nodes?.size === 0) globalNodes.delete(name);
-    return undefined;
-  }
-
-  /**
    * The dispatch the host has open. There is never a second one: the host
    * begins each in an entry of its own, and a card cannot dispatch an event.
    */
   let openDispatch: OpenDispatch | undefined;
+
+  /** Counts the registrations, which a dispatch the host planned before does not know. */
   let listenerOpenEpoch = 0;
 
-  /**
-   * Reconciles what the host and this realm's global-bind registry know of one
-   * (handle, name) against everything registered on that handle now. Every
-   * registration change calls it, and it is the only place a registration
-   * reaches the host.
-   *
-   * The host keeps the document's listener table: per element and name, which
-   * realm listens in which passes ([`kindsOf`]). It is told on a change of
-   * that answer alone, so a second handler of a form already reported crosses
-   * nothing: `listenerOpened(node, name, kinds)` when the kinds become
-   * non-zero or change — the host replaces what it had for this element, name
-   * and realm, so a `global-bindEvent` filed beside a `bindEvent` reports the
-   * union again — and `listenerClosed(node, name)` when they drop to zero.
-   * What the host does with the table is its own: which realms a dispatch
-   * calls and where, which names the view listens for, whether a component's
-   * event is produced at all, and whether an element is detected for
-   * exposure.
-   */
-  function reconcile(handle: Handle, name: string): undefined {
-    const told = handle[kindsSymbol];
-    const prevKinds = told?.get(name) ?? 0;
-    const kinds = kindsOf(handle, name);
-    if (kinds !== prevKinds) {
-      if (kinds === 0) {
-        told?.delete(name);
-        listenerClosed(nodeIdOf(handle), name);
-      } else {
-        (handle[kindsSymbol] ??= new Map()).set(name, kinds);
-        listenerOpened(nodeIdOf(handle), name, kinds);
-        if ((kinds & ~prevKinds) !== 0 && openDispatch?.name === name) {
-          listenerOpenEpoch += 1;
-        }
-      }
-    }
-    if ((kinds & KIND_GLOBAL) !== 0) {
-      let nodes = globalNodes.get(name);
-      if (nodes === undefined) {
-        nodes = new Set();
-        globalNodes.set(name, nodes);
-      }
-      // Re-adding a member a `Set` already holds leaves it where it was, which
-      // is what keeps a re-filed handler in its original delivery position.
-      nodes.add(nodeIdOf(handle));
-    } else {
-      forgetGlobalNode(name, nodeIdOf(handle));
-    }
-    return undefined;
+  /** What `handle` has filed for the event `name`. */
+  function filedFor(handle: Handle, name: string): FiledHandler[] {
+    return handle[handlersSymbol]?.get(name) ?? [];
   }
 
   /**
-   * `addEventListener`, with the standard's registration identity:
-   * (element, name, callback, capture). A second add of the same four is
-   * ignored outright — including its options, so re-adding with `once` neither
-   * files a second listener nor changes the first.
-   *
-   * A list going from empty to occupied can be what opens this event name
-   * with the host, which is what makes the view listen for the event at
-   * all. The telling goes through [`reconcile`], because an `__AddEvent`
-   * handler counts under the same name and neither kind may close it while the
-   * other still wants it.
+   * Files `filed` as all that `handle` has for the event `name`, and tells the
+   * host when the passes it is for are others than before. What the host does
+   * with its listener table is its own: which elements a dispatch calls for,
+   * which events the view listens for, whether a component's event is made at
+   * all.
+   */
+  function fileHandlers(
+    handle: Handle,
+    name: string,
+    filed: FiledHandler[],
+  ): void {
+    const before = passesOf(filedFor(handle, name));
+    (handle[handlersSymbol] ??= new Map()).set(name, filed);
+    const passes = passesOf(filed);
+    if (passes === before) return;
+    const nodeId = nodeIdOf(handle);
+    if (passes === 0) listenerClosed(nodeId, name);
+    else {
+      if ((passes & ~before) !== 0) listenerOpenEpoch += 1;
+      listenerOpened(nodeId, name, passes);
+    }
+    if ((passes & GLOBAL_PASS) === 0) {
+      globalNodes.get(name)?.delete(nodeId);
+    } else {
+      const nodes = globalNodes.get(name) ?? new Set();
+      globalNodes.set(name, nodes.add(nodeId));
+    }
+  }
+
+  /**
+   * `addEventListener`, with the standard's identity of a listener: a second add
+   * of the same callback for the same name and `capture` is ignored, its options
+   * too. web-core files a callback under the type of the pass, and ignores what
+   * is no function.
    */
   function addListener(
     handle: Handle,
@@ -3125,79 +2946,44 @@ export function createElementPapi(scope: object, host: ElementHost) {
     callback: unknown,
     options: ListenerOptions,
   ): undefined {
-    if (typeof callback !== 'function') {
-      // web-core ignores a non-callable under the default closure type; a
-      // string handler is a background-thread name, supported by __AddEvent.
-      return undefined;
-    }
+    if (typeof callback !== 'function') return undefined;
     const name = String(eventName).toLowerCase();
-    const phase = options?.capture ? CAPTURE : BUBBLE;
-    const byName = handle[listenersSymbol] ??= new Map();
-    let lists = byName.get(name);
-    if (lists === undefined) {
-      lists = [[], []];
-      byName.set(name, lists);
+    const type = options?.capture ? 'capture-bind' : 'bindevent';
+    const filed = filedFor(handle, name);
+    if (
+      !filed.some((entry) => entry.type === type && entry.handler === callback)
+    ) {
+      const entry = { type, handler: callback, once: Boolean(options?.once) };
+      fileHandlers(handle, name, [...filed, entry]);
     }
-    const list = lists[phase];
-    if (list.some((registration) => registration.callback === callback)) {
-      return undefined;
-    }
-    list.push({ callback, once: Boolean(options?.once), removed: false });
-    reconcile(handle, name);
     return undefined;
   }
 
-  /**
-   * `removeEventListener`. Capture is part of the identity, so a bubble-phase
-   * removal leaves a capture registration of the same callback alone.
-   */
+  /** `removeEventListener`, with the same identity. */
   function removeListener(
     handle: Handle,
     eventName: unknown,
     callback: unknown,
     options: ListenerOptions,
   ): undefined {
+    if (typeof callback !== 'function') return undefined;
     const name = String(eventName).toLowerCase();
-    const phase = options?.capture ? CAPTURE : BUBBLE;
-    const list = handle[listenersSymbol]?.get(name)?.[phase];
-    const index = list?.findIndex(
-      (registration) => registration.callback === callback,
-    ) ?? -1;
-    if (list === undefined || index === -1) {
-      return undefined;
-    }
-    // Marked as well as spliced, because a dispatch in progress iterates a
-    // copy: the standard says a listener removed by an earlier one must not
-    // run, and the copy alone cannot know that.
-    list.splice(index, 1)[0]!.removed = true;
-    reconcile(handle, name);
+    const type = options?.capture ? 'capture-bind' : 'bindevent';
+    fileHandlers(
+      handle,
+      name,
+      filedFor(handle, name)
+        .filter((entry) => entry.type !== type || entry.handler !== callback),
+    );
     return undefined;
   }
 
   /**
-   * Files one handler for one element, event name and Lynx dispatch form.
-   *
-   * Two handler kinds are filed, in separate maps, so a call of one kind never
-   * clears the other:
-   *
-   * - a **worklet** (`{ type: "worklet", value }`, what `main-thread:bind*`
-   *   compiles to) runs here, through the `runWorklet` the card's own worklet
-   *   runtime installs on this realm;
-   * - a **string** is a background-thread handler *name*, published with an
-   *   event snapshot through the MTS runtime. A `catch` form ends the walk
-   *   here before the background handler receives it.
-   *
-   * A second handler of the same kind for the name replaces the first outright,
-   * type included, which ReactLynx's per-slot updater relies on: it rewrites
-   * the same binding on every render rather than removing and re-adding it.
-   *
-   * A nullish handler clears both kinds. A handler that is no string and no
-   * object, a function among them, is ignored, as in web-core.
-   *
-   * `global-bindEvent` is filed in its own slot and listed in [`globalNodes`].
-   * Its pass is not over the event path: every global registration for the
-   * name is delivered once both path passes have finished, in registration
-   * order, whether or not a `catch` ended the walk over the path.
+   * Files one handler for one element, event name and type, as web-core does: a
+   * string, which names a background handler, and a worklet
+   * (`{ type: 'worklet', value }`, what `main-thread:bind*` compiles to) each
+   * take the place of their own kind, and a nullish handler removes both. One of
+   * any other type, a function among them, is ignored.
    */
   function __AddEvent(
     element: unknown,
@@ -3208,30 +2994,32 @@ export function createElementPapi(scope: object, host: ElementHost) {
     const handle = element as Handle;
     const type = String(eventType).toLowerCase();
     const name = String(eventName).toLowerCase();
-    const slot = type === GLOBAL_BIND ? GLOBAL : STATIC;
+    const filed = filedFor(handle, name);
     if (handler === null || handler === undefined) {
-      for (const kind of handle[handlersSymbol]?.[slot] ?? []) {
-        kind.delete(name);
-      }
+      fileHandlers(
+        handle,
+        name,
+        filed.filter((entry) =>
+          entry.type !== type || typeof entry.handler === 'function'
+        ),
+      );
     } else if (typeof handler === 'string' || typeof handler === 'object') {
-      const kind = typeof handler === 'string'
-        ? STRING_HANDLER
-        : WORKLET_HANDLER;
-      const maps = handle[handlersSymbol] ??= [
-        [new Map(), new Map()],
-        [new Map(), new Map()],
-      ];
-      maps[slot][kind].set(name, { type, handler });
-    } else {
-      return undefined;
+      const at = filed.findIndex((entry) =>
+        entry.type === type && typeof entry.handler === typeof handler
+      );
+      const entry = { type, handler };
+      fileHandlers(
+        handle,
+        name,
+        at === -1 ? [...filed, entry] : filed.with(at, entry),
+      );
     }
-    reconcile(handle, name);
     return undefined;
   }
 
   /**
-   * The *string* handler filed for one name and dispatch form. As in web-core a
-   * worklet is not answered here; `__GetEvents` has both.
+   * The *string* handler filed for one name and type. As in web-core a worklet is
+   * not answered here; `__GetEvents` has both.
    *
    * The arguments are (name, type), the reverse of `__AddEvent`'s.
    */
@@ -3241,24 +3029,27 @@ export function createElementPapi(scope: object, host: ElementHost) {
     eventType: unknown,
   ): unknown {
     const type = String(eventType).toLowerCase();
-    const slot = type === GLOBAL_BIND ? GLOBAL : STATIC;
-    const filed = (element as Handle)[handlersSymbol]?.[slot][STRING_HANDLER]
-      .get(String(eventName).toLowerCase());
-    return filed?.type === type ? filed.handler : undefined;
+    return filedFor(element as Handle, String(eventName).toLowerCase())
+      .find((entry) => entry.type === type && typeof entry.handler === 'string')
+      ?.handler;
   }
 
   /**
-   * Every handler filed on one element, in the form web-core's `GetEventsPAPI`
-   * declares and `__SetEvents` takes.
+   * Every handler `__AddEvent` filed on one element, in the form and the order of
+   * web-core's `get_events`: by type, then by name, the string before the worklet.
    */
   function __GetEvents(
     element: unknown,
   ): { type: string; name: string; function: unknown }[] {
-    return ((element as Handle)[handlersSymbol] ?? []).flatMap((slot) =>
-      slot.flatMap((kind) =>
-        Array.from(
-          kind,
-          ([name, { type, handler }]) => ({ type, name, function: handler }),
+    const byName = [...(element as Handle)[handlersSymbol] ?? []];
+    return EVENT_TYPES.flatMap((type) =>
+      byName.flatMap(([name, filed]) =>
+        ['string', 'object'].flatMap((kind) =>
+          filed
+            .filter((entry) =>
+              entry.type === type && typeof entry.handler === kind
+            )
+            .map(({ handler }) => ({ type, name, function: handler }))
         )
       )
     );
@@ -3311,26 +3102,17 @@ export function createElementPapi(scope: object, host: ElementHost) {
    * entitled to — it is in the same realm and already holds one. Background
    * delivery drops it, since no handle crosses a thread.
    *
-   * A node the host routed an event to is connected, and a connected element's
-   * handle is held by its parent's up to the permanent page handle, so one
-   * exists. If it does not, the ownership graph and the tree disagree: the
-   * event cannot name what it happened to, and nothing this file could return
-   * would be better than saying so.
-   *
    * The one node kind that is connected and yet unnameable is a UA component's
    * shadow content, which script never sees. The host never sends one: it
    * drops every step at shadow content from the path, so an event at a shadow
    * node starts at its host, retargeted, which is also what a browser reports
    * as the target to every listener outside the shadow tree.
    */
-  function targetInfoForHandle(
-    nodeId: number,
-    handle: Handle,
-  ): TargetInfo {
+  function targetInfo(handle: Handle): TargetInfo {
     return {
       dataset: __GetDataset(handle),
       id: handle[idSymbol] || null,
-      uid: nodeId,
+      uid: nodeIdOf(handle),
       elementRefptr: handle,
     };
   }
@@ -3475,7 +3257,7 @@ export function createElementPapi(scope: object, host: ElementHost) {
         .flatMap(({ target: uid, exposureID, exposureScene }) => {
           const handle = handleOf(uid);
           if (handle === undefined) return [];
-          const target = backgroundTargetInfo(targetInfoForHandle(uid, handle));
+          const target = backgroundTargetInfo(targetInfo(handle));
           const detail = exposureDetail(uid, exposureID, exposureScene);
           return [{
             dataset: target.dataset,
@@ -3492,33 +3274,31 @@ export function createElementPapi(scope: object, host: ElementHost) {
   }
 
   /**
-   * Runs one filed `__AddEvent` handler of the element `handle` names, or does
-   * nothing when its kind is not deliverable here.
+   * Runs one handler of the element `handle` names.
    *
    * A string goes to the background, to the element's parent component when that
    * has an id and is not the page, as in web-core's `dispatch_event_by_path`.
-   *
-   * `runWorklet` is read off the scope per delivery rather than captured:
-   * it belongs to the card's own bundled worklet runtime, which installs it
-   * long after this file runs, and a card with no main-thread handler never
-   * installs it at all.
+   * `runWorklet` is read off the scope per delivery: the card's own worklet
+   * runtime installs it long after this file runs, or never.
    */
-  function runEventHandler(
+  function runHandler(
     handle: Handle,
     handler: unknown,
     event: DispatchedEvent,
   ): undefined {
-    if (typeof handler === 'string') {
+    if (typeof handler === 'function') {
+      handler(event);
+    } else if (typeof handler === 'string') {
       const componentId = parentComponentIdOf(handle);
       const published = backgroundEvent(event);
       if (componentId) {
         background().publicComponentEvent(componentId, handler, published);
       } else background().publishEvent(handler, published);
-      return undefined;
-    }
-    const runWorklet = (scope as WorkletGlobal).runWorklet;
-    if (typeof runWorklet === 'function') {
-      runWorklet((handler as { value: unknown }).value, [event]);
+    } else {
+      (scope as WorkletGlobal).runWorklet?.(
+        (handler as { value: unknown }).value,
+        [event],
+      );
     }
     return undefined;
   }
@@ -3532,35 +3312,66 @@ export function createElementPapi(scope: object, host: ElementHost) {
    */
   function resolveFirstTarget(
     pairs: number[],
-  ): [number, Handle] | undefined {
+  ): Handle | undefined {
     for (let at = 0; at < pairs.length; at += 2) {
       const candidate = pairs[at]!;
       const handle = handleOf(candidate)
         ?? placeholderHandle(pairs[at + 1]!, candidate);
-      if (handle !== undefined) return [candidate, handle];
+      if (handle !== undefined) return handle;
     }
     return undefined;
   }
 
   /**
-   * Runs one host-planned segment of a dispatch in this realm.
+   * Runs what `handle` has filed for one pass, in web-core's order. The event
+   * names its target and its current target anew for each handler, and a handler
+   * an earlier one removed does not run.
+   */
+  function runPass(
+    { event, name, state }: OpenDispatch,
+    handle: Handle,
+    target: Handle,
+    pass: number,
+    phase: number,
+  ): void {
+    const inPass = filedFor(handle, name)
+      .filter(({ type }) => passOfType(type) === pass)
+      .sort((a, b) =>
+        HANDLER_KINDS.indexOf(typeof a.handler)
+          - HANDLER_KINDS.indexOf(typeof b.handler)
+        || EVENT_TYPES.indexOf(a.type) - EVENT_TYPES.indexOf(b.type)
+      );
+    state.immediate = false;
+    for (const filed of inPass) {
+      if (state.immediate) return;
+      if (!filedFor(handle, name).includes(filed)) continue;
+      if (filed.once) {
+        fileHandlers(
+          handle,
+          name,
+          filedFor(handle, name).filter((entry) => entry !== filed),
+        );
+      }
+      if (filed.type === 'catchevent' || filed.type === 'capture-catch') {
+        state.stopped = true;
+      }
+      event.eventPhase = phase;
+      event.target = targetInfo(target);
+      event.currentTarget = targetInfo(handle);
+      runHandler(handle, filed.handler, event);
+    }
+  }
+
+  /**
+   * Runs one segment of a dispatch: the steps at which this realm has something
+   * filed for the name, in the order the host planned them.
    *
-   * The host drives the engine's `EventWalk::advance_segment` and hands each
-   * segment only the steps where this realm actually holds a registration for
-   * `name`, in exact W3C execution order (capture root-inward, then bubble
-   * target-outward), coalescing contiguous steps into one call whenever no
-   * observing `CustomElement` intervenes.
-   *
-   * An event that does not bubble runs its capture pass over the whole path, its
-   * bubble pass at the target alone and no `global-bindEvent` handler, as in
+   * An event that does not bubble runs no `global-bindEvent` handler, as in
    * web-core's `common_event_handler`
-   * (`web-core/src/main_thread/client/element_apis/event_apis.rs`). A global
+   * (`web-core/src/main_thread/client/element_apis/event_apis.rs`), and the host
+   * plans no bubble step of it but the target's. A global
    * handler runs after the path, whether or not the walk was stopped, with
    * `eventPhase` `NONE`.
-   *
-   * One `DispatchedEvent` serves every segment of a dispatch in this realm
-   * ([`openDispatch`], across multi-segment splits and until `DISPATCH_END`).
-   * Returns a bitmask of `OUTCOME_STOPPED`, `OUTCOME_IMMEDIATE`, and `OUTCOME_REPLAN | (stepIndex << 3)`.
    */
   function walkSegment(
     session: OpenDispatch,
@@ -3569,157 +3380,48 @@ export function createElementPapi(scope: object, host: ElementHost) {
     mode: number,
   ): number {
     const { event, name, state } = session;
-
-    const aim = (
-      node: number,
-      target: number,
-      phase: number,
-      nodeHandle: Handle,
-    ): undefined => {
-      state.immediate = false;
-      event.eventPhase = phase;
-      event.currentTarget = targetInfoForHandle(node, nodeHandle);
-      if (target === session.targetNodeId) {
-        if (session.delivered) {
-          event.target.dataset = __GetDataset(session.targetHandle);
-        }
-      } else {
-        session.targetNodeId = target;
-        const nextTargetHandle = handleOf(target);
-        if (nextTargetHandle === undefined) {
-          throw new Error(
-            `no handle names element ${target}: the element ownership graph and the tree disagree`,
-          );
-        }
-        session.targetHandle = nextTargetHandle;
-        event.target = targetInfoForHandle(target, nextTargetHandle);
-      }
-      session.delivered = true;
-      return undefined;
-    };
-
-    const runGlobalPass = (): undefined => {
-      for (const nodeId of [...globalNodes.get(name) ?? []]) {
-        const handle = handleOf(nodeId);
-        if (handle === undefined) {
-          continue;
-        }
-        const maps = handle[handlersSymbol];
-        const published = maps?.[GLOBAL][STRING_HANDLER].get(name);
-        const worklet = maps?.[GLOBAL][WORKLET_HANDLER].get(name);
-        if (published === undefined && worklet === undefined) {
-          continue;
-        }
-        aim(nodeId, session.firstTarget, NONE, handle);
-        if (published !== undefined) {
-          runEventHandler(handle, published.handler, event);
-        }
-        if (worklet !== undefined && !state.immediate) {
-          runEventHandler(handle, worklet.handler, event);
-        }
-      }
-      return undefined;
-    };
-
-    let replanned = false;
-    let replanStepIndex = 0;
+    let replan = 0;
     let completed = false;
-
     try {
       for (let at = 0; at < steps.length && !state.stopped; at += 3) {
-        const [node, target, packed] = steps.slice(at, at + 3) as [
-          number,
-          number,
-          number,
-        ];
-        const phase: 0 | 1 = (packed & 1) !== 0 ? CAPTURE : BUBBLE;
-        const stepIndex = packed >>> 1;
-        if (phase === BUBBLE && !bubbles && node !== target) {
-          continue;
-        }
+        const node = steps[at]!;
         const handle = handleOf(node);
-        if (handle === undefined) {
-          continue;
-        }
-        const staticMaps = handle[handlersSymbol]?.[STATIC];
-        const published = staticMaps === undefined
-          ? undefined
-          : handlerInPass(staticMaps[STRING_HANDLER].get(name), phase);
-        const worklet = staticMaps === undefined
-          ? undefined
-          : handlerInPass(staticMaps[WORKLET_HANDLER].get(name), phase);
-        const list = handle[listenersSymbol]?.get(name)?.[phase];
-        // Snapshot before a worklet can add another closure to this phase.
-        const closures = list !== undefined && list.length > 0
-          ? list.slice()
-          : undefined;
-        if (
-          closures === undefined && published === undefined
-          && worklet === undefined
-        ) {
-          continue;
-        }
+        const target = handleOf(steps[at + 1]!);
+        if (handle === undefined || target === undefined) continue;
+        const capture = (steps[at + 2]! & 1) !== 0;
         const epochBefore = listenerOpenEpoch;
-        aim(node, target, eventPhaseOf(node, target, phase), handle);
-        if (
-          (published !== undefined && isCatchType(published.type))
-          || (worklet !== undefined && isCatchType(worklet.type))
-        ) {
-          event.stopPropagation();
-        }
-        if (published !== undefined) {
-          runEventHandler(handle, published.handler, event);
-        }
-        if (worklet !== undefined && !state.immediate) {
-          runEventHandler(handle, worklet.handler, event);
-        }
-        if (closures !== undefined && !state.immediate) {
-          for (const registration of closures) {
-            if (registration.removed) {
-              continue;
-            }
-            if (registration.once) {
-              removeListener(handle, name, registration.callback, {
-                capture: phase === CAPTURE,
-              });
-            }
-            registration.callback(event);
-            if (state.immediate) {
-              break;
-            }
-          }
-        }
-        // A stop ends the path, but a newly opened global pass still needs
-        // the host's live scope check before the current session can close.
+        runPass(
+          session,
+          handle,
+          target,
+          capture ? CAPTURE_PASS : BUBBLE_PASS,
+          handle === target
+            ? AT_TARGET
+            : (capture ? CAPTURING_PHASE : BUBBLING_PHASE),
+        );
         if (listenerOpenEpoch !== epochBefore) {
-          replanned = true;
-          replanStepIndex = stepIndex;
+          replan = OUTCOME_REPLAN | ((steps[at + 2]! >>> 1) << 3);
           break;
         }
       }
-      if (!replanned && bubbles && (mode & DISPATCH_GLOBAL) !== 0) {
-        runGlobalPass();
+      if (replan === 0 && bubbles && (mode & DISPATCH_GLOBAL) !== 0) {
+        for (const node of [...globalNodes.get(name) ?? []]) {
+          const handle = handleOf(node);
+          if (handle !== undefined) {
+            runPass(session, handle, session.target, GLOBAL_PASS, NONE);
+          }
+        }
       }
       completed = true;
     } finally {
       event.eventPhase = NONE;
       event.currentTarget = null;
-      // A throw bypasses the numeric return. Preserve propagation without
-      // swallowing the exception or charging normal deliveries a host call.
-      if (!completed && state.stopped) {
-        listenerErrorStop(state.immediate);
-      }
-      if (!completed || ((mode & DISPATCH_END) !== 0 && !replanned)) {
+      if (!completed && state.stopped) listenerErrorStop(state.immediate);
+      if (!completed || ((mode & DISPATCH_END) !== 0 && replan === 0)) {
         openDispatch = undefined;
       }
     }
-
-    let outcome = (state.stopped ? OUTCOME_STOPPED : 0)
-      | (state.immediate ? OUTCOME_IMMEDIATE : 0);
-    if (replanned) {
-      outcome |= OUTCOME_REPLAN | (replanStepIndex << 3);
-    }
-    return outcome;
+    return (state.stopped ? OUTCOME_STOPPED : 0) | replan;
   }
 
   /**
@@ -3755,15 +3457,7 @@ export function createElementPapi(scope: object, host: ElementHost) {
     }
 
     const target = resolveFirstTarget(rest.slice(1, targetsEnd) as number[]);
-    if (target === undefined) {
-      if (steps.some((id, at) => at % 3 === 0 && handleOf(id))) {
-        throw new Error(
-          `no handle names the target of ${name}: the element ownership graph and the tree disagree`,
-        );
-      }
-      return 0;
-    }
-    const [targetNodeId, targetHandle] = target;
+    if (target === undefined) return 0;
     const detailAt = stepsEnd + 1 + (rest[stepsEnd] as number) * 2;
     const extras = rest.slice(stepsEnd + 1, detailAt);
     const kind = rest[detailAt];
@@ -3771,23 +3465,15 @@ export function createElementPapi(scope: object, host: ElementHost) {
     const state: DispatchState = { stopped: false, immediate: false };
     const event = newEvent(
       name,
-      targetInfoForHandle(targetNodeId, targetHandle),
+      targetInfo(target),
       extras.length > 0
-        ? layoutDetailOf(name, extrasOf(extras), targetHandle)
-        : detailOf(kind, values, targetNodeId),
+        ? layoutDetailOf(name, extrasOf(extras), target)
+        : detailOf(kind, values, nodeIdOf(target)),
       timestamp,
       state,
     );
     Object.assign(event, membersOf(kind, name, values));
-    openDispatch = {
-      name,
-      event,
-      state,
-      firstTarget: targetNodeId,
-      targetNodeId,
-      targetHandle,
-      delivered: false,
-    };
+    openDispatch = { name, event, state, target };
     return walkSegment(openDispatch, steps, bubbles, mode);
   }
 
