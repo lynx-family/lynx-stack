@@ -199,3 +199,37 @@ __GetComputedStyleByKey;
 __ElementAnimate;
 // @ts-expect-error
 __FlushElementTree;
+// @ts-expect-error
+__AddClass;
+// @ts-expect-error
+__AddConfig;
+// @ts-expect-error
+__CreateComponent;
+// @ts-expect-error
+__ElementIsEqual;
+// @ts-expect-error
+__FirstElement;
+// @ts-expect-error
+__GetAttributes;
+// @ts-expect-error
+__GetClasses;
+// @ts-expect-error
+__GetComponentID;
+// @ts-expect-error
+__GetConfig;
+// @ts-expect-error
+__GetDataByKey;
+// @ts-expect-error
+__GetElementConfig;
+// @ts-expect-error
+__GetParent;
+// @ts-expect-error
+__LastElement;
+// @ts-expect-error
+__NextElement;
+// @ts-expect-error
+__SetConfig;
+// @ts-expect-error
+__UpdateComponentID;
+// @ts-expect-error
+__UpdateComponentInfo;

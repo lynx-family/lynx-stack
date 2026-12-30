@@ -6,9 +6,8 @@
 // host (`native.ts`), the one way from here to the engine. It installs no globals:
 // `main-thread-runtime.ts` puts the functions on the card's scope. What the card
 // can call is the list `createElementPapi` returns; a bundle that uses another
-// member (`__DropElement`, `__AddClass`, `__CreateComponent`, `__GetParent`,
-// `__GetAttributes`, the config and template-part members) fails at the missing
-// global.
+// member (`__DropElement`, or `__GetTemplateParts`, `__MarkTemplateElement` and
+// `__MarkPartElement` of web-core) fails at the missing global.
 //
 // An element is a plain object that carries the node id, which is also its Lynx
 // `unique_id`. The engine issues the number and never issues it again. What this
@@ -270,6 +269,23 @@ interface Handle {
   [placeholderCountSymbol]?: number;
   [lazyCellsSymbol]?: true | undefined;
   [unansweredSymbol]?: true | undefined;
+}
+
+/**
+ * What the component members and the config members keep of an element.
+ *
+ * Only the page, a component, an element a component is the parent of and an
+ * element with a config have one, so it is not on the handle, where every element
+ * would have the property: a `WeakMap` files it by the handle, with which it goes.
+ */
+interface ComponentRecord {
+  /** The component id an event's handler in the background is found by. */
+  id?: string | undefined;
+  /** The css id of the elements this component is the parent of. */
+  cssId?: number;
+  /** The unique id of the element's own parent component, unless that is the page. */
+  parent?: number;
+  config?: Record<string, unknown>;
 }
 
 /**
@@ -1500,12 +1516,12 @@ export function createElementPapi(
    *
    * Undefined is an answer only where a node genuinely has nothing to say: a
    * path node with no handle is skipped, since its listeners lived on the
-   * handle and went with it. Where a handle is *required* — the target and
-   * `currentTarget` of a dispatch, or a query member that must return one
-   * (`__GetParent` and its kind, none implemented) — undefined is not an
-   * answer. No second handle is ever minted for a node whose first has died,
-   * so those must throw: the alternative is the host holding a node no handle
-   * names.
+   * handle and went with it, and a parent with none is no parent
+   * ([`__GetParent`]). Where a handle is *required* — the target and
+   * `currentTarget` of a dispatch, or a child or a match a query member
+   * returns — undefined is not an answer. No second handle is ever minted for
+   * a node whose first has died, so those must throw: the alternative is the
+   * host holding a node no handle names.
    */
   function handleOf(nodeId: number): Handle | undefined {
     return handlesByNodeId.get(nodeId)?.deref();
@@ -1567,7 +1583,33 @@ export function createElementPapi(
     return undefined;
   }
 
-  function __CreatePage(): object {
+  const componentRecords = new WeakMap<object, ComponentRecord>();
+
+  /** The record of an element, made at the first call. */
+  function componentRecordOf(element: unknown): ComponentRecord {
+    let record = componentRecords.get(element as Handle);
+    if (record === undefined) {
+      record = {};
+      componentRecords.set(element as Handle, record);
+    }
+    return record;
+  }
+
+  /** A css id as web-core reads one: an `i32`, 0 for a nullish value. */
+  function cssIdOf(value: unknown): number {
+    return Number(value ?? 0) | 0;
+  }
+
+  /** web-core's `Option<String>`: a nullish component id is none. */
+  function componentIdOf(value: unknown): string | undefined {
+    return value === null || value === undefined ? undefined : String(value);
+  }
+
+  /** The two arguments are the page's component id and css id, those of the first call. */
+  function __CreatePage(
+    componentID?: unknown,
+    componentCSSID?: unknown,
+  ): object {
     // The document's permanent `page`, minted on the first call; every call
     // still marks it, as the host's `createPage` does. It is never registered
     // for collection, and so never dropped. It is still indexed, because an
@@ -1576,46 +1618,152 @@ export function createElementPapi(
     if (pageHandle === undefined) {
       pageHandle = { [nodeIdSymbol]: nodeId, [idSymbol]: null };
       handlesByNodeId.set(nodeId, new WeakRef(pageHandle));
+      componentRecords.set(pageHandle, {
+        id: componentIdOf(componentID),
+        cssId: cssIdOf(componentCSSID),
+      });
     }
     return pageHandle;
   }
 
   /**
-   * The unique id of the parent component, the last argument here and the first of
-   * every other creator, is not read. web-core
-   * gives an element the css id of the component it names; ReactLynx creates the
-   * page with css id 0 and marks scoped elements with `__SetCSSId`.
+   * The handle of an element just created in the component whose unique id is
+   * `parentComponentUniqueID`, as web-core's `create_element_common`: the element
+   * has that component's css id, as the attribute `l-css-id` when it is not 0, and
+   * its background handlers are that component's ([`parentComponentIdOf`]). An id
+   * that names no element gives neither.
    */
-  function __CreateElement(tag: string): object {
-    return createHandle(createElement(tag));
+  function createHandleIn(
+    parentComponentUniqueID: unknown,
+    nodeId: number,
+  ): Handle {
+    const handle = createHandle(nodeId);
+    const component = handleOf(parentComponentUniqueID as number);
+    if (component === undefined) return handle;
+    const cssId = componentRecords.get(component)?.cssId ?? 0;
+    if (cssId !== 0) setAttribute(nodeId, 'l-css-id', String(cssId));
+    if (component !== pageHandle) {
+      componentRecordOf(handle).parent = nodeIdOf(component);
+    }
+    return handle;
+  }
+
+  /** The id of an element's parent component, none when that is the page. */
+  function parentComponentIdOf(handle: Handle): string | undefined {
+    const parent = componentRecords.get(handle)?.parent;
+    const component = parent === undefined ? undefined : handleOf(parent);
+    return component === undefined
+      ? undefined
+      : componentRecords.get(component)?.id;
+  }
+
+  /**
+   * The unique id of the parent component is the last argument here and the first of
+   * every other creator but `__CreateRawText`, which has none ([`createHandleIn`]).
+   */
+  function __CreateElement(
+    tag: string,
+    parentComponentUniqueID?: unknown,
+  ): object {
+    return createHandleIn(parentComponentUniqueID, createElement(tag));
   }
 
   /**
    * A `frame` element. The nested view that draws it renders the card its `src`
    * names.
    */
-  function __CreateFrame(): object {
-    return createHandle(createElement('frame'));
+  function __CreateFrame(parentComponentUniqueID?: unknown): object {
+    return createHandleIn(parentComponentUniqueID, createElement('frame'));
   }
 
-  function __CreateWrapperElement(): object {
-    return createHandle(createElement('wrapper'));
+  function __CreateWrapperElement(parentComponentUniqueID?: unknown): object {
+    return createHandleIn(parentComponentUniqueID, createElement('wrapper'));
   }
 
-  function __CreateText(): object {
-    return createHandle(createElement('text'));
+  function __CreateText(parentComponentUniqueID?: unknown): object {
+    return createHandleIn(parentComponentUniqueID, createElement('text'));
   }
 
-  function __CreateImage(): object {
-    return createHandle(createElement('image'));
+  function __CreateImage(parentComponentUniqueID?: unknown): object {
+    return createHandleIn(parentComponentUniqueID, createElement('image'));
   }
 
-  function __CreateView(): object {
-    return createHandle(createElement('view'));
+  function __CreateView(parentComponentUniqueID?: unknown): object {
+    return createHandleIn(parentComponentUniqueID, createElement('view'));
   }
 
-  function __CreateScrollView(): object {
-    return createHandle(createElement('scroll-view'));
+  function __CreateScrollView(parentComponentUniqueID?: unknown): object {
+    return createHandleIn(
+      parentComponentUniqueID,
+      createElement('scroll-view'),
+    );
+  }
+
+  /**
+   * A `view` that is a component: the elements created with its unique id have its
+   * css id, and their background handlers are found by its component id.
+   */
+  function __CreateComponent(
+    parentComponentUniqueID: unknown,
+    componentID: unknown,
+    componentCSSID: unknown,
+    entryName?: unknown,
+    name?: unknown,
+  ): object {
+    const nodeId = createElement('view');
+    const handle = createHandleIn(parentComponentUniqueID, nodeId);
+    const record = componentRecordOf(handle);
+    record.id = componentIdOf(componentID);
+    record.cssId = cssIdOf(componentCSSID);
+    if (entryName && entryName !== '__Card__') {
+      setAttribute(nodeId, 'l-e-name', String(entryName));
+    }
+    if (name) setAttribute(nodeId, 'name', String(name));
+    return handle;
+  }
+
+  function __GetComponentID(element: unknown): string | undefined {
+    return componentRecords.get(element as Handle)?.id;
+  }
+
+  function __UpdateComponentID(element: unknown, componentID: unknown): void {
+    componentRecordOf(element).id = componentIdOf(componentID);
+  }
+
+  /** As in web-core, an absent `componentID` or `name` clears it, and `entry` is read only beside a `cssID`. */
+  function __UpdateComponentInfo(
+    element: unknown,
+    { componentID, cssID, entry, name }: Record<string, unknown>,
+  ): void {
+    const nodeId = nodeIdOf(element);
+    if (name) setAttribute(nodeId, 'name', String(name));
+    else removeAttribute(nodeId, 'name');
+    __UpdateComponentID(element, componentID);
+    if (cssID !== undefined) {
+      componentRecordOf(element).cssId = cssIdOf(cssID);
+      if (entry) setAttribute(nodeId, 'l-e-name', String(entry));
+    }
+  }
+
+  function __GetConfig(element: unknown): Record<string, unknown> {
+    return componentRecordOf(element).config ??= {};
+  }
+
+  function __SetConfig(
+    element: unknown,
+    config: Record<string, unknown>,
+  ): void {
+    componentRecordOf(element).config = config;
+  }
+
+  function __GetElementConfig(
+    element: unknown,
+  ): Record<string, unknown> | undefined {
+    return componentRecords.get(element as Handle)?.config;
+  }
+
+  function __AddConfig(element: unknown, type: string, value: unknown): void {
+    __GetConfig(element)[type] = value;
   }
 
   function __CreateRawText(text: string): object {
@@ -1630,11 +1778,14 @@ export function createElementPapi(
    * `componentAtIndexes` callback, are not read, as in web-core.
    */
   function __CreateList(
-    _parentComponentUniqueID: unknown,
+    parentComponentUniqueID: unknown,
     componentAtIndex: unknown,
     enqueueComponent: unknown,
   ): object {
-    const handle = createHandle(createElement('list'));
+    const handle = createHandleIn(
+      parentComponentUniqueID,
+      createElement('list'),
+    );
     handle[listCallbacksSymbol] = {
       componentAtIndex,
       enqueueComponent,
@@ -1818,6 +1969,19 @@ export function createElementPapi(
     return undefined;
   }
 
+  /** The class tokens as `classList` has them: each once, in the order written. */
+  function __GetClasses(element: unknown): string[] {
+    const classNames = getAttribute(nodeIdOf(element), 'class') ?? '';
+    return [
+      ...new Set(classNames.split(/[\t\n\f\r ]+/).filter(Boolean)),
+    ];
+  }
+
+  function __AddClass(element: unknown, className: unknown): void {
+    const classNames = new Set(__GetClasses(element)).add(String(className));
+    __SetClasses(element, [...classNames].join(' '));
+  }
+
   function __SetID(element: unknown, id: unknown): undefined {
     const nodeId = nodeIdOf(element);
     if (id) {
@@ -1873,13 +2037,33 @@ export function createElementPapi(
     return splitRecord(attributeNames(nodeIdOf(element)));
   }
 
+  /** Every attribute with its value, but for the empty ones, which web-core leaves out. */
+  function __GetAttributes(element: unknown): Record<string, string> {
+    return Object.fromEntries(
+      __GetAttributeNames(element)
+        .map((name) => [name, __GetAttributeByName(element, name)])
+        .filter(([, value]) => value) as [string, string][],
+    );
+  }
+
+  function __ElementIsEqual(left: unknown, right: unknown): boolean {
+    return left === right;
+  }
+
   /**
-   * The element's element children, in tree order.
+   * The node ids of an element's element children, in tree order.
    *
    * Element children, not child nodes: a `raw-text`'s content is a DOM text
    * node, and no handle names it, so reporting it could only ever produce a
-   * hole. Filtering to elements is therefore what keeps the "every child has a
-   * handle" invariant below true for an ordinary tree rather than a lucky one.
+   * hole. Filtering to elements is therefore what keeps [`childHandle`]'s
+   * invariant true for an ordinary tree rather than a lucky one.
+   */
+  function childIds(nodeId: number): Float64Array {
+    return new Float64Array(childElementIds(nodeId));
+  }
+
+  /**
+   * The handle of `nodeId`, an element child of `parent`.
    *
    * A child of a live parent has a live handle: a connected element's handle is
    * held by its parent's, up to the permanent page handle, and the caller had
@@ -1889,24 +2073,60 @@ export function createElementPapi(
    * would leave the host holding a node no handle names. A list's placeholder
    * that has no handle yet is the one child that gets its first here.
    */
-  function __GetChildren(element: unknown): object[] {
-    const parentNodeId = nodeIdOf(element);
-    const ids = new Float64Array(childElementIds(parentNodeId));
-    const placeholders = handlelessPlaceholders.get(parentNodeId);
-    const children: object[] = new Array(ids.length);
-    for (let i = 0; i < ids.length; i += 1) {
-      const nodeId = ids[i]!;
-      const handle = handleOf(nodeId) ?? (placeholders?.has(nodeId) === true
-        ? mintPlaceholder(element as Handle, parentNodeId, placeholders, nodeId)
-        : undefined);
-      if (handle === undefined) {
-        throw new Error(
-          `__GetChildren found no live handle for child element ${nodeId}`,
-        );
-      }
-      children[i] = handle;
+  function childHandle(parent: unknown, nodeId: number): Handle {
+    const handle = handleOf(nodeId)
+      ?? placeholderHandle(nodeIdOf(parent), nodeId);
+    if (handle === undefined) {
+      throw new Error(`no live handle names child element ${nodeId}`);
     }
-    return children;
+    return handle;
+  }
+
+  /** The handle of the child at a place in `ids`, `null` past either end. */
+  function childAt(
+    parent: unknown,
+    ids: Float64Array,
+    index: number,
+  ): object | null {
+    const nodeId = ids[index];
+    return nodeId === undefined ? null : childHandle(parent, nodeId);
+  }
+
+  /** The element's element children, in tree order. */
+  function __GetChildren(element: unknown): object[] {
+    return Array.from(
+      childIds(nodeIdOf(element)),
+      (nodeId) => childHandle(element, nodeId),
+    );
+  }
+
+  function __FirstElement(element: unknown): object | null {
+    return childAt(element, childIds(nodeIdOf(element)), 0);
+  }
+
+  function __LastElement(element: unknown): object | null {
+    const ids = childIds(nodeIdOf(element));
+    return childAt(element, ids, ids.length - 1);
+  }
+
+  function __NextElement(element: unknown): object | null {
+    const parent = __GetParent(element);
+    if (parent === null) return null;
+    const ids = childIds(nodeIdOf(parent));
+    return childAt(parent, ids, ids.indexOf(nodeIdOf(element)) + 1);
+  }
+
+  /**
+   * The parent's handle, `null` for a detached element and for the page.
+   *
+   * It is `null` too for a parent whose handle was collected. The card let go of
+   * that parent, which cannot be connected, and the cleanup that follows the
+   * collection frees it and leaves this element detached, so `null` is what the
+   * same call answers afterwards.
+   */
+  function __GetParent(element: unknown): object | null {
+    const parentNodeId = parentNode(nodeIdOf(element));
+    return parentNodeId === null ? null : handleOf(parentNodeId) ?? null;
   }
 
   /**
@@ -1979,6 +2199,10 @@ export function createElementPapi(
 
   function __GetDataset(element: unknown) {
     return Object.fromEntries((element as Handle)[datasetSymbol] ?? []);
+  }
+
+  function __GetDataByKey(element: unknown, key: unknown): unknown {
+    return (element as Handle)[datasetSymbol]?.get(String(key));
   }
 
   function __AddDataset(element: unknown, key: unknown, value: unknown) {
@@ -2093,7 +2317,7 @@ export function createElementPapi(
     if (list.length === 0) {
       return undefined;
     }
-    const id = Number(cssId ?? 0) | 0;
+    const id = cssIdOf(cssId);
     if (list.length === 1) {
       const nodeId = nodeIdOf(list[0]);
       if (id !== 0) {
@@ -2121,7 +2345,7 @@ export function createElementPapi(
    * it builds.
    */
   function listChildren(listNodeId: number): number[] {
-    return Array.from(new Float64Array(childElementIds(listNodeId)));
+    return Array.from(childIds(listNodeId));
   }
 
   /**
@@ -2129,7 +2353,7 @@ export function createElementPapi(
    * none: a cell `componentAtIndex` answered, or a child a batch removes that
    * [`handlelessPlaceholders`] does not hold.
    *
-   * `__GetChildren`'s invariant, in the other place that depends on it: a
+   * [`childHandle`]'s invariant, in the other place that depends on it: a
    * connected element's handle is held by its parent's, up to the permanent
    * page handle, and such a child is either a cell appended by a
    * `componentAtIndex` the card is still holding or a placeholder whose handle
@@ -3716,8 +3940,11 @@ export function createElementPapi(
   }
 
   /**
-   * Runs one filed `__AddEvent` handler, or does nothing when its kind is not
-   * deliverable here.
+   * Runs one filed `__AddEvent` handler of the element `handle` names, or does
+   * nothing when its kind is not deliverable here.
+   *
+   * A string goes to the background, to the element's parent component when that
+   * has an id and is not the page, as in web-core's `dispatch_event_by_path`.
    *
    * `runWorklet` is read off the scope per delivery rather than captured:
    * it belongs to the card's own bundled worklet runtime, which installs it
@@ -3725,15 +3952,13 @@ export function createElementPapi(
    * installs it at all.
    */
   function runEventHandler(
+    handle: Handle,
     handler: unknown,
     event: DispatchedEvent,
   ): undefined {
     if (typeof handler === 'string') {
-      // No component PAPI creates a non-page component_id yet. The accepted
-      // parentComponentUniqueID creation argument is an element unique_id,
-      // not a component_id, so these elements use the page event endpoint.
       runtime.__WebCoreWasmPublishEvent(
-        undefined,
+        parentComponentIdOf(handle),
         handler,
         backgroundEvent(event),
       );
@@ -3835,10 +4060,10 @@ export function createElementPapi(
         }
         aim(nodeId, session.firstTarget, NONE, handle);
         if (published !== undefined) {
-          runEventHandler(published.handler, event);
+          runEventHandler(handle, published.handler, event);
         }
         if (worklet !== undefined && !state.immediate) {
-          runEventHandler(worklet.handler, event);
+          runEventHandler(handle, worklet.handler, event);
         }
       }
       return undefined;
@@ -3891,10 +4116,10 @@ export function createElementPapi(
           event.stopPropagation();
         }
         if (published !== undefined) {
-          runEventHandler(published.handler, event);
+          runEventHandler(handle, published.handler, event);
         }
         if (worklet !== undefined && !state.immediate) {
-          runEventHandler(worklet.handler, event);
+          runEventHandler(handle, worklet.handler, event);
         }
         if (closures !== undefined && !state.immediate) {
           for (const registration of closures) {
@@ -4060,7 +4285,7 @@ export function createElementPapi(
    *
    * A selector the host refuses throws its error, as `querySelector` throws a
    * `SyntaxError` for one. A match with no live handle throws for the reason
-   * `__GetChildren` does: no second handle is ever minted for a node whose
+   * [`childHandle`] does: no second handle is ever minted for a node whose
    * first has died. A list's placeholder that has no handle yet gets its
    * first.
    */
@@ -4094,8 +4319,8 @@ export function createElementPapi(
   /**
    * The first match of `selector` under `element`, or undefined.
    *
-   * A third argument, web-core's `{ onlyCurrentComponent? }`, is not read, as web-core ignores it: it scopes the query to the element's own
-   * component, and no component PAPI creates a non-page component yet.
+   * A third argument, web-core's `{ onlyCurrentComponent? }`, is not read, as in
+   * web-core.
    */
   function __QuerySelector(
     element: unknown,
@@ -4144,6 +4369,8 @@ export function createElementPapi(
 
   return {
     Document,
+    __AddClass,
+    __AddConfig,
     __AddDataset,
     __AddEvent,
     __GetEvent,
@@ -4152,6 +4379,7 @@ export function createElementPapi(
     __AddEventListener,
     __AddInlineStyle,
     __AppendElement,
+    __CreateComponent,
     __CreateElement,
     __CreateFrame,
     __CreateImage,
@@ -4163,17 +4391,28 @@ export function createElementPapi(
     __CreateView,
     __CreateWrapperElement,
     __ElementAnimate,
+    __ElementIsEqual,
+    __FirstElement,
     __FlushElementTree,
     __GetAttributeByName,
     __GetAttributeNames,
+    __GetAttributes,
     __GetChildren,
+    __GetClasses,
+    __GetComponentID,
     __GetComputedStyleByKey,
+    __GetConfig,
+    __GetDataByKey,
     __GetDataset,
+    __GetElementConfig,
     __GetElementUniqueID,
     __GetPageElement,
+    __GetParent,
     __GetTag,
     __InsertElementBefore,
     __InvokeUIMethod,
+    __LastElement,
+    __NextElement,
     __QuerySelector,
     __QuerySelectorAll,
     __RemoveElement,
@@ -4185,11 +4424,14 @@ export function createElementPapi(
     __SetAttribute,
     __SetCSSId,
     __SetClasses,
+    __SetConfig,
     __SetDataset,
     __SetID,
     __GetID,
     __SetGestureDetector,
     __SetInlineStyles,
+    __UpdateComponentID,
+    __UpdateComponentInfo,
     __UpdateListCallbacks,
     __WebCoreWasmDispatchEvent: dispatchHostEvent,
   };

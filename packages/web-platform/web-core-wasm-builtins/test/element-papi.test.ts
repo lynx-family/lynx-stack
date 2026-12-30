@@ -690,6 +690,23 @@ describe('installation', () => {
       '__GetComputedStyleByKey',
       '__ElementAnimate',
       '__FlushElementTree',
+      '__AddClass',
+      '__AddConfig',
+      '__CreateComponent',
+      '__ElementIsEqual',
+      '__FirstElement',
+      '__GetAttributes',
+      '__GetClasses',
+      '__GetComponentID',
+      '__GetConfig',
+      '__GetDataByKey',
+      '__GetElementConfig',
+      '__GetParent',
+      '__LastElement',
+      '__NextElement',
+      '__SetConfig',
+      '__UpdateComponentID',
+      '__UpdateComponentInfo',
     ];
     expect(Object.keys(elementModule).sort()).toEqual(
       [
@@ -764,7 +781,7 @@ describe('__CreatePage', () => {
     expect(mock.named('createPage')).toHaveLength(2);
   });
 
-  it('ignores its arguments entirely', () => {
+  it('takes any arguments', () => {
     expect(() => __CreatePage()).not.toThrow();
     expect(() => __CreatePage(5, {})).not.toThrow();
   });
@@ -806,7 +823,7 @@ describe('constructors', () => {
     ]);
   });
 
-  it('ignore the parent component id entirely', () => {
+  it('take a parent component id that names no element', () => {
     for (const anything of [0, 4294967295, 'x', 1.5, {}, undefined]) {
       expect(() => __CreateView(anything)).not.toThrow();
     }
@@ -1245,6 +1262,231 @@ describe('__GetChildren', () => {
     __AppendElement(parent, early);
     __InsertElementBefore(parent, late, early);
     expect(__GetChildren(parent)).toEqual([late, early]);
+  });
+});
+
+describe('__FirstElement, __LastElement, __NextElement and __GetParent', () => {
+  it('answer the handles the constructors did, and null where the tree ends', () => {
+    const { page, outer, inner } = tree();
+    const last = __CreateText(0);
+    __AppendElement(outer, last);
+    expect(__FirstElement(outer)).toBe(inner);
+    expect(__LastElement(outer)).toBe(last);
+    expect(__NextElement(inner)).toBe(last);
+    expect(__NextElement(last)).toBeNull();
+    expect(__GetParent(inner)).toBe(outer);
+    expect(__GetParent(outer)).toBe(page);
+
+    expect(__FirstElement(inner)).toBeNull();
+    expect(__LastElement(inner)).toBeNull();
+    expect(__GetParent(page)).toBeNull();
+    expect(__NextElement(page)).toBeNull();
+    __RemoveElement(outer, inner);
+    expect(__GetParent(inner)).toBeNull();
+    expect(__NextElement(inner)).toBeNull();
+  });
+
+  it('answer null for a parent whose handle was collected', () => {
+    const child = __CreateView(0);
+    const sibling = __CreateView(0);
+    // 4242 is an element of the host that no handle names.
+    for (const element of [child, sibling]) {
+      mock.insertBefore(4242, __GetElementUniqueID(element), null);
+    }
+    expect(__GetParent(child)).toBeNull();
+    expect(__NextElement(child)).toBeNull();
+  });
+});
+
+describe('__ElementIsEqual', () => {
+  it('compares the handles', () => {
+    const { outer, inner } = tree();
+    expect(__ElementIsEqual(outer, __GetParent(inner))).toBe(true);
+    expect(__ElementIsEqual(outer, inner)).toBe(false);
+  });
+});
+
+describe('__GetAttributes', () => {
+  it('answers every attribute that is not empty', () => {
+    const view = __CreateView(0);
+    expect(__GetAttributes(view)).toEqual({});
+    __SetAttribute(view, 'flatten', false);
+    __SetAttribute(view, 'empty', '');
+    __SetID(view, 'one');
+    __SetClasses(view, 'a b');
+    expect(__GetAttributes(view)).toEqual({
+      flatten: 'false',
+      id: 'one',
+      class: 'a b',
+    });
+  });
+});
+
+describe('__GetClasses and __AddClass', () => {
+  it('answer and extend the class tokens, each once and in order', () => {
+    const view = __CreateView(0);
+    expect(__GetClasses(view)).toEqual([]);
+    __AddClass(view, 'a');
+    expect(__GetAttributeByName(view, 'class')).toBe('a');
+    __SetClasses(view, ' b  a\nb\tc ');
+    expect(__GetClasses(view)).toEqual(['b', 'a', 'c']);
+    __AddClass(view, 'd');
+    __AddClass(view, 'a');
+    expect(__GetClasses(view)).toEqual(['b', 'a', 'c', 'd']);
+  });
+});
+
+describe('__GetDataByKey', () => {
+  it('answers the value as it was given, undefined for none', () => {
+    const view = __CreateView(0);
+    expect(__GetDataByKey(view, 'item')).toBeUndefined();
+    const item = { id: 1 };
+    __SetDataset(view, { item });
+    __AddDataset(view, 'count', 0);
+    expect(__GetDataByKey(view, 'item')).toBe(item);
+    expect(__GetDataByKey(view, 'count')).toBe(0);
+    expect(__GetDataByKey(view, 'other')).toBeUndefined();
+  });
+});
+
+describe('the config of an element', () => {
+  it('is made at the first __GetConfig or __AddConfig and not by __GetElementConfig', () => {
+    const view = __CreateView(0);
+    expect(__GetElementConfig(view)).toBeUndefined();
+    const config = __GetConfig(view);
+    expect(config).toEqual({});
+    expect(__GetConfig(view)).toBe(config);
+    __AddConfig(view, 'type', 1);
+    expect(__GetElementConfig(view)).toBe(config);
+    expect(config).toEqual({ type: 1 });
+    const other = __CreateView(0);
+    __AddConfig(other, 'type', 2);
+    expect(__GetElementConfig(other)).toEqual({ type: 2 });
+  });
+
+  it('is the object __SetConfig is given', () => {
+    const view = __CreateView(0);
+    const config = { own: true };
+    __SetConfig(view, config);
+    expect(__GetConfig(view)).toBe(config);
+    __AddConfig(view, 'more', 2);
+    expect(config).toEqual({ own: true, more: 2 });
+  });
+});
+
+describe('components', () => {
+  const uid = (element: object): number => __GetElementUniqueID(element);
+
+  it('__CreateComponent makes a view with its entry and its name', () => {
+    const page = __CreatePage('card', 0);
+    const named = __CreateComponent(uid(page), 'c1', 0, 'lazy', 'Name');
+    expect(__GetTag(named)).toBe('view');
+    expect(__GetAttributes(named)).toEqual({
+      'l-e-name': 'lazy',
+      name: 'Name',
+    });
+    const plain = __CreateComponent(uid(page), 'c2', 0, '__Card__');
+    expect(__GetAttributeNames(plain)).toEqual([]);
+  });
+
+  it('__GetComponentID answers the id of the page and of a component', () => {
+    const page = __CreatePage('card', 0);
+    __CreatePage('other', 0);
+    expect(__GetComponentID(page)).toBe('card');
+    const component = __CreateComponent(uid(page), 'c1', 0);
+    expect(__GetComponentID(component)).toBe('c1');
+    __UpdateComponentID(component, 'c2');
+    expect(__GetComponentID(component)).toBe('c2');
+    const view = __CreateView(uid(page));
+    expect(__GetComponentID(view)).toBeUndefined();
+    __UpdateComponentID(view, 'c3');
+    expect(__GetComponentID(view)).toBe('c3');
+  });
+
+  it('every creator gives an element the css id of its parent component', () => {
+    const page = __CreatePage('card', 3);
+    const component = __CreateComponent(uid(page), 'c1', 7);
+    expect(__GetAttributeByName(component, 'l-css-id')).toBe('3');
+    const parent = uid(component);
+    for (
+      const element of [
+        __CreateElement('custom-widget', parent),
+        __CreateWrapperElement(parent),
+        __CreateText(parent),
+        __CreateImage(parent),
+        __CreateView(parent),
+        __CreateScrollView(parent),
+        __CreateList(parent, null, null),
+        __CreateFrame(parent),
+        __CreateComponent(parent, 'c2', 0),
+      ]
+    ) {
+      expect(__GetAttributeByName(element, 'l-css-id'), __GetTag(element))
+        .toBe('7');
+    }
+    expect(__GetAttributeNames(__CreateRawText('text'))).toEqual(['text']);
+  });
+
+  it('asks the host for nothing more in a page with css id 0', () => {
+    const page = __CreatePage('0', 0);
+    mock.calls.length = 0;
+    const view = __CreateView(uid(page));
+    expect(mock.calls).toEqual([['createElement', 'view']]);
+    expect(Object.getOwnPropertySymbols(view).map(String))
+      .toEqual(['Symbol(nodeId)', 'Symbol(id)']);
+  });
+
+  it('__UpdateComponentInfo takes the css id of the elements created later, and clears what it is not given', () => {
+    const page = __CreatePage('card', 0);
+    const component = __CreateComponent(uid(page), 'c1', 0, '', 'Name');
+    const before = __CreateView(uid(component));
+    __UpdateComponentInfo(component, {
+      componentID: 'c2',
+      cssID: 9,
+      entry: 'lazy',
+      name: 'Other',
+    });
+    expect(__GetComponentID(component)).toBe('c2');
+    expect(__GetAttributes(component)).toEqual({
+      'l-e-name': 'lazy',
+      name: 'Other',
+    });
+    const after = __CreateView(uid(component));
+    expect(__GetAttributeByName(before, 'l-css-id')).toBeNull();
+    expect(__GetAttributeByName(after, 'l-css-id')).toBe('9');
+
+    __UpdateComponentInfo(component, { entry: 'unread' });
+    expect(__GetComponentID(component)).toBeUndefined();
+    expect(__GetAttributes(component)).toEqual({ 'l-e-name': 'lazy' });
+    expect(__GetAttributeByName(__CreateView(uid(component)), 'l-css-id'))
+      .toBe('9');
+  });
+
+  it('a background handler is published to the parent component of its element', () => {
+    const page = __CreatePage('card', 0);
+    const component = __CreateComponent(uid(page), 'c1', 0);
+    const inside = __CreateView(uid(component));
+    __AppendElement(page, component);
+    __AppendElement(component, inside);
+    __AddEvent(inside, 'bindEvent', 'tap', 'inside');
+    __AddEvent(component, 'bindEvent', 'tap', 'component');
+    __AddEvent(inside, 'global-bindEvent', 'tap', 'global');
+    const published = () => {
+      mock.calls.length = 0;
+      dispatch([inside, component, page], 'tap');
+      return mock.named('publishEvent').map(([, id, handler]) => [id, handler]);
+    };
+    // The component's own parent component is the page.
+    expect(published()).toEqual([
+      ['c1', 'inside'],
+      [undefined, 'component'],
+      ['c1', 'global'],
+    ]);
+    // The id is the one at the event.
+    __UpdateComponentID(component, 'c2');
+    expect(published()[0]).toEqual(['c2', 'inside']);
+    __UpdateComponentID(component, undefined);
+    expect(published()[0]).toEqual([undefined, 'inside']);
   });
 });
 
@@ -5583,8 +5825,25 @@ describe('update-list-info placeholders without handles', () => {
       second,
     ]);
     expect(children[1]).toBe(queried);
+    expect(__FirstElement(list)).toBe(children[0]);
     expect(__GetChildren(list)[0]).toBe(children[0]);
     expect(__QuerySelectorAll(list, 'list-item', {})).toEqual([children[1]]);
+  });
+
+  it('hands script a placeholder\'s first handle from __NextElement and __LastElement', async () => {
+    const { list, componentAtIndex, enqueueComponent } = listFixture(0);
+    __SetAttribute(list, 'update-list-info', {
+      insertAction: [{ position: 0 }, { position: 1 }, { position: 2 }],
+      removeAction: [],
+    });
+    __UpdateListCallbacks(list, componentAtIndex, enqueueComponent, null);
+    await drain();
+    const first = __FirstElement(list)!;
+    const found = [first, __NextElement(first), __LastElement(list)];
+    expect(found.map((element) => __GetElementUniqueID(element)))
+      .toEqual(childIdsOf(list));
+    expect(__GetChildren(list)).toEqual(found);
+    expect(__GetParent(first)).toBe(list);
   });
 
   it('hands a dispatch\'s listeners the handle script is handed later', async () => {
