@@ -457,6 +457,13 @@ edits of the call, is of one moment. The answers are the card's:
   - `__QueryComponent` reports a component that cannot be loaded with the
     element's `error` event; in web-core that is an unhandled rejection. Neither
     calls the callback.
+  - These members of web-core's Element PAPI are not there, so a bare call of one is
+    a `ReferenceError`: `__AddClass`, `__AddConfig`, `__CreateComponent`,
+    `__ElementIsEqual`, `__FirstElement`, `__GetAttributes`, `__GetClasses`,
+    `__GetComponentID`, `__GetConfig`, `__GetDataByKey`, `__GetElementConfig`,
+    `__GetParent`, `__GetTemplateParts`, `__LastElement`, `__MarkPartElement`,
+    `__MarkTemplateElement`, `__NextElement`, `__SetConfig`, `__UpdateComponentID`
+    and `__UpdateComponentInfo`.
 - **`navigator`, `postMessage` and `window` in main-thread code** read as
   `undefined`, as in web-core, whose wrapper declares them the same way
   (`markupResource.ts`): an assignment to `window` stays in the body, and one to
