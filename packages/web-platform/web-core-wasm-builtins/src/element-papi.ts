@@ -2240,9 +2240,9 @@ export function createElementPapi(scope: object, host: ElementHost) {
    * `insertAction` and `removeAction`, and what an update carries is the
    * platform info of a cell that stayed where it was.
    *
-   * The list's children are read once per batch with removals
-   * rather than at every step, as web-core reads its live collection,, which keeps a batch linear
-   * in the list's length. `removeAction` holds ascending indices into
+   * The list's children are read once per batch with removals, where web-core
+   * reads its live collection at every step, which keeps a batch linear in the
+   * list's length. `removeAction` holds ascending indices into
    * the pre-removal list, so the i-th removal's `position - i` in the list as
    * it then stands is `position` in the list the batch started with. The
    * insertions' positions are the host's to resolve, against the children the
@@ -3040,7 +3040,8 @@ export function createElementPapi(scope: object, host: ElementHost) {
    * `(candidateId, parentIdOrZero)` pairs the host sent in innermost-first
    * order. A list's placeholder with no handle yet gets its first handle here
    * using the DOM parent id the host read directly from `Node::parent_id`,
-   * independent of shadow `<slot>` nodes on the event path.
+   * independent of shadow `<slot>` nodes on the event path. A candidate in the
+   * shadow tree of a component has no handle, and its host comes after it.
    */
   function resolveFirstTarget(
     pairs: number[],

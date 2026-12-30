@@ -6787,6 +6787,35 @@ describe('segmented dispatch protocol', () => {
     expect(heard).toEqual([]);
   });
 
+  it('names the host as the target of an event in its shadow tree', () => {
+    const { outer, inner } = tree();
+    const innerId = __GetElementUniqueID(inner);
+    const targets: unknown[] = [];
+    __AddEventListener(inner, 'tap', (event: ListenerEvent) => {
+      targets.push(event.target.elementRefptr);
+    }, {});
+
+    elementModule.__WebCoreWasmDispatchEvent(
+      DISPATCH_FULL,
+      'tap',
+      true,
+      0,
+      2,
+      99_999,
+      innerId,
+      innerId,
+      __GetElementUniqueID(outer),
+      1,
+      innerId,
+      innerId,
+      1 << 1,
+      ...extraArguments({}),
+      ...detailArguments({}),
+    );
+
+    expect(targets).toEqual([inner]);
+  });
+
   it('mints a handleless placeholder target via parentId even with an intervening shadow slot', async () => {
     const { list, componentAtIndex, enqueueComponent } = listFixture(0);
     __SetAttribute(list, 'update-list-info', {
