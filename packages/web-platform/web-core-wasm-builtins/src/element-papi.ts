@@ -439,59 +439,29 @@ function runLength(span: number, size: number): number {
 }
 
 /**
- * The structured properties of web-core's custom elements, by tag: each
- * property name a non-primitive value is assigned to rather than stringified,
- * mapped to the attribute that property writes the value's JSON text to.
+ * The attribute a value that is no string, number or boolean is written to as
+ * its JSON text, or undefined where it is stringified as any other value.
  *
- * web-core's `setElementPropertyOrAttribute`
- * (`web-core/ts/client/mainthread/utils/setElementPropertyOrAttribute.ts:15-24`)
- * assigns a value that is not a string, number or boolean to the element's
- * property of that name when the element has one, and writes `String(value)`
- * to the attribute otherwise. Of the web elements, only `x-markdown` has such
- * a property for a structured value: its `markdown-style` and
- * `markdownStyle` setters write `JSON.stringify(value)` to the
- * `markdown-style` attribute (`web-elements/src/elements/XMarkdown/XMarkdown.ts:220-243`,
- * `serializeMarkdownStyle` in `XMarkdownAttributes.ts:467-472`). Its
- * `content-range` has no property, so an array there is stringified as any
- * other value is: `[0, 10]` becomes `"0,10"`, the `"start,end"` form its
- * attribute handler reads (`XMarkdownAttributes.ts:1203-1230`).
- *
- * `markdown`, native's tag for the same component, which web-core does not
- * register, has the same properties: native hands its component the object
- * itself, and the one component behind both tags here reads JSON text.
- *
- * A `frame` has two more, `data` and `global-props`, each of which
- * ReactLynx passes as the object itself. web-core's frame is a nested
- * `lynx-view`, whose `data` and `global-props` setters take an object or its
- * JSON text (`web-core/ts/client/mainthread/LynxView.ts:333-379`, the
- * `globalProps`, `initData` and `data` properties); native's
- * `FrameElement::SetAttribute` keeps a shallow copy of the value under the
- * same two names (`lynx/core/renderer/dom/fiber/frame_element.cc:52-101`).
- * Here the attribute holds the JSON text, which the nested view reads.
+ * web-core assigns such a value to the property of that name when the element
+ * has one (`setElementPropertyOrAttribute.ts:15-24`), and two of its elements
+ * do: `x-markdown`, whose setters write the JSON text to `markdown-style`
+ * (`XMarkdown.ts:220-243`), and the nested view of a `frame`, which takes the
+ * object or its JSON text (`LynxView.ts:333-379`). `markdown` is native's tag
+ * for the first.
  */
-const STRUCTURED_PROPERTIES: ReadonlyMap<string, ReadonlyMap<string, string>> =
-  (() => {
-    const markdown = new Map([
-      ['markdown-style', 'markdown-style'],
-      ['markdownStyle', 'markdown-style'],
-    ]);
-    const frame = new Map([
-      ['data', 'data'],
-      ['global-props', 'global-props'],
-    ]);
-    return new Map([['x-markdown', markdown], ['markdown', markdown], [
-      'frame',
-      frame,
-    ]]);
-  })();
-
-/**
- * Every name some tag has a structured property by: only a write under one
- * of these asks the host for the element's tag.
- */
-const STRUCTURED_PROPERTY_NAMES: ReadonlySet<string> = new Set(
-  STRUCTURED_PROPERTIES.values().flatMap(properties => properties.keys()),
-);
+function structuredAttribute(tag: string, name: string): string | undefined {
+  switch (tag) {
+    case 'x-markdown':
+    case 'markdown':
+      return name === 'markdown-style' || name === 'markdownStyle'
+        ? 'markdown-style'
+        : undefined;
+    case 'frame':
+      return name === 'data' || name === 'global-props' ? name : undefined;
+    default:
+      return undefined;
+  }
+}
 
 /** One UI method's answer: the status shape every `invoke` path reports. */
 interface InvokeResult {
@@ -2738,7 +2708,7 @@ export function createElementPapi(scope: object, host: ElementHost) {
    * reach their specialized DOM paths inside the native `setAttribute` member.
    *
    * The exception is a value that is not a string, number or boolean under one
-   * of the [`STRUCTURED_PROPERTIES`] of the element's tag —
+   * of the element's structured properties ([`structuredAttribute`]) —
    * `markdown-style={{link: {color: 'ff0000'}}}` on an `x-markdown` — which is
    * written as its JSON text, to the attribute that property reflects to, as
    * web-core's property setter writes it: `String(JSON.stringify(value))`, so a
@@ -2768,9 +2738,8 @@ export function createElementPapi(scope: object, host: ElementHost) {
       if (
         typeof value !== 'string' && typeof value !== 'number'
         && typeof value !== 'boolean'
-        && STRUCTURED_PROPERTY_NAMES.has(key)
       ) {
-        const attribute = STRUCTURED_PROPERTIES.get(tagName(nodeId))?.get(key);
+        const attribute = structuredAttribute(tagName(nodeId), key);
         if (attribute !== undefined) {
           key = attribute;
           text = String(JSON.stringify(value));
