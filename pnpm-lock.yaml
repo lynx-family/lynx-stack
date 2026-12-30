@@ -3385,18 +3385,9 @@ importers:
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
-      '@types/node':
-        specifier: ^26.6.11
-        version: 26.6.11
-      '@types/react':
-        specifier: ^19.2.18
-        version: 19.2.18
       cross-env:
         specifier: ^10.1.0
         version: 10.1.0
-      typescript:
-        specifier: 'catalog:'
-        version: 6.0.3
 
   packages/web-platform/web-elements:
     dependencies:
