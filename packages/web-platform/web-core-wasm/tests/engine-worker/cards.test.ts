@@ -15,6 +15,7 @@
 import { encode as encodeBundle } from '@lynx-js/web-core/encode';
 import { afterEach, beforeEach, expect, rstest, test } from '@rstest/core';
 
+import { bundleSections } from '../support/bundle-sections.ts';
 import {
   allFreed,
   encode,
@@ -420,6 +421,43 @@ globalThis.renderPage = () => {
   await wait(QUIET_MS);
   expect(card.run('log')).toHaveLength(2);
   expect([card.errors, beside.errors]).toEqual([['TypeError: timer'], []]);
+});
+
+test('what a card does as its bundles come is committed, and a failed one is asked for again', async () => {
+  const card = await program.show(scriptCard(`${BOX}
+globalThis.log = []
+globalThis.renderPage = () => {
+  const drawn = globalThis.drawn = box('drawn', 'width: 30px; height: 20px')
+  __AppendElement(__CreatePage('0', 0), drawn)
+}
+globalThis.fetchAll = () => {
+  const bundle = lynx.fetchBundle('lazy.web.bundle')
+  log.push(bundle.wait(1).code)
+  bundle.then(({ code, errorMsg }) => {
+    log.push([code, errorMsg])
+    __AddInlineStyle(drawn, 'width', code === 0 ? '40px' : '50px')
+  })
+}`));
+  const loads: unknown[] = [];
+  card.answers = (call, url) => {
+    loads.push([call, url]);
+    if (loads.length === 1) throw new Error('offline');
+    return { sections: bundleSections(PLAIN), manifest: {} };
+  };
+  card.run('fetchAll()');
+  await eventually(() => card.sizeOf('drawn')).toEqual([50, 20]);
+  card.run('fetchAll()');
+  await eventually(() => card.sizeOf('drawn')).toEqual([40, 20]);
+  expect(card.run(`lynx.fetchBundle('/lazy.web.bundle').wait(1).code`)).toBe(0);
+  expect(card.run('log')).toEqual([-2, [-1, 'offline'], -2, [0, '']]);
+  const load = ['loadBundle', 'http://page.test/lazy.web.bundle'];
+  expect(loads).toEqual([load, load]);
+
+  // A callback that throws, as one of any promise.
+  card.run(
+    `void lynx.fetchBundle('lazy.web.bundle').then(() => { throw new TypeError('bundle') })`,
+  );
+  await eventually(() => card.errors).toEqual(['TypeError: bundle']);
 });
 
 test('the timers and the frames of a closed card end', async () => {

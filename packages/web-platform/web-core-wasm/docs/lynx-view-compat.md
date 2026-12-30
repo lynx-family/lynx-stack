@@ -457,6 +457,9 @@ edits of the call, is of one moment. The answers are the card's:
   - `__QueryComponent` reports a component that cannot be loaded with the
     element's `error` event; in web-core that is an unhandled rejection. Neither
     calls the callback.
+  - `lynx.fetchBundle` answers web-core's promise of a record. It also has
+    native's `wait(seconds)`, which never waits
+    (`docs/host-members.md`, "Loads"); web-core's promise has none.
   - Three members of web-core's Element PAPI are not there, so a bare call of one is
     a `ReferenceError`: `__GetTemplateParts`, `__MarkPartElement` and
     `__MarkTemplateElement`.

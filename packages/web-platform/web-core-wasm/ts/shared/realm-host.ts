@@ -3,12 +3,9 @@
 // LICENSE file in the root directory of this source tree.
 //
 // The members of a card's host (`WebCoreWasmNative` of
-// `@lynx-js/web-core-wasm-builtins`) that need no engine: URL resolution, the
-// synchronous load of a function body and the futures.
+// `@lynx-js/web-core-wasm-builtins`) that need no engine: URL resolution and
+// the synchronous load of a function body.
 // `ts/engine-realm/host/host.ts` makes its members of them, one set per card.
-//
-// A future's settle waits for a queued task, not for a timer, which HTML would
-// clamp inside a card's `setInterval`.
 //
 // A synchronous load is answered from the function bodies the realm's side
 // already holds (no thread waits on another), and
@@ -16,7 +13,6 @@
 // by its URL through `sourceURL` so a stack frame shows it.
 
 import type { LoadedModuleSource } from '@lynx-js/web-core-wasm-builtins';
-import type { Natives } from '../engine-realm/card-host.js';
 
 /** `resolveUrl`: `url` resolved against the page's base URL, as web-core resolves what a card fetches. */
 export function resolveUrl(url: string, base: string): string {
@@ -69,102 +65,4 @@ export function loadModuleSync(
     `${text}\n//# sourceURL=${resolved}`,
   );
   return { url: resolved, kind: 'commonjs', value };
-}
-
-/** What a future settles to: a value, or a failure's text. */
-export type Outcome =
-  | { value: unknown }
-  | { error: string };
-
-export interface Futures {
-  /** A future settled with `outcome` from the start. */
-  settled(outcome: Outcome): number;
-  /** A future that is pending until `settle` is called with its id. */
-  pending(): number;
-  settle(id: number, outcome: Outcome): void;
-  waitFuture(id: number, timeoutMs: number): boolean;
-  takeFuture(id: number): unknown;
-  settleFuture(id: number): void;
-}
-
-/**
- * The realm's table of futures, over the contract of
- * `web-core-wasm-builtins/src/future.ts`: a future is waited on or converted, an
- * id is taken once, and a delivery is a later task of its own
- * (`Natives.queueTask`) that calls `settle` (`__WebCoreWasmSettleFuture`).
- *
- * The one difference: `waitFuture` answers at once, `true` for a settled
- * future and `false`, the contract's timeout, for a pending one. Its answer
- * would arrive as a message, which the realm hears only after the job that
- * waits has ended, so no wait could see it. The future stays pending, as
- * after any timeout, and a later `wait` or `then` answers from it.
- */
-export function createFutures(
-  natives: Pick<Natives, 'queueTask'>,
-  settle: (id: number, rejected: boolean, value: unknown) => void,
-): Futures {
-  /** Each live future: its outcome, `'pending'`, or `'converted'` when a Promise waits for it. */
-  const table = new Map<number, Outcome | 'pending' | 'converted'>();
-  const waited = new Map<number, Outcome>();
-  let next = 1;
-  const register = (state: Outcome | 'pending'): number => {
-    const id = next;
-    next += 1;
-    table.set(id, state);
-    return id;
-  };
-  const live = (member: string, id: number): Outcome | 'pending' => {
-    const state = table.get(id);
-    if (state === undefined || state === 'converted') {
-      throw new Error(
-        `web-core-wasm-internal:host.${member}: future ${
-          String(id)
-        } is not pending`,
-      );
-    }
-    return state;
-  };
-  const deliver = (id: number, outcome: Outcome): void => {
-    table.delete(id);
-    natives.queueTask(() => {
-      if ('error' in outcome) {
-        settle(id, true, outcome.error);
-      } else {
-        settle(id, false, outcome.value);
-      }
-    });
-  };
-  return {
-    settled: register,
-    pending: () => register('pending'),
-    settle(id: number, outcome: Outcome): void {
-      if (table.get(id) === 'converted') deliver(id, outcome);
-      else table.set(id, outcome);
-    },
-    waitFuture(id: number, _timeoutMs: number): boolean {
-      const state = live('waitFuture', id);
-      if (state === 'pending') return false;
-      table.delete(id);
-      waited.set(id, state);
-      return true;
-    },
-    takeFuture(id: number): unknown {
-      const outcome = waited.get(id);
-      if (outcome === undefined) {
-        throw new Error(
-          `web-core-wasm-internal:host.takeFuture: future ${
-            String(id)
-          } has not settled`,
-        );
-      }
-      waited.delete(id);
-      if ('error' in outcome) throw new Error(outcome.error);
-      return outcome.value;
-    },
-    settleFuture(id: number): void {
-      const state = live('settleFuture', id);
-      if (state === 'pending') table.set(id, 'converted');
-      else deliver(id, state);
-    },
-  };
 }

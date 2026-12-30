@@ -21,8 +21,7 @@
 // A container is fetched by the page and installed here (`installContainer`),
 // whichever thread asked for it, once per name
 // (`ts/engine-worker/containers.ts`). A container that is installed answers
-// `true` in the same call, which `lynx.fetchBundle` needs to run a callback inline
-// (`bundle-fetch.ts`). A failure is not remembered.
+// `true` in the same call, which `wait` of `lynx.fetchBundle` needs. A failure is not remembered.
 //
 // The engine owns event dispatch, and wasm never calls JavaScript, so a
 // dispatch is driven here (`runDispatch`): the engine plans each call into
@@ -39,7 +38,6 @@ import type {
   WebCoreWasmNative,
 } from '@lynx-js/web-core-wasm-builtins';
 import {
-  createFutures,
   type ModuleSources,
   loadModuleSync as loadFrom,
   resolveUrl as resolveAgainst,
@@ -56,7 +54,6 @@ import type {
   MethodAnswer,
   MethodAnsweredMessage,
 } from '../../runtime/protocol.js';
-import { messageOf } from '../../shared/describe.js';
 import { isMainThreadMethod } from '../../runtime/main-thread-methods.js';
 import type { CardHost } from '../card-host.js';
 import { createCompileFunction } from '../compile.js';
@@ -345,12 +342,6 @@ export function createHost(
     context.engineEventsScheduled = true;
     natives.queueTask(dispatchEngineEvents);
   }
-
-  const futures = createFutures(natives, (id, rejected, value) => {
-    enter(() => {
-      entries().settleFuture(id, rejected, value);
-    });
-  });
 
   const sources: ModuleSources = {
     compile: createCompileFunction(scope),
@@ -850,27 +841,27 @@ export function createHost(
     return parsedSections;
   }
 
-  function fetchResource(url: string): number | true {
-    if (!URL.canParse(url, context.baseUrl)) {
-      return futures.settled({
-        error: `\`${url}\` does not resolve against \`${context.baseUrl}\``,
-      });
-    }
-    const resolved = resolveAgainst(url, context.baseUrl);
-    if (context.fetched.has(resolved)) return true;
-    const id = futures.pending();
-    const settle = (outcome: Parameters<typeof futures.settle>[1]): void => {
-      if (!context.failed && !context.ended) futures.settle(id, outcome);
-    };
-    cardHost.registerContainer(url).then(
-      () => {
-        settle({ value: undefined });
-      },
-      (error: unknown) => {
-        settle({ error: messageOf(error) });
-      },
-    );
-    return id;
+  function fetchResource(url: string): true | Promise<void> {
+    if (
+      URL.canParse(url, context.baseUrl)
+      && context.fetched.has(resolveAgainst(url, context.baseUrl))
+    ) return true;
+    return new Promise((resolve, reject) => {
+      /** The answer is an entry of its own: the card's reactions are the promise jobs after it. */
+      const settle = (run: () => void): void => {
+        if (!context.failed && !context.ended) enter(run);
+      };
+      cardHost.registerContainer(url).then(
+        () => {
+          settle(resolve);
+        },
+        (error: unknown) => {
+          settle(() => {
+            reject(error);
+          });
+        },
+      );
+    });
   }
 
   function resolveUrl(url: string): string {
@@ -882,18 +873,6 @@ export function createHost(
     parameters: string,
   ): LoadedModuleSource {
     return loadFrom(url, parameters, sources);
-  }
-
-  function waitFuture(id: number, timeoutMs: number): boolean {
-    return futures.waitFuture(id, timeoutMs);
-  }
-
-  function takeFuture(id: number): unknown {
-    return futures.takeFuture(id);
-  }
-
-  function settleFuture(id: number): void {
-    futures.settleFuture(id);
   }
 
   return {
@@ -965,11 +944,8 @@ export function createHost(
     setSourceMapRelease,
     setInterval,
     setTimeout,
-    settleFuture,
     swapElement,
     switchExposure,
     tagName,
-    takeFuture,
-    waitFuture,
   };
 }

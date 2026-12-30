@@ -531,20 +531,11 @@ export interface WebCoreWasmNative {
   /** The card's background thread, as functions of the host (`background-calls.ts`). */
   background(): import('./background-calls.js').BackgroundCalls;
   /**
-   * Fetches `url` the way an image is fetched and answers the id of a
-   * `future.ts` that settles when the fetch is over: fulfilled with
-   * `undefined`, rejected with the host's reason. The realm ending under a
-   * wait throws.
-   *
-   * `true` instead of an id means **already fetched by this view**: nothing
-   * was requested and the outcome is known in this very job, which is what a
-   * cached fetch looks like from here.
-   *
-   * Nothing about the bytes comes back and nothing is evaluated. What the
-   * host made of them is its own — a fetched Lynx container's sections answer
-   * the later loads `lynx.loadScript` and `__AdoptStyleSheet` make by URL.
+   * Has the container at `url` fetched and installed for the later loads by URL:
+   * `true` when this view has it already, which `wait` of a bundle answers from,
+   * or else the promise of it, whose reactions a commit follows.
    */
-  fetchResource(url: string): number | true;
+  fetchResource(url: string): true | Promise<void>;
   /**
    * `url` resolved against the view's base URL by URL rules, in its WHATWG
    * serialization: what a fetch of `url` names, since the view's fetcher
@@ -583,35 +574,6 @@ export interface WebCoreWasmNative {
     url: string,
     parameters: string,
   ): LoadedModuleSource;
-  /**
-   * Waits for the future `id` names, for at most `timeoutMs` milliseconds.
-   *
-   * True is the future having settled, and `takeFuture` is what reads what it
-   * settled to. False is the deadline having passed, which cancels nothing:
-   * the operation goes on and this future can be waited on or settled again.
-   * A non-finite `timeoutMs` names no deadline at all, and a negative one has
-   * already passed.
-   *
-   * The call parks the job it runs in: the engine thread's tasks keep
-   * running, and no other job does — not this realm's promise jobs, and not a
-   * realm sharing its thread. The realm ending under the wait throws, and so
-   * does a future that is not pending — one already settled and untaken, or
-   * one handed to `settleFuture`.
-   */
-  waitFuture(id: number, timeoutMs: number): boolean;
-  /**
-   * What the future `id` names settled to, removing it.
-   *
-   * A rejection throws the host's own reason. A future that has not settled —
-   * one never waited to completion, or one already taken — throws too.
-   */
-  takeFuture(id: number): unknown;
-  /**
-   * Asks the host to settle the future `id` names asynchronously: it is
-   * awaited on a task of the realm's owner, and delivered by a later call
-   * into `future.ts`. A future that is not pending throws.
-   */
-  settleFuture(id: number): void;
 }
 
 /** What one synchronous load answers with. */

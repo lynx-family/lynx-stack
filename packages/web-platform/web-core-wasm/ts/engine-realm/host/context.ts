@@ -23,7 +23,6 @@ import type { CardHost } from '../card-host.js';
 
 /** The realm's exports the host calls into, by name. */
 export interface RealmEntries {
-  settleFuture(id: number, rejected: boolean, value: unknown): void;
   dispatchEvent(...args: unknown[]): number;
 }
 

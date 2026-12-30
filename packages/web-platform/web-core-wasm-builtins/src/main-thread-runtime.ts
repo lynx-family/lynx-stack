@@ -23,12 +23,10 @@
 // `lynxCoreInject` do not belong in this realm.
 
 import type { BackgroundCalls } from './background-calls.js';
-import { createBundleFetches } from './bundle-fetch.js';
 import { createCrossThreadContext } from './cross-thread-context.js';
 import type { Diagnostics } from './diagnostics.js';
 import type { ElementPapi, ExposureRecord } from './element-papi.js';
 import type { EventTargets } from './event-target.js';
-import type { RealmFutures } from './future.js';
 import type { WebCoreWasmNative } from './native.js';
 import { createCoreContext, createHostContext } from './realm-contexts.js';
 import {
@@ -54,7 +52,6 @@ export interface MainThreadParts {
   eventTargets: Pick<EventTargets, 'EventTarget' | 'installExceptionReporter'>;
   papi: ElementPapi;
   diagnostics: Diagnostics;
-  futures: Pick<RealmFutures, 'Future'>;
 }
 
 export type MainThreadRuntime = ReturnType<typeof createMainThreadRuntime>;
@@ -70,7 +67,6 @@ export function createMainThreadRuntime(
     eventTargets,
     papi,
     diagnostics,
-    futures,
   }: MainThreadParts,
 ) {
   const { installExceptionReporter } = eventTargets;
@@ -95,6 +91,7 @@ export function createMainThreadRuntime(
     setInterval,
     setTimeout,
     resolveUrl,
+    fetchResource,
   } = host;
 
   // This realm reports a listener exception the way it reports any other script
@@ -442,15 +439,28 @@ export function createMainThreadRuntime(
   }
 
   /**
-   * This realm's `lynx.fetchBundle`.
-   *
-   * On the main thread native runs a callback registered
-   * on a handle whose value is already there then and there
-   * (`LynxActor::Act`), which is what ReactLynx's `rLynxPrepareLazyBundleMTS`
-   * depends on — its `loadScript('main-thread')` and `__LoadStyleSheet('CSS')`
-   * have to run before the `callLepusMethod` reply reaches BTS.
+   * `lynx.fetchBundle(url)`: web-core's promise of a record, which a failure
+   * does not reject, with native's `wait(seconds)` on it. A job here cannot wait
+   * for the page, so `wait` answers what is known at the call: the record, or
+   * else native's of a timeout. Nothing is cancelled by it.
    */
-  const bundleFetches = createBundleFetches(host, futures, _ReportError);
+  function fetchBundle(url: string) {
+    const record = (code: number, errorMsg = '') => ({ url, code, errorMsg });
+    const fetched = fetchResource(url);
+    let settled = fetched === true ? record(0) : undefined;
+    const response = Promise.resolve(fetched).then(
+      () => settled ??= record(0),
+      (error: unknown) =>
+        settled = record(-1, (error as Error)?.message ?? String(error)),
+    );
+    return Object.assign(response, {
+      wait: (seconds: number) =>
+        settled ?? record(
+          -2,
+          `ResponsePromise wait timeout after ${seconds} seconds for url: ${url}`,
+        ),
+    });
+  }
 
   /**
    * `lynx.loadScript(key, {bundleName})`: one named custom section of a
@@ -526,14 +536,10 @@ export function createMainThreadRuntime(
       result: { code: number; data: { url: string; evalResult: unknown } },
     ) => void,
   ): null {
-    const bundle = bundleFetches.fetchBundle(url);
-    void Promise.resolve().then(() => {
-      bundle.then(({ code, error_msg }) => {
-        if (code !== 0) throw new Error(error_msg);
-        const evalResult = __WebCoreWasmEvaluateComponent(resolveUrl(url), url);
-        callback?.({ code: 0, data: { url, evalResult } });
-      });
-    });
+    Promise.resolve(fetchResource(url)).then(() => {
+      const evalResult = __WebCoreWasmEvaluateComponent(resolveUrl(url), url);
+      callback?.({ code: 0, data: { url, evalResult } });
+    }).catch(_ReportError);
     return null;
   }
 
@@ -577,7 +583,7 @@ export function createMainThreadRuntime(
       };
     },
     reportError: _ReportError,
-    fetchBundle: bundleFetches.fetchBundle,
+    fetchBundle,
     loadScript,
     /**
      * Stops the view's exposure detection, and unless `sendEvent` is false every

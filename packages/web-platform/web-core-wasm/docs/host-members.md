@@ -20,7 +20,7 @@ Status values:
 
 | Implemented | Inert | All |
 | ----------- | ----- | --- |
-| 59          | 2     | 61  |
+| 56          | 2     | 58  |
 
 ## The members
 
@@ -64,8 +64,7 @@ Status values:
 | Member                                                       | Status                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `loadModuleSync`                                             | implemented: a URL is resolved against the page's base URL and answered from the installed containers' main-thread function bodies (`mainThreadBody`), compiled over `parameters` (`ts/engine-realm/compile.ts`), which are none or `module, exports`, and named by the URL that answered (`sourceURL`); a `.json` path is parsed. Anything else throws: this runtime loads nothing synchronously from the network. |
-| `waitFuture`, `takeFuture`, `settleFuture`                   | implemented (`createFutures`): a future may stay pending. `settleFuture` delivers through `__WebCoreWasmSettleFuture` in a task after the one that settled it. `waitFuture` answers at once, `true` for a settled future and `false` for a pending one ("Loads" below).                                                                                                                                             |
-| `fetchResource`                                              | implemented: `installContainer`, over the main thread's answer ("Loads" below). `true` in the same call for a URL already fetched.                                                                                                                                                                                                                                                                                  |
+| `fetchResource`                                              | implemented: `installContainer`, over the main thread's answer ("Loads" below). `true` in the same call for a URL already fetched, else a promise, which settles inside an entry: a commit follows the reactions of the card.                                                                                                                                                                                       |
 | `resolveUrl`                                                 | implemented: `URL` against the page's base URL (`document.baseURI`).                                                                                                                                                                                                                                                                                                                                                |
 | `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval` | implemented: the browser's, which the Worker gives the card (`Natives`), whose timers end with the card. Each callback is an entry, as that of a frame.                                                                                                                                                                                                                                                             |
 | `requestAnimationFrame`, `cancelAnimationFrame`              | implemented: the Worker's one animation frame for all cards (`ts/engine-worker/frame-clock.ts`), whose callbacks end with the card (`Natives`). Each callback is an entry: a commit follows it, and what it throws is reported.                                                                                                                                                                                     |
@@ -153,10 +152,10 @@ go to the engine with `start`.
 **A synchronous `wait` on a pending load answers the timeout at once.** The
 answer is a message of the page to the engine's Worker, which arrives only after
 the running job ends, so no wait could see it arrive.
-`waitFuture` therefore answers `false`, the contract's timeout, whatever timeout
-it was given; `lynx.fetchBundle(url).wait(n)` is then native Lynx's timeout record:
+`lynx.fetchBundle(url).wait(n)` therefore answers native Lynx's timeout record,
+whatever `n` is:
 `code: -2`, `ResponsePromise wait timeout after n seconds for url: <url>`. As
-after any timeout nothing is cancelled: a later `then` or `wait` on the handle
+after any timeout nothing is cancelled: a later `then` or `wait` on the promise
 answers from the load, and a `wait` on a bundle that was fetched before answers
 it. A ReactLynx import with `mode: 'sync'` of a bundle that was not fetched
 before therefore shows its fallback.
