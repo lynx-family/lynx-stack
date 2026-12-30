@@ -224,7 +224,7 @@ impl MeasuredParagraph {
         .iter()
         .chain(&shown)
         .flatten()
-        .filter_map(|stretch| stretch::string_through(self, measures, stretch))
+        .flat_map(|stretch| stretch::strings_read(self, measures, stretch))
         .collect(),
     );
 

@@ -24,6 +24,10 @@
 //! before it only, so the strings do not grow with the word. That holds the
 //! kerning across the boundary, and the sum only proposes a break.
 //!
+//! An advance is read from two strings, the one up to the end and the one up to
+//! the start. Whoever asks the host ahead takes both from the same function, so
+//! no string is left to be asked for in a call of its own.
+//!
 //! Every width a line reports is a sum over its stretches, and every width the
 //! breaker compares is the same sum with the hanging white space left out.
 //! White space that ends a line takes the paragraph's own level (UAX #9 L1),
@@ -173,14 +177,15 @@ pub(super) fn shown_between(
   merged_between(paragraph, measures, start, shown_end(paragraph, start, end))
 }
 
-pub(super) fn string_through<'a>(
+pub(super) fn strings_read<'a>(
   paragraph: &'a MeasuredParagraph,
   measures: &Measures,
   stretch: &Stretch,
-) -> Option<(&'a FontRef, &'a str)> {
-  let font = font_of(paragraph, measures, stretch)?;
-  let bytes = stretch.measured_from..stretch.bytes.end;
-  Some((font, paragraph.slice(&bytes)))
+) -> impl Iterator<Item = (&'a FontRef, &'a str)> + use<'a> {
+  let (from, Range { start, end }) = (stretch.measured_from, stretch.bytes.clone());
+  font_of(paragraph, measures, stretch)
+    .into_iter()
+    .flat_map(move |font| [end, start].map(|byte| (font, paragraph.slice(&(from..byte)))))
 }
 
 pub(super) fn part_advance(
@@ -218,7 +223,7 @@ pub(super) fn prime_shown(
   let mut wanted: Vec<_> = lines
     .iter()
     .flat_map(|&(start, end)| shown_between(paragraph, measures, start, end))
-    .filter_map(|stretch| string_through(paragraph, measures, &stretch))
+    .flat_map(|stretch| strings_read(paragraph, measures, &stretch))
     .collect();
   measures.prime(&mut wanted);
 }
@@ -246,7 +251,7 @@ pub(super) fn advance_between(
     measures.prime(
       &mut stretches
         .iter()
-        .filter_map(|stretch| string_through(paragraph, measures, stretch))
+        .flat_map(|stretch| strings_read(paragraph, measures, stretch))
         .collect(),
     );
   }
@@ -336,7 +341,7 @@ pub(super) fn measure_chunks(paragraph: &MeasuredParagraph, measures: &Measures)
   measures.prime(
     &mut pieces
       .iter()
-      .filter_map(|piece| string_through(paragraph, measures, piece))
+      .flat_map(|piece| strings_read(paragraph, measures, piece))
       .collect(),
   );
   pieces

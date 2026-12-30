@@ -311,6 +311,60 @@ fn what_is_asked_for_a_long_word_in_many_runs_is_in_proportion_to_its_length() {
   }
 }
 
+fn asked_in_runs(text: &str, breaking: BreakStyle, cuts: &[usize]) -> (Vec<String>, usize) {
+  let (host, asked) = counted();
+  let style = em();
+  let mut start = 0;
+  let items: Vec<_> = cuts
+    .iter()
+    .copied()
+    .chain([text.len()])
+    .map(|end| {
+      let piece = &text[core::mem::replace(&mut start, end)..end];
+      run_with(&style, piece, WhiteSpaceCollapse::Collapse, breaking)
+    })
+    .collect();
+  let laid = Laid::with(host, &items, &[], at(705.0));
+  let lines = laid.texts().into_iter().map(str::to_owned).collect();
+  (lines, asked.get().calls)
+}
+
+#[test]
+fn the_calls_for_a_word_do_not_grow_with_its_runs() {
+  const FOR_THE_PARTS_OF_THE_WORD: usize = 1;
+  let anywhere = BreakStyle {
+    overflow_wrap: OverflowWrap::Anywhere,
+    ..BreakStyle::default()
+  };
+  let word = word_of("abcdefghijklmnopqrstuvwxyz", 300);
+  let (lines, whole) = asked_in_runs(&word, anywhere, &[]);
+  assert_eq!(lines.len(), 5);
+  for runs in [3, 12] {
+    let cuts: Vec<usize> = (1..runs).map(|run| run * word.len() / runs).collect();
+    let (cut_lines, calls) = asked_in_runs(&word, anywhere, &cuts);
+    assert_eq!(cut_lines, lines);
+    let for_the_rest_of_a_run = lines.len();
+    let most = whole + FOR_THE_PARTS_OF_THE_WORD + for_the_rest_of_a_run;
+    assert!(calls <= most, "{runs} runs: {calls} of at most {most}");
+  }
+}
+
+#[test]
+fn words_that_are_each_in_three_runs_take_the_calls_of_whole_words() {
+  let mut cuts = Vec::new();
+  let mut start = 0;
+  for word in PROSE.split(' ') {
+    if word.len() >= 3 {
+      cuts.extend([start + 1, start + 2]);
+    }
+    start += word.len() + 1;
+  }
+  let (lines, whole) = asked_in_runs(PROSE, BreakStyle::default(), &[]);
+  let (cut_lines, calls) = asked_in_runs(PROSE, BreakStyle::default(), &cuts);
+  assert_eq!(cut_lines, lines);
+  assert_eq!(calls, whole);
+}
+
 #[test]
 fn whether_the_whole_is_tried_first_changes_only_the_calls() {
   let laid_in_ems = |text: &str, ems: f32, width: f32| {
