@@ -6,7 +6,8 @@
 //! changes, inherited values across a box-less ancestor, and an animation
 //! ticked by the engine, the scrolling properties a card declares on a
 //! component over the component's own, and the base values the engine assumes, as
-//! the fixture `scripts/applier-check.ts` compares with the browser.
+//! the fixture `tests/data/forwarded-base.json`, which
+//! `web-core-e2e/tests/web-core-wasm/applier.spec.ts` compares with the browser.
 
 use super::{Page, ROOT, TestDocument as _};
 use crate::engine::style::{self, FORWARDED};

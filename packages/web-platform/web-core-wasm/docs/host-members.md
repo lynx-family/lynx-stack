@@ -22,7 +22,7 @@ Status values:
 
 | Implemented | Inert | Unsupported | All |
 | ----------- | ----- | ----------- | --- |
-| 65          | 6     | 4           | 75  |
+| 61          | 7     | 4           | 72  |
 
 ## The members
 
@@ -79,7 +79,7 @@ Status values:
 | `reportScriptError`                           | implemented: `warn` to the console; `error` and `fatal` to the page, where the instance dispatches web-core's `error` event with file name `lepus.js` and the reported value itself as `error`. Nothing ends.                                                                                                                                                                                                       |
 | `setSourceMapRelease`                         | implemented: the `release` of every later `error` event of the main-thread script, as web-core's `_SetSourceMapRelease` sets it.                                                                                                                                                                                                                                                                                    |
 | `logScriptMessage`                            | implemented: the Worker's console method of that name. A card's `console` does not come here: it is the Worker's own (`ts/shared/diagnostics.ts`), so its arguments are not made into text.                                                                                                                                                                                                                         |
-| `background`                                  | functions that do nothing: no background thread is connected yet. A `Worker` a card constructs is unsupported.                                                                                                                                                                                                                                                                                                      |
+| `background`                                  | inert: functions that do nothing, since no background thread is connected yet. A `Worker` a card constructs is unsupported.                                                                                                                                                                                                                                                                                         |
 | `initData`, `globalProps`, `initialProcessor` | implemented: the element's init data and global props as JSON text, and an empty processor name, each handed over once.                                                                                                                                                                                                                                                                                             |
 | `nativeModuleEsmsBeforeEntry`                 | implemented: `undefined`, since there are no native-module ES modules.                                                                                                                                                                                                                                                                                                                                              |
 

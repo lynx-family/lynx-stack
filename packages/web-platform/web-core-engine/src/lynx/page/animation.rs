@@ -5,9 +5,9 @@
 //! The arguments of the `animateElement` host member, read once for the
 //! runtime that hosts the built-ins.
 //!
-//! `web-core-wasm:element` converts the timing dictionary and each keyframe
-//! object as `WebIDL` would, and the call crosses as primitives: the six
-//! timing members, then per keyframe its offset (a number, or null), its
+//! `web-core-wasm/ts/builtins/element-papi.ts` converts the timing dictionary and
+//! each keyframe object as `WebIDL` would, and the call crosses as primitives: the
+//! six timing members, then per keyframe its offset (a number, or null), its
 //! easing (a string, or null), the count of its property pairs, and the pairs
 //! as strings. What becomes of the call is the runtime's: it checks the call
 //! against the document engine's rules and sends it to the thread that holds

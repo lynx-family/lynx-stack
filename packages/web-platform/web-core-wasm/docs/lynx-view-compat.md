@@ -30,8 +30,8 @@ Status values:
   `ts/client/instance.ts`; the runtime does not act on it yet.
 - **same in the runtime**: the element and the runtime do what web-core
   does, checked by the specs of `web-core-e2e/tests/web-core-wasm/`, which show
-  compiled cards (main-thread script beside the engine in the engine's Worker, app
-  code in the BTS Worker).
+  cards whose main-thread script runs beside the engine in the engine's Worker.
+  Their background script does not run yet (above).
 - **differs**: with what and why.
 - **not provided**: with why.
 
@@ -940,12 +940,12 @@ edits of the call, is of one moment. The answers are the card's:
     an element while it has a run on the screen, and is exposed.
   - an `exposure-area` outside 0 to 100, or a margin that is no number, is
     clamped or 0; web-core throws from `__FlushElementTree`.
-- **`lynx.createIntersectionObserver`.** The shared
-  `web-core-wasm:intersection-observer`, a port of `IntersectionObserverService.ts`,
-  over the browser's `IntersectionObserver` on the drawn elements
-  (`ts/runtime/intersection-observers.ts`), so its rules, its payload and its
-  margins are web-core's. The root of `relativeToViewport` is the page's
-  element, as in web-core. Differences from web-core:
+- **`lynx.createIntersectionObserver`** is not there yet: it is called in the
+  background script, in web-core too (`createIntersectionObserverModule.ts`). It
+  will be a port of `IntersectionObserverService.ts` over the browser's
+  `IntersectionObserver` on the drawn elements, so its rules, its payload and its
+  margins will be web-core's. The root of `relativeToViewport` will be the page's
+  element, as in web-core. The differences from web-core it will have:
   - `relativeToScreen` observes against the same root as `relativeToViewport`
     and its rectangles are in the view's coordinates. web-core observes against
     the browser's viewport and answers in its coordinates
@@ -962,8 +962,9 @@ edits of the call, is of one moment. The answers are the card's:
   - every `componentId` is the page's.
 - **Threads.** In web-core the main-thread script runs on the browser's main
   thread, in the realm of an `<iframe>`. Here it runs in the engine's Worker, one
-  for the page, which the client entry starts, and the app code in a background
-  Worker, the BTS Worker, which the instance starts the card in and leaves:
+  for the page, which the client entry starts. The app code will run in a
+  background Worker, the BTS Worker, which the instance starts the card in and
+  leaves (`ts/engine-worker/no-background-thread.ts` stands in its place):
   - The Worker holds one WebAssembly instance of the engine, which the page's
     views share: the cascade, box layout, text layout and the components run
     there, where web-core's browser does its own style and layout. The memory of a
@@ -973,10 +974,9 @@ edits of the call, is of one moment. The answers are the card's:
     themselves, and the next view gets a new instance in the same Worker.
   - The main-thread scripts of all views share that thread: one that runs long
     holds up the others, but not the page.
-  - The engine's Worker has the BTS's channel, with one `Rpc`
-    (`ts/engine-worker/background-thread.ts`): the card's two scripts speak to each
-    other without the page, where web-core has a second channel for that. What
-    the BTS asks that needs the element (`onNativeModulesCall`,
+  - The engine's Worker will have the BTS's channel, with one `Rpc`: the card's two
+    scripts speak to each other without the page, where web-core has a second
+    channel for that. What the BTS asks that needs the element (`onNativeModulesCall`,
     `onNapiModulesCall`, the `fetch` event and the others) is passed on to the
     page, and what the element sends the BTS (`sendGlobalEvent`,
     `sendDevtoolEvent`, `sendNativeModuleEvent`) goes by the engine's Worker too, so the
@@ -1052,8 +1052,8 @@ edits of the call, is of one moment. The answers are the card's:
     client WebAssembly module, which decodes styles into browser CSS. The compiler
     of Lynx XML and its `.wasm` are files of their own there, requested when such a
     card comes. A server must answer the `.wasm` as `application/wasm`.
-- **How the files are served.** Beside the background and the decode Worker, three files are
-  loaded by URL: the engine's Worker `dist/engine-worker/index.js`, and by it
+- **How the files are served.** Beside the decode Worker, three files are loaded by
+  URL: the engine's Worker `dist/engine-worker/index.js`, and by it
   `dist/engine/web_core_wasm_bg.wasm` and its glue
   `dist/engine/web_core_wasm.js`. Serve them so that the browser may store them:
   `Cache-Control: public, max-age=…`, not `no-store`. The three are of one
@@ -1090,14 +1090,13 @@ edits of the call, is of one moment. The answers are the card's:
   (`TemplateManager.ts:49`).
   - Where the Worker cannot start (a page without `Worker`, a package served
     from another origin), nothing is thrown.
-- **The background Worker** is web-core's, `@lynx-js/web-core/background`, with
-  `@lynx-js/lynx-core` (`ts/background/index.ts`; `dist/background/` is a built
-  copy). A view with a `lynx-group-id` shares it with the
-  document's other views of that id, and a view without one has its own; it
+- **The background Worker**, which no view starts yet, will be web-core's,
+  `@lynx-js/web-core/background`, with `@lynx-js/lynx-core`. A view with a
+  `lynx-group-id` shares it with the document's other views of that id, and a view without one has its own; it
   ends with its last card. What a card finds there (`lynx`, `nativeApp`,
   `NativeModules`, `NativeGlobal`, the module cache, the timers, what outlives a
-  card in a shared Worker) is web-core's. The engine's Worker answers what it asks
-  (`ts/engine-worker/background-handlers.ts`), and there these differences remain:
+  card in a shared Worker) is web-core's. The engine's Worker answers what it asks,
+  and there these differences remain:
   - **Components have no id here.** A selector query with a component id answers
     `NODE_NOT_FOUND`, `selectComponent` answers no element, and
     `triggerComponentEvent` is logged on the console and does nothing.
@@ -1159,7 +1158,6 @@ edits of the call, is of one moment. The answers are the card's:
   for at most one second, where web-core sets no time limit. Then it leaves the BTS
   Worker, which ends with its last card, and revokes the blob URLs of the view's
   background scripts. A frame that goes away while its BTS Worker is shared with
-  other frames posts the end to that Worker itself, inside `pagehide`
-  (`ts/background/end-card.ts`).
+  other frames posts the end to that Worker itself, inside `pagehide`.
   Nothing the card does after that is drawn. A view removed while its card boots ends
   at once.

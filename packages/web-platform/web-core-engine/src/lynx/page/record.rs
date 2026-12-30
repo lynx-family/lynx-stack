@@ -4,9 +4,9 @@
 
 //! The writer half of the `<utf16Length>:<text>` record format every host
 //! answer with more than one string field uses: an element's attribute names,
-//! its computed style, a component method's data and the native module table.
-//! `web-core-wasm:record`'s `splitRecord` is the one reader in a realm, so
-//! whatever answers those members writes through this.
+//! its computed style, a list's relevance span and a component method's data.
+//! `splitRecord` of `web-core-wasm/ts/builtins/record.ts` is the one reader in
+//! JavaScript, so whatever answers those members writes through this.
 
 use std::fmt::Write as _;
 

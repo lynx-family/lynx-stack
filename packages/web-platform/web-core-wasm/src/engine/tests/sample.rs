@@ -5,15 +5,14 @@
 //! A fixed page built through the document API, the native counterpart of
 //! the case `web-core-wasm-page` of `web-core-e2e/tests/reactlynx`, whose boxes
 //! `tests/web-core-wasm/runtime.spec.ts` of that package compares with the
-//! engine's in a browser: nested views with paddings,
-//! borders and radii, a text that wraps over several lines with an
-//! `inline-text` of another colour and size and an inline view, an image
-//! sized by CSS, a scroll-view with more rows than fit, a fixed box against
-//! the viewport and one against a `contain: paint` view (`fixed-block`). A
-//! tap on the button (or anything inside it) replaces the text's first word
-//! and toggles a class, so a second flush carries only a style and a text
-//! change. Native tests have no script engine, so this does what the card's
-//! script does, through the document.
+//! engine's in a browser: nested views with paddings, borders and radii, a text
+//! that wraps over several lines with an `inline-text` of another colour and
+//! size and an inline view, an image sized by CSS, a scroll-view with more rows
+//! than fit, a fixed box against the viewport and one against a
+//! `contain: paint` view (`fixed-block`). A tap on the button (or anything
+//! inside it) replaces the text's first word and toggles a class, so a second
+//! flush carries only a style and a text change. Native tests have no script
+//! engine, so this does what the card's script does, through the document.
 
 use web_core_engine::link::NodeId;
 use web_core_engine::link::event::ListenerKinds;

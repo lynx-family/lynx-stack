@@ -15,8 +15,9 @@
 //! (`Document::initial_style_text`) and a solid border style, which shows only
 //! with a width. `user-select` is the exception: its `auto` is sent as nothing
 //! too, and the sheet's base for it is `none`, but `text` on a text host and a
-//! control. The common node costs no op. `scripts/applier-check.ts`
-//! compares the base with the browser for every kind of element.
+//! control. The common node costs no op.
+//! `web-core-e2e/tests/web-core-wasm/applier.spec.ts` compares the base with the
+//! browser for every kind of element.
 //!
 //! `FORWARDED` holds what a box paints and what the browser needs to place,
 //! hit-test, stack and contain it as the engine does. Geometry is

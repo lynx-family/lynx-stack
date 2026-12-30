@@ -14,7 +14,8 @@
 // from the box above it and an equal value costs no op. A property that does
 // not inherit has its initial value in a plain element already; the elements
 // the browser has rules for (a picture, a control, a video) are given theirs
-// below, and `scripts/applier-check.ts` compares all of them with the engine.
+// below, and `web-core-e2e/tests/web-core-wasm/applier.spec.ts` compares all of
+// them with the engine.
 // `user-select` alone has a base by kind, for the engine's `auto`: `none`, as a
 // native view is not selectable and a press that moves over boxes must leave no
 // selection, which a later press would drag, ending its pointer events; `text`

@@ -201,7 +201,7 @@ const native = {
   parentNode: (node: number) => node - 1,
   // What the real `element-papi.ts` asks for the `load` and a listener.
   // The host computes the path and calls every realm the listener table
-  // invites, the page realm first, which frame_tests.rs runs; this runs the
+  // invites, the page realm first; this runs the
   // other realms' stand-in and then calls this realm back over the nested
   // page alone, the one step of the path it holds, with `DETAIL_DISPATCHED`,
   // as `element-papi.test.ts`'s `callsBack` does. What this realm's walk
