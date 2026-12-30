@@ -230,34 +230,6 @@ export function webFont({ pathname }: URL): Served | undefined {
   return name === undefined ? undefined : { file: path.join(webFonts, name) };
 }
 
-/** A tone as a WAV file. A page takes it by its text, so it is JavaScript inside. */
-export function wav(seconds: number): Uint8Array<ArrayBuffer> {
-  const rate = 8000,
-    samples = rate * seconds,
-    bytes = new DataView(new ArrayBuffer(44 + samples));
-  const text = (at: number, value: string): void => {
-    [...value].forEach((c, i) => {
-      bytes.setUint8(at + i, c.charCodeAt(0));
-    });
-  };
-  text(0, 'RIFF');
-  bytes.setUint32(4, 36 + samples, true);
-  text(8, 'WAVEfmt ');
-  bytes.setUint32(16, 16, true);
-  bytes.setUint16(20, 1, true);
-  bytes.setUint16(22, 1, true);
-  bytes.setUint32(24, rate, true);
-  bytes.setUint32(28, rate, true);
-  bytes.setUint16(32, 1, true);
-  bytes.setUint16(34, 8, true);
-  text(36, 'data');
-  bytes.setUint32(40, samples, true);
-  for (let i = 0; i < samples; i++) {
-    bytes.setUint8(44 + i, 128 + (i % 16 < 8 ? 2 : -2));
-  }
-  return new Uint8Array(bytes.buffer);
-}
-
 export interface CheckPage {
   /** The name the report prints (`runtime check: N checks passed`). */
   name: string;
