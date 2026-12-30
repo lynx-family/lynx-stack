@@ -67,12 +67,6 @@ import { engineTime, type RealmContext } from './context.js';
 /** The event `element-papi.ts` hears an element's exposure record by (`element-papi.ts`). */
 const EXPOSURE_RECORD_EVENT = 'web-core-wasm:exposure';
 
-function unsupported(member: string, feature: string): Error {
-  return new Error(
-    `web-core-wasm-internal:host.${member} is not supported by web-core-wasm in this delivery (${feature})`,
-  );
-}
-
 function bytes(buffer: ArrayBuffer): Uint8Array {
   return new Uint8Array(buffer);
 }
@@ -910,14 +904,6 @@ export function createHost(
     futures.settleFuture(id);
   }
 
-  function canvasDetach(_target: number): number {
-    throw unsupported('canvasDetach', 'canvas');
-  }
-
-  function canvasTransferControl(_nodeId: number): ArrayBuffer | string {
-    throw unsupported('canvasTransferControl', 'canvas');
-  }
-
   return {
     adoptStyleSheet,
     animateElement,
@@ -927,8 +913,6 @@ export function createHost(
     call,
     callElementMethod,
     cancelAnimation,
-    canvasDetach,
-    canvasTransferControl,
     childElementIds,
     childIndex,
     clearTimer,

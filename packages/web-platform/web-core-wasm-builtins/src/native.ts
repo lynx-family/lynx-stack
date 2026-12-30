@@ -620,19 +620,6 @@ export interface WebCoreWasmNative {
    * into `future.ts`. A future that is not pending throws.
    */
   settleFuture(id: number): void;
-  /**
-   * Takes the canvas entry `target` out of this realm's table and answers a
-   * token for it, a number.
-   */
-  canvasDetach(target: number): number;
-  /**
-   * HTML's `transferControlToOffscreen()` on the element `nodeId`: a new
-   * canvas entry bound to the element as its placeholder, answered as
-   * `[id, width, height]` in a `Float64Array`'s bytes, or
-   * `"InvalidStateError"` for an element whose control was transferred
-   * before. Throws for an id that is not a live element.
-   */
-  canvasTransferControl(nodeId: number): ArrayBuffer | string;
 }
 
 /** What one synchronous load answers with. */

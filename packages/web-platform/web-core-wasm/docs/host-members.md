@@ -14,15 +14,12 @@ Status values:
   uses. A wasm export runs over the engine's document, through
   `web_core_engine::lynx::page::element` (`page::element` below).
 - **inert**: answers without the feature behind it, and why nothing depends on it.
-- **unsupported**: not built in this delivery. The member throws an `Error`
-  whose message is `web-core-wasm-internal:host.<member> is not supported by
-  web-core-wasm in this delivery (<feature>)`.
 
 ## Counts
 
-| Implemented | Inert | Unsupported | All |
-| ----------- | ----- | ----------- | --- |
-| 55          | 7     | 2           | 64  |
+| Implemented | Inert | All |
+| ----------- | ----- | --- |
+| 55          | 7     | 62  |
 
 ## The members
 
@@ -86,16 +83,11 @@ Status values:
 | `onPipelineStart`, `markPipelineTiming`, `bindPipelineTimingFlag`, `openNativePipeline` | inert: no performance observer exists in this runtime.     |
 | `markLoadTiming`                                                                        | inert: answers `false`, as with no observer owed an entry. |
 
-### Canvas
-
-`canvasDetach` and `canvasTransferControl`, which `web-core-wasm-builtins/src/element-papi.ts` calls,
-are unsupported.
-
 ## Card features this excludes
 
 A main-thread script that uses one of these fails at the call, with the member's error, and
 goes on otherwise: a synchronous load of a URL outside every installed container (`lynx.loadScript`);
-native-module ES modules (`lynx:<name>`); canvas.
+native-module ES modules (`lynx:<name>`).
 
 ## What an inspector asks
 
