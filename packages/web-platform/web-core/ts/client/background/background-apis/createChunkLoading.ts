@@ -115,6 +115,12 @@ export function createChunkLoading(
     return {
       init(lynxCoreInject) {
         const module = { exports: {} };
+        // lynx-core 0.1.4 runs app-service.js before setCard and only
+        // exposes the object-valued getter on getNativeLynx().
+        const { lynx } = lynxCoreInject.tt;
+        if (lynx) {
+          lynx.getI18nResource ??= () => lynx.getNativeApp().i18nResource.json;
+        }
         const tt = lynxCoreInject.tt as any;
         const args: unknown[] = [
           undefined,
@@ -135,7 +141,7 @@ export function createChunkLoading(
           tt.nativeAppId,
           tt.Behavior,
           tt.LynxJSBI,
-          tt.lynx,
+          lynx,
           // BOM API
           tt.window,
           tt.document,

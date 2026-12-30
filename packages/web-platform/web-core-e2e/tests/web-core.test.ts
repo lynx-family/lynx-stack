@@ -738,6 +738,44 @@ test.describe('web core tests', () => {
     expect(first).toBeTruthy();
     expect(second).toBeTruthy();
   });
+  test('lynx.getI18nResource reads the selected translation at entry and on update', async ({ page }) => {
+    await page.route('**/resources/web-core.main-thread.json', async route => {
+      const response = await route.fetch();
+      const fixture = await response.json();
+      fixture.lepusCode.root += `
+        _I18nResourceTranslation({ locale: 'en', channel: '1', fallback_url: '' });
+      `;
+      fixture.manifest['/app-service.js'] += `;
+        globalThis.runtime.initialResource = lynx.getI18nResource();
+        globalThis.runtime.readyResources = [];
+        lynx.getJSModule('GlobalEventEmitter').addListener('onI18nResourceReady', () => {
+          globalThis.runtime.readyResources.push(lynx.getI18nResource());
+        });
+      `;
+      await route.fulfill({ json: fixture });
+    });
+    await goto(page);
+    const worker = await getBackgroundThreadWorker(page);
+    const initial = await worker.evaluate(() =>
+      globalThis.runtime.initialResource
+    );
+    expect(JSON.parse(initial)).toEqual({
+      hello: 'hello',
+      lynx: 'lynx web platform1',
+    });
+    await page.evaluate(() => {
+      const view = document.querySelector('lynx-view') as LynxViewElement;
+      const options = { locale: 'en', channel: '1', fallback_url: '' };
+      view.updateI18nResources(
+        [{ options, resource: { hello: '你好' } }],
+        options,
+      );
+    });
+    await expect.poll(() =>
+      worker.evaluate(() => globalThis.runtime.readyResources)
+    )
+      .toEqual([initial, '{"hello":"你好"}']);
+  });
   test('api-get-i18n-resource-by-mts', async ({ page, browserName }) => {
     // firefox dose not support this.
     test.skip(browserName === 'firefox');
@@ -745,6 +783,12 @@ test.describe('web core tests', () => {
 
     await wait(500);
     const backWorker = await getBackgroundThreadWorker(page);
+    expect(
+      await backWorker.evaluate(() =>
+        globalThis.runtime.lynx.getI18nResource()
+      ),
+    )
+      .toBe('');
     const first = await backWorker?.evaluate(() =>
       globalThis.runtime.lynx.getNativeLynx().getI18nResource() === undefined
     );
