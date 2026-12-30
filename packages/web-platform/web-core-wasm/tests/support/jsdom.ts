@@ -12,8 +12,12 @@ import { JSDOM } from 'jsdom';
 
 const { window } = new JSDOM(undefined, { url: 'http://localhost/' });
 
+/** The window itself, for its events: jsdom dispatches none of Node's. */
+export const page = window;
+
 Object.assign(globalThis, {
   document: window.document,
   customElements: window.customElements,
   HTMLElement: window.HTMLElement,
+  HTMLInputElement: window.HTMLInputElement,
 });

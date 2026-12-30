@@ -9,7 +9,8 @@
 // `pageTap` runs in the page as an init script. It knows which view each card
 // belongs to, which only the page can say: a card is a number in every message,
 // and its view is the one whose size is observed next after its `open`, which the
-// view's instance does in the same call.
+// view's instance does in the same call. It can also keep what the page posts to
+// the Worker, for a test of what the page does before the engine has answered.
 //
 // `workerTap` runs in the engine's Worker. The Worker's script is served with an
 // import of it in front, and a module evaluates its imports in their order, so it
@@ -50,6 +51,9 @@ declare global {
   /** The cards of the page, in the order they were opened. */
   // eslint-disable-next-line no-var
   var engineCards: CardRecord[];
+  /** What the page has posted to the engine's Worker since `hold`, each as the call that posts it. */
+  // eslint-disable-next-line no-var
+  var heldPosts: (() => void)[] | undefined;
   /** The messages of the `error` events of the page's views. */
   // eslint-disable-next-line no-var
   var viewErrors: string[];
@@ -78,7 +82,12 @@ function pageTap(): void {
         opened = { card: data.card, view: undefined };
         engineCards.push(opened);
       }
-      super.postMessage(data, options as StructuredSerializeOptions);
+      const post = () => {
+        super.postMessage(data, options as StructuredSerializeOptions);
+      };
+      const held = globalThis.heldPosts;
+      if (held === undefined) post();
+      else held.push(post);
     }
   };
 }
@@ -146,6 +155,19 @@ export class EngineTap {
     );
     if (worker === undefined) throw new Error('the page has no engine Worker');
     return worker;
+  }
+
+  /** Keeps what the page posts to the Worker until the answer is called, which posts it in its order. */
+  async hold(): Promise<() => Promise<void>> {
+    await this.#page.evaluate(() => {
+      globalThis.heldPosts = [];
+    });
+    return () =>
+      this.#page.evaluate(() => {
+        const held = heldPosts!;
+        globalThis.heldPosts = undefined;
+        for (const post of held) post();
+      });
   }
 
   /** The number of the card `view` shows. */
