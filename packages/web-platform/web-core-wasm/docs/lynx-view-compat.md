@@ -609,6 +609,22 @@ edits of the call, is of one moment. The answers are the card's:
     animation with a zero duration, nor a cancel for one whose element
     becomes `display: none` or leaves the page; a browser gives both. A
     `transition` on `all` gives the events of each property it starts.
+
+  Where the running of the handlers differs:
+  - What a handler throws is reported as the card's error, so it reaches the
+    `error` event of the page, and the dispatch goes on. That holds for a
+    worklet, a callback of `__AddEventListener` and the publishing of a
+    background handler's event. In web-core none of the three reaches the
+    `error` event: what a worklet or the publishing throws is
+    dropped (`event_apis.rs:334, 355, 365, 477, 491`), and a callback runs in a
+    microtask of its own with no `catch` (`WASMJSBinding.ts:173-177`), so what it
+    throws is an uncaught error of the window. The dispatch goes on there too.
+  - A `catch` form of any kind of handler stops the walk after its element. In
+    web-core the kinds are looked at in the order background handler, worklet,
+    callback, and the last kind present on the element decides
+    (`event_apis.rs:332, 353, 386, 406`): a `catchtap` of the background is
+    passed over where the element has a worklet under `bindtap` too, and the
+    event goes on to the parent.
 - **UI methods** (`Element.invoke` of a main-thread ref, `SelectorQuery`'s
   `invoke`). `boundingClientRect` is answered by the main thread: the DOM
   rectangle, transforms and the browser's scrolling included, relative to
