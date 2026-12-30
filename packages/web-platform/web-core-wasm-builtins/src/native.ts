@@ -21,9 +21,6 @@ export interface WebCoreWasmNative {
    * first `flushElementTree` mounts them, in the order the view listed them.
    * A switch that is not a boolean, and a realm that already has a document,
    * both throw.
-   *
-   * Returns the `NodeId` of the document node, the target of the document's
-   * own events (`selectionchange`).
    */
   createDocument(
     defaultDisplayLinear: boolean,
@@ -31,7 +28,7 @@ export interface WebCoreWasmNative {
     enableCssSelector: boolean,
     enableJSDataProcessor: boolean,
     enableCssInheritance: boolean,
-  ): number;
+  ): void;
   /** Returns the `NodeId` of the document's permanent `page`. */
   createPage(): number;
   /** Creates a detached element and returns its `NodeId`. */

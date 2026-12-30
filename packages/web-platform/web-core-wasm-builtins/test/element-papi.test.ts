@@ -13,7 +13,6 @@
 import { beforeEach, describe, expect, it, rstest } from '@rstest/core';
 import {
   createElementPapi,
-  CSSStyleValue,
   type ElementHost,
   type ElementPapi,
   type ElementRuntime,
@@ -50,16 +49,6 @@ function recordingRuntime(native: MockWebCoreWasm): ElementRuntime {
 function createPapi(native: MockWebCoreWasm = mock): ElementPapi {
   return createElementPapi(globalThis, native, recordingRuntime(native));
 }
-
-/**
- * What the mock's second `createDocument` throws, so a test can assert that
- * the host's refusal reaches the caller by identity — the native member
- * refuses a second document, and this file adds no check of its own.
- */
-const DOCUMENT_REFUSAL = new Error('the realm already created its document');
-
-/** The document node's id, which `createDocument` answers. */
-const DOCUMENT_NODE_ID = 1;
 
 /**
  * The page configuration a boot module is written with and hands to the
@@ -202,10 +191,6 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
     }
     return id;
   };
-  // One document per realm for the life of the realm, as the native slot
-  // enforces it: the ingredients a construction spends are never restored.
-  let documentSpent = false;
-
   let nextAnimationId = 1;
   const host: MockWebCoreWasm = {
     calls,
@@ -236,12 +221,6 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
     // switches arrive as booleans, in `PageConfig`'s order.
     createDocument: (...args: unknown[]) => {
       calls.push(['createDocument', ...args]);
-      if (documentSpent) {
-        throw DOCUMENT_REFUSAL;
-      }
-      documentSpent = true;
-      // The document node's id, as the host answers it.
-      return DOCUMENT_NODE_ID;
     },
     createPage: () => {
       calls.push(['createPage']);
@@ -746,18 +725,12 @@ describe('installation', () => {
       [
         ...arities.map(([name]) => name),
         '__WebCoreWasmDispatchEvent',
-        // Neither is a PAPI member: the computed-style map is the Typed OM
-        // readback the realm reaches by name, and the value class is the
-        // type its entries carry.
-        '__WebCoreWasmComputedStyleMap',
-        'CSSStyleValue',
         // Not a PAPI member: the lifecycle export the boot module
         // constructs, which is no name a card has.
         'Document',
-        // Nor these: `main-thread-runtime.ts`'s `lynx` switches the realm's
-        // exposure with the first, and the host's tests find a handle by its id.
+        // Nor this: `main-thread-runtime.ts`'s `lynx` switches the realm's
+        // exposure with it.
         '__WebCoreWasmSwitchExposure',
-        '__WebCoreWasmHandleOf',
       ].sort(),
     );
     // The four every event carries; the path, the extras and the detail
@@ -772,67 +745,6 @@ describe('installation', () => {
       // inheritance.
       ['createDocument', true, false, false, true, true],
     ]);
-  });
-
-  it('tags a document the way the standard\'s own exotic objects are tagged', () => {
-    expect(
-      Object.prototype.toString.call(new elementModule.Document(PAGE_CONFIG)),
-    ).toBe('[object Document]');
-  });
-
-  it('lets the host refuse a second document rather than refusing it here', () => {
-    const first = new elementModule.Document(PAGE_CONFIG);
-    let thrown: unknown;
-    try {
-      void new elementModule.Document(PAGE_CONFIG);
-    } catch (error) {
-      thrown = error;
-    }
-    // By identity: the refusal is the host's, carried out of the constructor
-    // untouched rather than re-thrown or replaced by a check of this file's.
-    expect(thrown).toBe(DOCUMENT_REFUSAL);
-    expect(mock.named('createDocument')).toHaveLength(2);
-    expect(first).toBeInstanceOf(elementModule.Document);
-  });
-
-  it('makes the document the handle of the document node, an event target', () => {
-    const document = new elementModule.Document(PAGE_CONFIG);
-    expect(elementModule.__WebCoreWasmHandleOf(DOCUMENT_NODE_ID)).toBe(
-      document,
-    );
-    expect(__GetElementUniqueID(document)).toBe(DOCUMENT_NODE_ID);
-
-    const seen: unknown[] = [];
-    const listener = (
-      event: { type: string; target: unknown; currentTarget: unknown },
-    ) => {
-      seen.push([event.type, event.target, event.currentTarget]);
-    };
-    document.addEventListener('selectionchange', listener);
-    // The host is told as for any handle: the document node, the bubble pass.
-    expect(mock.named('listenerOpened')).toEqual([
-      ['listenerOpened', DOCUMENT_NODE_ID, 'selectionchange', 1],
-    ]);
-    // The host's W3C `selectionchange`: a path of the document node alone,
-    // not bubbling, with nothing in its detail.
-    dispatch([document], 'selectionchange', { empty: true }, undefined, false);
-    const descriptor = {
-      dataset: {},
-      id: null,
-      uid: DOCUMENT_NODE_ID,
-      elementRefptr: document,
-    };
-    expect(seen).toEqual([['selectionchange', descriptor, descriptor]]);
-    // The document node has no attributes to ask the host for.
-    expect(mock.named('getAttribute')).toEqual([]);
-    expect(mock.named('attributeNames')).toEqual([]);
-
-    document.removeEventListener('selectionchange', listener);
-    expect(mock.named('listenerClosed')).toEqual([
-      ['listenerClosed', DOCUMENT_NODE_ID, 'selectionchange'],
-    ]);
-    dispatch([document], 'selectionchange', { empty: true }, undefined, false);
-    expect(seen).toHaveLength(1);
   });
 
   it('does not install __DropElement: collection is the only release path', () => {
@@ -6982,114 +6894,6 @@ describe('__GetComputedStyleByKey', () => {
     expect(__GetComputedStyleByKey(view, undefined)).toBe('');
     expect(__GetComputedStyleByKey(view, Symbol('color'))).toBe('');
     expect(mock.named('getComputedStyleMap')).toEqual([]);
-  });
-});
-
-describe('__WebCoreWasmComputedStyleMap', () => {
-  const style = () =>
-    styleRecord(
-      'color',
-      'rgb(255, 0, 0)',
-      'margin-top',
-      '0px',
-      '--brand',
-      'blue',
-    );
-
-  it('asks for the whole computed style, unresolved', () => {
-    const view = __CreateView(0);
-    mock.answerComputedStyle = style;
-    mock.calls.length = 0;
-
-    const map = __WebCoreWasmComputedStyleMap(view);
-
-    expect(mock.named('getComputedStyleMap')).toEqual([
-      ['getComputedStyleMap', __GetElementUniqueID(view), '', 0],
-    ]);
-    expect(map.size).toBe(3);
-  });
-
-  it('answers one value per property, by ASCII-lowercased name', () => {
-    const view = __CreateView(0);
-    mock.answerComputedStyle = style;
-    const map = __WebCoreWasmComputedStyleMap(view);
-
-    expect(map.get('color')).toBeInstanceOf(CSSStyleValue);
-    expect(String(map.get('color'))).toBe('rgb(255, 0, 0)');
-    expect(String(map.get('COLOR'))).toBe('rgb(255, 0, 0)');
-    expect(map.getAll('margin-top').map(String)).toEqual(['0px']);
-    expect(map.has('--brand')).toBe(true);
-    expect(String(map.get('--brand'))).toBe('blue');
-  });
-
-  it('throws for a name no property has, and misses an absent custom one', () => {
-    const view = __CreateView(0);
-    mock.answerComputedStyle = style;
-    const map = __WebCoreWasmComputedStyleMap(view);
-
-    // Every author-facing longhand is in the map, so absence is invalidity
-    // — the standard's TypeError — everywhere but a custom property, which
-    // is a valid name whether or not the element carries it.
-    expect(() => map.get('not-a-property')).toThrow(TypeError);
-    expect(() => map.getAll('not-a-property')).toThrow(TypeError);
-    expect(() => map.has('not-a-property')).toThrow(TypeError);
-    expect(map.get('--missing')).toBe(undefined);
-    expect(map.getAll('--missing')).toEqual([]);
-    expect(map.has('--missing')).toBe(false);
-  });
-
-  it('iterates in the record\'s order, as name and value list', () => {
-    const view = __CreateView(0);
-    mock.answerComputedStyle = style;
-    const map = __WebCoreWasmComputedStyleMap(view);
-
-    expect([...map].map(([name, values]) => [name, values.map(String)]))
-      .toEqual([
-        ['color', ['rgb(255, 0, 0)']],
-        ['margin-top', ['0px']],
-        ['--brand', ['blue']],
-      ]);
-    expect([...map.keys()]).toEqual(['color', 'margin-top', '--brand']);
-    expect([...map.values()].map((values) => values.map(String))).toEqual([
-      ['rgb(255, 0, 0)'],
-      ['0px'],
-      ['blue'],
-    ]);
-    expect([...map.entries()]).toEqual([...map]);
-    const seen: unknown[][] = [];
-    const thisArg = { marker: true };
-    map.forEach(function(this: unknown, values, name, forEached) {
-      seen.push([name, values.map(String), forEached === map, this]);
-    }, thisArg);
-    // WebIDL's maplike order: the value, the key, then the map itself.
-    expect(seen).toEqual([
-      ['color', ['rgb(255, 0, 0)'], true, thisArg],
-      ['margin-top', ['0px'], true, thisArg],
-      ['--brand', ['blue'], true, thisArg],
-    ]);
-  });
-
-  it('is a snapshot: a later host answer does not reach a built map', () => {
-    const view = __CreateView(0);
-    mock.answerComputedStyle = style;
-    const map = __WebCoreWasmComputedStyleMap(view);
-    mock.answerComputedStyle = () => styleRecord('color', 'rgb(0, 0, 255)');
-
-    // The standard's map is [SameObject] and live; this one is one host
-    // answer, decoded once.
-    expect(String(map.get('color'))).toBe('rgb(255, 0, 0)');
-    expect(String(__WebCoreWasmComputedStyleMap(view).get('color')))
-      .toBe('rgb(0, 0, 255)');
-  });
-
-  it('answers an empty map before the first flush', () => {
-    const view = __CreateView(0);
-    const map = __WebCoreWasmComputedStyleMap(view);
-
-    expect(map.size).toBe(0);
-    expect([...map]).toEqual([]);
-    // Nothing is in it, so nothing non-custom is a valid name to it.
-    expect(() => map.get('color')).toThrow(TypeError);
   });
 });
 
