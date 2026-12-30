@@ -37,8 +37,6 @@ lazy_static = "1.5.0"
 napi = { version = "=2.10.4", default-features = false, features = ["napi4"] }
 napi-derive = "=2.9.3"
 once_cell = "1.21.4"
-parley = { version = "0.14", default-features = false, features = ["std"] }
-parley_emoji = { version = "0.14", default-features = false }
 regex = "1.13.1"
 regex-lite = "0.1"
 rustc-hash = "2.1.3"
@@ -63,6 +61,7 @@ sugar_path = "1.2.1"
 swc_core = "77.1.2"
 swc_sourcemap = "10.0.2"
 tokio = "1.53.1"
+unicode-bidi = { version = "0.3.18", default-features = false }
 url = "2.5"
 version-compare = "0.2.1"
 # The bindgen schema must match the `wasm-bindgen` CLI pinned by dotslash in

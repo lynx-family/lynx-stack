@@ -7,20 +7,17 @@
 //! The algorithm is the web reference implementation's slow path
 //! (`XTextTruncation.ts`), verified against its source, including which marker
 //! shows. All cut arithmetic runs against the line's *visible* end, matching
-//! the web's rect-derived line ranges. Retreat works at cluster granularity
+//! the web's rect-derived line ranges. Retreat works at grapheme granularity
 //! rather than the web's raw UTF-16 stepping, so a cut never splits a surrogate
 //! pair or grapheme, which deviates from the web.
 //!
 //! `text-maxlength` follows native Lynx instead: the text is cut, and its dots
-//! appended, before the paragraph is shaped, so every cut here is one of that
+//! appended, before the paragraph is analysed, so every cut here is one of that
 //! text. The web counts the lines of the uncut text.
 
-use parley::Layout;
-
-use super::style::{BlockStyle, TextOverflow};
-use crate::layout_engine::style::TextBrush;
-use crate::layout_engine::text::paragraph::content::{BoxAt, SourceMap, StyledRange};
-use crate::layout_engine::text::paragraph::shape::{self, NaturalLine, Objects};
+use super::style::TextOverflow;
+use crate::layout_engine::text::measured::{LaidOut, NaturalLine, small};
+use crate::layout_engine::text::paragraph::content::{NormalizedBlock, StyledRange};
 
 const ELLIPSIS_UNITS: u32 = 3;
 
@@ -46,22 +43,34 @@ pub(in crate::layout_engine::text::block) enum Tail {
   Truncation,
 }
 
-#[allow(clippy::too_many_arguments, reason = "one decision reads both spaces")]
+pub(in crate::layout_engine::text::block) struct Broken<'a> {
+  pub(in crate::layout_engine::text::block) view: LaidOut<'a>,
+  pub(in crate::layout_engine::text::block) block: &'a NormalizedBlock,
+  pub(in crate::layout_engine::text::block) lines: &'a [NaturalLine],
+  pub(in crate::layout_engine::text::block) content_end: u32,
+  pub(in crate::layout_engine::text::block) more_content: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(in crate::layout_engine::text::block) struct Marker {
+  pub(in crate::layout_engine::text::block) present: bool,
+  pub(in crate::layout_engine::text::block) width: Option<f32>,
+}
+
 pub(in crate::layout_engine::text::block) fn plan(
-  natural: &Layout<TextBrush>,
-  natural_lines: &[NaturalLine],
-  text: &str,
-  map: &SourceMap,
-  ranges: &[StyledRange],
-  slots: &[BoxAt],
-  style: &BlockStyle,
-  content_end: u32,
-  maxline_overflow: bool,
-  has_truncation: bool,
-  truncation_width: Option<f32>,
+  broken: &Broken<'_>,
+  overflow: TextOverflow,
+  marker: Marker,
   overflow_cut: Option<OverflowCut>,
   width: Option<f32>,
 ) -> Option<CutPlan> {
+  let &Broken {
+    view,
+    block,
+    lines: natural_lines,
+    content_end,
+    more_content,
+  } = broken;
   let last = *natural_lines.last()?;
   let dots_on_last = last
     .end_byte
@@ -69,24 +78,16 @@ pub(in crate::layout_engine::text::block) fn plan(
 
   let mut truncation_visible = false;
   let mut maxline_dots = None;
-  let maxline_cut = if maxline_overflow {
+  let maxline_cut = if more_content {
     let line_index = natural_lines.len() - 1;
-    Some(if let Some(truncation_width) = truncation_width {
+    Some(if let Some(truncation_width) = marker.width {
       if width.is_some_and(|container| truncation_width >= container) {
         last.start_unit
       } else {
         truncation_visible = true;
-        retreat_for_width(
-          natural,
-          line_index,
-          last,
-          text,
-          map,
-          slots,
-          truncation_width,
-        )
+        view.retreat_for_width(block, line_index, &last, truncation_width)
       }
-    } else if style.overflow == TextOverflow::Ellipsis {
+    } else if overflow == TextOverflow::Ellipsis {
       let units = last.end_unit - last.start_unit + dots_on_last;
       if units < ELLIPSIS_UNITS {
         maxline_dots = Some(units);
@@ -109,17 +110,18 @@ pub(in crate::layout_engine::text::block) fn plan(
 
   let cut_unit = [maxline_cut, overflow_cut].into_iter().flatten().min()?;
 
-  let cut_byte = map
-    .unit_to_byte(text, cut_unit)
+  let cut_byte = block
+    .map
+    .unit_to_byte(&block.text, cut_unit)
     .unwrap_or_else(|| content_end.max(last.start_byte));
 
   let tail = if truncation_visible {
     Tail::Truncation
-  } else if has_truncation {
+  } else if marker.present {
     Tail::None
-  } else if style.overflow == TextOverflow::Ellipsis {
+  } else if overflow == TextOverflow::Ellipsis {
     let count = maxline_dots.unwrap_or(ELLIPSIS_UNITS);
-    match (count, dots_item(ranges, cut_byte)) {
+    match (count, dots_item(&block.ranges, cut_byte)) {
       (0, _) | (_, None) => Tail::None,
       (count, Some(item)) => Tail::Dots { count, item },
     }
@@ -135,91 +137,10 @@ pub(in crate::layout_engine::text::block) fn plan(
   Some(CutPlan {
     cut_byte,
     cut_unit,
-    cut_line: u32::try_from(cut_line).expect("line count fits u32"),
+    cut_line: small(cut_line),
     tail,
     truncation_visible,
   })
-}
-
-pub(in crate::layout_engine::text::block) fn retreat_for_width(
-  natural: &Layout<TextBrush>,
-  line_index: usize,
-  line: NaturalLine,
-  text: &str,
-  map: &SourceMap,
-  slots: &[BoxAt],
-  needed: f32,
-) -> u32 {
-  let atoms = line_atoms(natural, line_index, line, text, map, slots);
-
-  let mut freed = 0.0;
-  let mut cut = line.start_unit;
-  for (removed, &(unit, advance)) in atoms.iter().rev().enumerate() {
-    freed += advance;
-    cut = unit;
-    if removed >= 1 && freed >= needed {
-      break;
-    }
-  }
-  cut
-}
-
-fn line_atoms(
-  natural: &Layout<TextBrush>,
-  line_index: usize,
-  line: NaturalLine,
-  text: &str,
-  map: &SourceMap,
-  slots: &[BoxAt],
-) -> Vec<(u32, f32)> {
-  let parley_line = natural.get(line_index).expect("the cut line is committed");
-  let objects = Objects::of(natural);
-  let mut atoms = Vec::new();
-  for run in parley_line.runs() {
-    for cluster in run.clusters() {
-      let start = cluster.text_range().start;
-      if objects.slot_at(start).is_some() {
-        continue;
-      }
-      let unit = map.byte_to_unit(text, objects.text_byte(start));
-      if unit < line.end_unit {
-        atoms.push((unit, cluster.advance()));
-      }
-    }
-  }
-  let mut line_boxes = shape::line_boxes(natural);
-  for earlier in natural.lines().take(line_index) {
-    let _ = line_boxes.on(&earlier);
-  }
-  for inline_box in line_boxes.on(&parley_line) {
-    let slot = usize::try_from(inline_box.id).expect("slot ids are table indexes");
-    let unit = slots[slot].unit;
-    if unit < line.end_unit {
-      atoms.push((unit, inline_box.width));
-    }
-  }
-  atoms.sort_unstable_by_key(|atom| atom.0);
-  atoms
-}
-
-pub(in crate::layout_engine::text::block) fn clip_boundary(
-  natural: &Layout<TextBrush>,
-  line_index: usize,
-  line: NaturalLine,
-  text: &str,
-  map: &SourceMap,
-  slots: &[BoxAt],
-  limit: f32,
-) -> u32 {
-  let atoms = line_atoms(natural, line_index, line, text, map, slots);
-  let mut advance = 0.0;
-  for &(unit, atom) in &atoms {
-    advance += atom;
-    if advance > limit {
-      return unit;
-    }
-  }
-  line.end_unit
 }
 
 pub(in crate::layout_engine::text::block) fn dots_item(

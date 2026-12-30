@@ -14,7 +14,6 @@ use std::borrow::Cow;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc as StdArc, LazyLock};
 
-use crate::layout_engine::text::FontFaceDescriptor;
 use cssparser::Parser;
 use rustc_hash::FxHashSet;
 use stylo::author_styles::AuthorStyles;
@@ -46,7 +45,7 @@ use stylo_atoms::Atom;
 use stylo_traits::ParsingMode;
 
 use crate::layout_output::EngineOutput;
-use crate::style::font_face::{DeclaredRule, FontFaceSource, FontFaces, declaration};
+use crate::style::font_face::{FontFaceChanges, FontFaces};
 use crate::tree::document::{Document, NodeId};
 use crate::tree::shadow::ShadowRootData;
 
@@ -279,36 +278,22 @@ impl StyleEngine {
     std::mem::replace(&mut self.rules_changed, false)
   }
 
-  pub(crate) fn take_declared_font_faces(
-    &mut self,
-  ) -> Vec<(DeclaredRule, FontFaceDescriptor, Vec<FontFaceSource>)> {
+  pub(crate) fn take_font_face_changes(&mut self) -> FontFaceChanges {
+    let mut changes = FontFaceChanges {
+      declared: Vec::new(),
+      removed: self.font_faces.take_removed(),
+    };
     if !std::mem::take(&mut self.font_faces.dirty) {
-      return Vec::new();
+      return changes;
     }
     let guards = rule_guards(&self.lock);
-    let invalidations = self.stylist.flush(&guards.guards());
-    Self::note_flush(&mut self.changed_position_try_names, &invalidations);
-    let mut faces = Vec::new();
-    let mut declared = Vec::new();
     for (data, origin) in self.stylist.iter_extra_data_origins() {
       for (rule, _) in data.font_faces.iter() {
-        if self
-          .font_faces
-          .declared
-          .iter()
-          .any(|seen| Arc::ptr_eq(seen, rule))
-        {
-          continue;
-        }
-        declared.push(rule.clone());
-        if let Some((face, sources)) = declaration(rule.read_with(guards.for_origin(origin))) {
-          faces.push((rule.clone(), face, sources));
-        }
+        let read = rule.read_with(guards.for_origin(origin));
+        changes.declared.extend(self.font_faces.declare(rule, read));
       }
     }
-    drop(guards);
-    self.font_faces.declared.extend(declared);
-    faces
+    changes
   }
 
   pub(crate) fn lock(&self) -> StdArc<SharedRwLock> {
@@ -808,6 +793,7 @@ impl StyleEngine {
     let invalidations = self.stylist.flush(&guards.guards());
     drop(guards);
     Self::note_flush(&mut self.changed_position_try_names, &invalidations);
+    self.font_faces.dirty = true;
     self.rules_changed = true;
     StyleInvalidation::Rematch
   }
@@ -944,7 +930,6 @@ impl Document {
     let result = change(self.style_engine_mut());
     let root = self.document_element().id();
     self.mark_subtree_dirty(root);
-    self.declare_font_faces();
     result
   }
 }

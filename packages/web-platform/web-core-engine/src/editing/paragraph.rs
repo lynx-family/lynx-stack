@@ -12,26 +12,26 @@
 //! formatting context, or for any other element the anonymous block box
 //! around its loose text ([`crate::tree::anonymous`]).
 //!
-//! White space a paragraph collapses, the edges of an inline box and a
-//! truncation tail all move layout bytes away from the value's. The value's
+//! White space a paragraph collapses, the character that stands for an atomic
+//! box and a truncation tail all move layout bytes away from the value's. The value's
 //! UTF-16 units are the paragraph's source units, because the paragraph is
 //! built from the host's text children in content-walk order, so every
 //! conversion goes through the paragraph's own source map ([`OffsetMap`]). A
 //! selectable element's selection text is its paragraph's source text, so
 //! the same conversions serve it.
 
-use crate::layout_engine::text::paragraph::OffsetMap;
 use euclid::default::{Point2D, Vector2D};
-use parley::{Cursor, Layout, Selection};
 
-use super::ByteSelection;
 use super::offsets::{byte_of_unit_floor, unit_of_byte};
+use super::{ByteSelection, CaretRange};
+use crate::layout::StyleView;
 use crate::layout::paragraph::{establishes_paragraph, generated_content};
-use crate::layout::{StyleView, TextBrush};
+use crate::layout_engine::text::paragraph::OffsetMap;
+use crate::layout_engine::text::{Affinity, Caret, LaidOut};
 use crate::tree::document::{Document, NodeId};
 
 pub(crate) struct EditableParagraph<'a> {
-  pub(crate) layout: &'a Layout<TextBrush>,
+  pub(crate) laid_out: LaidOut<'a>,
   pub(crate) map: OffsetMap<'a>,
   pub(crate) origin: Point2D<f32>,
   pub(crate) shows_value: bool,
@@ -58,35 +58,34 @@ impl EditableParagraph<'_> {
     Some(byte_of_unit_floor(value, unit as usize))
   }
 
-  pub(crate) fn place(&self, value: &str, selection: ByteSelection) -> Option<Selection> {
+  fn caret(&self, byte: usize, affinity: Affinity) -> Caret {
+    self
+      .laid_out
+      .caret(u32::try_from(byte).unwrap_or(u32::MAX), affinity)
+  }
+
+  pub(crate) fn place(&self, value: &str, selection: ByteSelection) -> Option<CaretRange> {
     let anchor = self.layout_byte(value, selection.anchor)?;
     let focus = self.layout_byte(value, selection.focus)?;
-    Some(Selection::new(
-      Cursor::from_byte_index(self.layout, anchor, selection.affinity),
-      Cursor::from_byte_index(self.layout, focus, selection.affinity),
-    ))
+    Some(CaretRange {
+      anchor: self.caret(anchor, selection.affinity),
+      focus: self.caret(focus, selection.affinity),
+    })
   }
 
-  pub(crate) fn place_clamped(&self, value: &str, selection: ByteSelection) -> Selection {
-    Selection::new(
-      Cursor::from_byte_index(
-        self.layout,
-        self.layout_byte_clamped(value, selection.anchor),
-        selection.affinity,
-      ),
-      Cursor::from_byte_index(
-        self.layout,
-        self.layout_byte_clamped(value, selection.focus),
-        selection.affinity,
-      ),
-    )
+  pub(crate) fn place_clamped(&self, value: &str, selection: ByteSelection) -> CaretRange {
+    let place = |byte| self.caret(self.layout_byte_clamped(value, byte), selection.affinity);
+    CaretRange {
+      anchor: place(selection.anchor),
+      focus: place(selection.focus),
+    }
   }
 
-  pub(crate) fn read(&self, value: &str, selection: &Selection) -> Option<ByteSelection> {
+  pub(crate) fn read(&self, value: &str, selection: &CaretRange) -> Option<ByteSelection> {
     Some(ByteSelection {
-      anchor: self.value_byte(value, selection.anchor().index())?,
-      focus: self.value_byte(value, selection.focus().index())?,
-      affinity: selection.focus().affinity(),
+      anchor: self.value_byte(value, selection.anchor.byte as usize)?,
+      focus: self.value_byte(value, selection.focus.byte as usize)?,
+      affinity: selection.focus.affinity,
     })
   }
 }
@@ -117,7 +116,7 @@ impl Document {
       && generated_content(self.get(host)?).is_none()
       && view.sources.iter().all(|&source| source == host);
     Some(EditableParagraph {
-      layout: view.layout,
+      laid_out: view.view,
       map: view.map,
       origin: self.paragraph_origin(host, node),
       shows_value,

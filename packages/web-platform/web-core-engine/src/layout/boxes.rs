@@ -232,7 +232,6 @@ impl Document {
 #[cfg(test)]
 #[allow(clippy::float_cmp)]
 mod tests {
-  use crate::layout_engine::text::FontBlob;
   use euclid::default::{Point2D, Rect, Size2D, Vector2D};
 
   use super::FixedContainingBlock;
@@ -342,9 +341,6 @@ mod tests {
                    .atom { width: 15px; height: 10px; }"),
     );
     doc.define_lynx_text("text");
-    doc.dom.register_fonts(FontBlob::from_static(include_bytes!(
-      "../../tests/fixtures/Ahem.ttf"
-    )));
     let text = doc.el(doc.root, "text");
     let run = doc.dom.create_text_node("aa");
     doc.dom.append_child(text, run);

@@ -491,12 +491,7 @@ mod tests {
   }
 
   fn paragraph(content: &str) -> (LynxDocument, crate::link::NodeId) {
-    const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
     let mut document = document();
-    assert_eq!(
-      document.register_fonts_as(crate::link::FontBlob::from_static(AHEM), "Ahem"),
-      1
-    );
     let text = child(
       &mut document,
       "text",
@@ -755,12 +750,7 @@ mod tests {
   }
 
   fn verbatim_paragraph(content: &str) -> (LynxDocument, crate::link::NodeId) {
-    const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
     let mut document = document();
-    assert_eq!(
-      document.register_fonts_as(crate::link::FontBlob::from_static(AHEM), "Ahem"),
-      1
-    );
     let text = child(
       &mut document,
       "text",
@@ -1236,12 +1226,7 @@ mod tests {
 
   #[test]
   fn get_text_bounding_rect_answers_one_box_per_line_in_viewport_coordinates() {
-    const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
     let mut document = document();
-    assert_eq!(
-      document.register_fonts_as(crate::link::FontBlob::from_static(AHEM), "Ahem"),
-      1
-    );
     let text = child(
       &mut document,
       "text",
@@ -1528,11 +1513,6 @@ mod tests {
   fn selectable_paragraph(
     mut document: LynxDocument,
   ) -> (LynxDocument, crate::link::NodeId, crate::link::NodeId) {
-    const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
-    assert_eq!(
-      document.register_fonts_as(crate::link::FontBlob::from_static(AHEM), "Ahem"),
-      1
-    );
     let text = child(
       &mut document,
       "text",
@@ -1709,17 +1689,8 @@ mod tests {
   }
 
   #[test]
-  #[expect(
-    clippy::too_many_lines,
-    reason = "one scenario over the selection, its boxes and both handles"
-  )]
   fn set_text_selection_selects_between_two_points_and_answers_boxes_and_handles() {
-    const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
     let mut document = document();
-    assert_eq!(
-      document.register_fonts_as(crate::link::FontBlob::from_static(AHEM), "Ahem"),
-      1
-    );
     let text = child(
       &mut document,
       "text",
@@ -1823,9 +1794,7 @@ mod tests {
 
   #[test]
   fn set_text_selection_collapses_or_leaves_the_selection_of_a_focused_text() {
-    const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
     let mut document = document();
-    document.register_fonts_as(crate::link::FontBlob::from_static(AHEM), "Ahem");
     let text = child(
       &mut document,
       "text",
@@ -1871,9 +1840,7 @@ mod tests {
 
   #[test]
   fn set_text_selection_selects_nothing_when_a_point_is_on_the_truncation_marker() {
-    const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
     let mut document = document();
-    document.register_fonts_as(crate::link::FontBlob::from_static(AHEM), "Ahem");
     let text = child(
       &mut document,
       "text",

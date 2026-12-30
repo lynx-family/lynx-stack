@@ -18,15 +18,12 @@
 
 use std::sync::{Arc, Mutex};
 
-use crate::layout_engine::text::FontBlob;
 use euclid::default::Vector2D;
 
 use crate::event::{ElementEvent, EventDetail, EventPhase};
 use crate::test_common::{Doc, device};
 use crate::tree::custom::CustomElement;
 use crate::tree::document::{Document, NodeId};
-
-const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
 
 const ROWS: usize = 20;
 const ROW_HEIGHT: f32 = 20.0;
@@ -84,7 +81,6 @@ impl Page {
              .label {{ font-size: {ROW_HEIGHT}px; }}
              {extra}"
     ));
-    assert_eq!(doc.dom.register_fonts(FontBlob::from_static(AHEM)), 1);
     define(&mut doc.dom);
     let root = doc.root;
     let scroller = doc.el(root, &format!("{scroller_tag}#scroller.scroller"));
@@ -360,7 +356,6 @@ fn an_auto_box_outside_every_scroller_follows_the_viewport() {
                 contain-intrinsic-size: 100px 20px; }
          .label { font-size: 20px; }",
   );
-  assert_eq!(doc.dom.register_fonts(FontBlob::from_static(AHEM)), 1);
   let root = doc.root;
   let far = doc.el(root, "view.far");
   let label = doc.el(far, "text.label");
@@ -458,7 +453,6 @@ fn a_transformed_ancestor_moves_the_relevance_test_with_it() {
                contain-intrinsic-size: 200px 20px; }
          .label { font-size: 20px; }",
   );
-  assert_eq!(doc.dom.register_fonts(FontBlob::from_static(AHEM)), 1);
   let root = doc.root;
   let mover = doc.el(root, "view.mover");
   let cv = doc.el(mover, "view.cv");
@@ -515,7 +509,6 @@ fn a_document_with_no_auto_box_is_untouched_by_the_pass() {
     "page { display: flex; width: 200px; height: 100px; font-family: Ahem; }
          .plain { display: flex; width: 50px; height: 400px; }",
   );
-  assert_eq!(doc.dom.register_fonts(FontBlob::from_static(AHEM)), 1);
   let root = doc.root;
   let plain = doc.el(root, "view.plain");
   assert!(!doc.dom.layout_with_relevance());
@@ -1018,7 +1011,6 @@ impl Remembered {
                         content-visibility: auto; {containment} }}
              .tall {{ font-size: {TALL}px; }}"
     ));
-    assert_eq!(doc.dom.register_fonts(FontBlob::from_static(AHEM)), 1);
     let root = doc.root;
     let scroller = doc.el(root, "view.scroller");
     doc.el(scroller, "view.spacer");
@@ -1130,7 +1122,6 @@ fn flat_doc() -> Doc {
                  contain-intrinsic-height: auto {ESTIMATE}px; }}
          .tall {{ font-size: {TALL}px; }}"
   ));
-  assert_eq!(doc.dom.register_fonts(FontBlob::from_static(AHEM)), 1);
   doc
 }
 
@@ -1385,7 +1376,6 @@ fn a_top_layer_auto_box_is_relevant_wherever_it_is() {
                   contain-intrinsic-size: 100px 20px; }
          .label { font-size: 20px; }",
   );
-  assert_eq!(doc.dom.register_fonts(FontBlob::from_static(AHEM)), 1);
   let root = doc.root;
   let dialog = doc.el(root, "dialog");
   let label = doc.el(dialog, "text.label");
@@ -1429,7 +1419,6 @@ fn a_focused_descendant_keeps_an_offscreen_auto_box_relevant() {
                  contain-intrinsic-size: 100px 20px; }
          .editor { font-size: 20px; }",
   );
-  assert_eq!(doc.dom.register_fonts(FontBlob::from_static(AHEM)), 1);
   let root = doc.root;
   let card = doc.el(root, "view.card");
   let editor = doc.el(card, "view.editor");

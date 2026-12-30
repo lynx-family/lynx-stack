@@ -3,13 +3,13 @@
 // LICENSE file in the root directory of this source tree.
 
 //! Ways to state a document that only tests and the layout benchmarks use: a
-//! style attribute as text, a font under its own names, a replaced box of a
-//! given size, a leaf of given metrics, and what a paragraph measured.
+//! style attribute as text, a replaced box of a given size, a leaf of given
+//! metrics, and what a paragraph measured.
 //!
 //! The runtime reaches the same state from other inputs (declarations it has
-//! split, fonts it names, pictures that loaded), so none of this is in its
-//! build: the module exists under `cfg(test)` and under the
-//! `layout-test-utils` feature, which the benchmarks turn on.
+//! split, pictures that loaded), so none of this is in its build: the module
+//! exists under `cfg(test)` and under the `layout-test-utils` feature, which
+//! the benchmarks turn on.
 
 use std::sync::Arc;
 
@@ -17,7 +17,6 @@ use std::sync::Arc;
 use crate::layout_engine::compute::LeafMetrics;
 use crate::layout_engine::compute::NaturalSize;
 use crate::layout_engine::geometry::Size;
-use crate::layout_engine::text::{FontBlob, TextContext};
 
 use crate::layout::paragraph::TextStore;
 use crate::render::picture::PictureKey;
@@ -27,18 +26,6 @@ use crate::tree::node::Node;
 impl Document {
   pub fn set_inline_style(&mut self, id: NodeId, css: &str) {
     self.set_attribute(id, "style", css);
-  }
-
-  pub fn register_fonts(&mut self, data: FontBlob) -> usize {
-    let context = self
-      .layout_state_mut()
-      .text_context
-      .get_or_insert_with(|| Box::new(TextContext::new()));
-    let registered = context.register_fonts(data);
-    if registered != 0 {
-      self.invalidate_layout_all();
-    }
-    registered
   }
 
   #[must_use]

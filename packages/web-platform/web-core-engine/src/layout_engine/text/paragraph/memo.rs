@@ -7,10 +7,16 @@
 //!
 //! A container asks one paragraph several constraints per pass, and only the
 //! committed one is what the host reads. The memo answers a repeated question
-//! without re-entering parley and records the committed constraint so a probe
+//! without breaking lines again and records the committed constraint so a probe
 //! that moved the retained layout can be undone. The consumer owns the layout
 //! and the result; this owns only the bookkeeping, so every paragraph consumer
 //! runs the same probe/commit protocol over it.
+//!
+//! A retained layout is stale when the size of an atomic box or the
+//! measurements of a font have changed since its lines were broken. It is then
+//! no answer to any constraint, and the next layout breaks lines again. Until
+//! then the consumer keeps it, because the document reads committed text
+//! between such a change and the next layout.
 
 use crate::layout_engine::geometry::Size;
 use crate::layout_engine::text::TextContext;
@@ -71,7 +77,7 @@ pub(in crate::layout_engine::text) struct BreakMemo {
   measured: [Option<MeasuredBreak>; MEASURED_BREAKS as usize],
   next_measured: u8,
   committed: Option<BlockConstraint>,
-  boxes_dirty: bool,
+  stale: bool,
   min_content: Option<MinContent>,
   #[cfg(any(test, feature = "layout-test-utils"))]
   breaks: u32,
@@ -83,7 +89,7 @@ impl BreakMemo {
       measured: [None; MEASURED_BREAKS as usize],
       next_measured: 0,
       committed: None,
-      boxes_dirty: false,
+      stale: false,
       min_content: None,
       #[cfg(any(test, feature = "layout-test-utils"))]
       breaks: 0,
@@ -137,12 +143,8 @@ impl BreakMemo {
     self.min_content = None;
   }
 
-  pub(in crate::layout_engine::text) const fn mark_boxes_dirty(&mut self) {
-    self.boxes_dirty = true;
-  }
-
-  pub(in crate::layout_engine::text) const fn boxes_dirty(&self) -> bool {
-    self.boxes_dirty
+  pub(in crate::layout_engine::text) const fn mark_stale(&mut self) {
+    self.stale = true;
   }
 
   pub(in crate::layout_engine::text) fn holds(
@@ -151,11 +153,11 @@ impl BreakMemo {
     fits_from: Option<f32>,
     constraint: BlockConstraint,
   ) -> bool {
-    !self.boxes_dirty && retained.is_some_and(|retained| retained.answers(fits_from, constraint))
+    !self.stale && retained.is_some_and(|retained| retained.answers(fits_from, constraint))
   }
 
   pub(in crate::layout_engine::text) const fn begin_break(&mut self) {
-    self.boxes_dirty = false;
+    self.stale = false;
     #[cfg(any(test, feature = "layout-test-utils"))]
     {
       self.breaks += 1;
@@ -185,7 +187,7 @@ impl BreakMemo {
     let Some(committed) = self.committed else {
       return false;
     };
-    self.boxes_dirty || retained.is_none_or(|retained| retained != committed)
+    self.stale || retained.is_none_or(|retained| retained != committed)
   }
 
   pub(in crate::layout_engine::text) fn min_content(&self, indent: f32) -> Option<f32> {

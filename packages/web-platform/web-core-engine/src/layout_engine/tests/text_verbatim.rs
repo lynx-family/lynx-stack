@@ -3,9 +3,9 @@
 // LICENSE file in the root directory of this source tree.
 
 //! The Lynx `<text>` block's verbatim white space (`BlockStyle::processing`):
-//! native Lynx's no-processing text, on Ahem geometry.
+//! native Lynx's no-processing text, on em squares.
 //!
-//! Ahem at `font_size` 10: every glyph, the space included, advances 10px,
+//! `EmSquares` at `font_size` 10: every character, the space included, is 10px wide,
 //! and a line is 10 tall. Every native backend hands a `<text>`'s string to
 //! its platform engine unchanged (`lynx/core/renderer/dom/fiber/
 //! raw_text_element.cc:16-46`, Android `BaseTextShadowNode.java:494-498`, iOS
@@ -19,13 +19,13 @@ use stylo::values::computed::font::{
 };
 
 use crate::layout_engine::geometry::Size;
+use crate::layout_engine::text::TextContext;
 use crate::layout_engine::text::block::{
   BlockConstraint, BlockStyle, InlineBoxSpec, InlineItem, PlacedBox, RunStyle, TextAlign,
   TextBlock, TextOverflow, TextRunItem, TextSecurity, TextWrap, VerticalAlign, WhiteSpaceCollapse,
 };
-use crate::layout_engine::text::{FontBlob, TextContext};
+use crate::layout_engine::text::measured::EmSquares;
 
-const AHEM: &[u8] = include_bytes!("../../../tests/fixtures/Ahem.ttf");
 const EPSILON: f32 = 0.01;
 
 fn assert_close(actual: f32, expected: f32) {
@@ -36,9 +36,7 @@ fn assert_close(actual: f32, expected: f32) {
 }
 
 fn text_context() -> TextContext {
-  let mut context = TextContext::new();
-  assert_eq!(context.register_fonts(FontBlob::from_static(AHEM)), 1);
-  context
+  TextContext::new(Box::new(EmSquares))
 }
 
 fn ahem() -> RunStyle {

@@ -14,7 +14,9 @@
 //! `Document::sheet_rule` and `Document::box_model`, with the types they answer,
 //! are here for what the runtime answers an inspector.
 
-pub use crate::layout_engine::text::{FontBlob, FontFaceId};
+pub use crate::layout_engine::text::measured::{
+  FontDescription, FontMetrics, FontSlant, TextMeasurer,
+};
 pub use euclid::default::{Point2D, Rect, Size2D, Vector2D};
 pub use stylo;
 pub use stylo_dom::ElementState;
@@ -36,7 +38,7 @@ pub use crate::style::engine::{
   CssDeclaration, CssKeyframe, CssRule, MountedSheet, ShadowSheet, StylesheetOrigin,
   UserAgentStylesheet,
 };
-pub use crate::style::font_face::{FallbackFontRequest, FontFaceSource};
+pub use crate::style::font_face::{DeclaredFontFace, FontFaceChanges, FontFaceId, FontFaceSource};
 pub use crate::style::matched::{
   MatchedDeclaration, MatchedRule, MatchedSelector, MatchedStyles, SheetRule,
 };

@@ -18,7 +18,9 @@ const GREEN: [u8; 3] = [0, 128, 0];
 const RED: [u8; 3] = [255, 0, 0];
 
 fn document() -> TestDocument {
-  Document::new(device(800.0, 600.0), "page")
+  let mut document = Document::new(device(800.0, 600.0), "page");
+  document.set_text_measurer(Box::new(crate::layout_engine::text::measured::EmSquares));
+  document
 }
 
 fn rgb([red, green, blue]: [u8; 3]) -> AbsoluteColor {

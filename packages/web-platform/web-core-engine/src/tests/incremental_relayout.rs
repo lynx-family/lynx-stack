@@ -106,6 +106,7 @@ fn doc() -> Document {
     ),
     "page",
   );
+  doc.set_text_measurer(Box::new(crate::layout_engine::text::measured::EmSquares));
   doc.define("text", Box::new(TextKind));
   doc.add_stylesheet(CSS, StylesheetOrigin::Author);
   doc

@@ -153,7 +153,9 @@ mod tests {
   use crate::lynx::{LynxDocument, PageConfig, Viewport};
 
   fn new_document(components: &Components) -> LynxDocument {
-    components.new_document(Viewport::new(393.0, 727.0), PageConfig::default())
+    let mut document = components.new_document(Viewport::new(393.0, 727.0), PageConfig::default());
+    document.set_text_measurer(Box::new(crate::layout_engine::text::measured::EmSquares));
+    document
   }
 
   #[test]

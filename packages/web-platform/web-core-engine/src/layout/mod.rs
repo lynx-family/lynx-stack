@@ -26,12 +26,12 @@ pub(crate) mod boxes;
 pub(crate) mod committed_box;
 mod hoisted;
 mod host;
-mod host_fonts;
 pub(crate) mod inline_flow;
 pub(crate) mod paragraph;
 pub(crate) mod relevance;
 mod style;
 pub(crate) mod text_block;
+pub(crate) mod text_families;
 mod text_paint;
 mod text_runs;
 
@@ -40,9 +40,9 @@ use std::sync::LazyLock;
 pub(crate) use crate::layout_engine::compute::NaturalSize;
 pub(crate) use crate::layout_engine::geometry::{Edges, Size};
 use crate::layout_engine::invalidate::is_relayout_boundary;
-pub(crate) use crate::layout_engine::style::TextBrush;
 use crate::layout_engine::style::{CoreStyle, PositionProperty};
-use crate::layout_engine::text::TextContext;
+use crate::layout_engine::text::paragraph::{RunStyle, used_line_height};
+use crate::layout_engine::text::{TextContext, TextMeasurer};
 pub use crate::layout_engine::tree::Layout;
 use crate::layout_engine::tree::LayoutSlot;
 use euclid::default::{Point2D, Rect, Size2D, Vector2D};
@@ -53,7 +53,7 @@ use stylo::servo_arc::Arc;
 pub use self::boxes::FixedContainingBlock;
 pub(crate) use self::host::lays_out_as_empty_leaf;
 pub(crate) use self::style::{
-  DisplayMode, StyleView, box_parent, converts_tail_color, display_mode,
+  DisplayMode, StyleView, TextRunView, box_parent, converts_tail_color, display_mode,
   establishes_absolute_containing_block, establishes_fixed_containing_block, generates_no_box,
   inline_truncation_changed, is_auto_content_visibility, paragraph_limits_changed,
   reads_percentage_basis, skips_contents,
@@ -282,24 +282,43 @@ impl Document {
     self.images.knows(source)
   }
 
-  pub fn text_context_mut(&mut self) -> &mut TextContext {
-    let state = self.layout_state_mut();
-    state.own_font_waits(None);
-    state
-      .text_context
-      .get_or_insert_with(|| Box::new(TextContext::new()))
+  pub fn set_text_measurer(&mut self, measurer: Box<dyn TextMeasurer>) {
+    self
+      .layout_state_mut()
+      .set_text_context(TextContext::new(measurer));
   }
 
-  pub fn set_default_font_family(&mut self, family: &str) -> bool {
-    let context = self
-      .layout_state_mut()
-      .text_context
-      .get_or_insert_with(|| Box::new(TextContext::new()));
-    let configured = context.set_default_font_family(family);
-    if configured {
-      self.invalidate_layout_all();
+  #[must_use]
+  pub fn used_line_height(&self, id: NodeId) -> Option<f32> {
+    let context = self.layout_state().text_context()?;
+    let style = StyleView::try_of(self.get(id)?)?;
+    let style = RunStyle::from_run_style(&TextRunView::from_values(style.values()));
+    Some(used_line_height(context, &style))
+  }
+
+  pub fn fonts_changed(&mut self, families: &[&str]) {
+    let (tree, state) = self.layout_parts();
+    let Some(context) = state.text_context() else {
+      return;
+    };
+    context.fonts_changed(families);
+    let mut changed: Vec<NodeId> = if families.is_empty() {
+      tree.ids().collect()
+    } else {
+      state
+        .text_naming(families)
+        .into_iter()
+        .filter_map(|key| tree.id_at_arena_key(key))
+        .collect()
+    };
+    changed.retain(|&id| {
+      state
+        .text_store_mut(id)
+        .is_some_and(|store| store.fonts_changed(families))
+    });
+    for id in changed {
+      self.invalidate_layout(id);
     }
-    configured
   }
 
   #[must_use]
@@ -402,7 +421,7 @@ impl Document {
 
   #[must_use]
   pub fn paragraph_line_count(&self, id: NodeId) -> Option<usize> {
-    Some(self.committed_paragraph(id)?.painted()?.line_count)
+    Some(self.committed_paragraph(id)?.painted()?.line_count())
   }
 
   #[must_use]
@@ -781,12 +800,6 @@ impl Document {
     }
     paragraph
   }
-
-  pub(crate) fn invalidate_layout_all(&mut self) {
-    self.layout_state_mut().clear_all_layout_caches();
-    self.clear_relayout_roots();
-    self.mark_layout_dirty(true);
-  }
 }
 
 pub(crate) struct ContainingBlockChain<'a> {
@@ -887,7 +900,7 @@ impl<'a> Iterator for ContainingBlockChain<'a> {
 mod tests {
   use std::mem::size_of;
 
-  use crate::layout_engine::text::FontBlob;
+  use crate::layout_engine::text::measured::EmSquares;
   use stylo::invalidation::element::restyle_hints::RestyleHint;
 
   use super::*;
@@ -1149,8 +1162,6 @@ mod tests {
     assert!(!document.document_element().needs_style_flush());
   }
 
-  const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
-
   #[test]
   fn a_lynx_text_element_is_a_paragraph_whatever_its_display_computes_to() {
     use stylo::values::computed::Display;
@@ -1163,7 +1174,7 @@ mod tests {
              x-para { display: grid; }",
       StylesheetOrigin::Author,
     );
-    assert_eq!(document.register_fonts(FontBlob::from_static(AHEM)), 1);
+    document.set_text_measurer(Box::new(EmSquares));
     let root = document.document_element().id();
     let paragraph = document.create_element("x-para");
     document.append_child(root, paragraph);
@@ -1206,7 +1217,7 @@ mod tests {
              .label { font-size: 10cqw; }",
       StylesheetOrigin::Author,
     );
-    assert_eq!(document.register_fonts(FontBlob::from_static(AHEM)), 1);
+    document.set_text_measurer(Box::new(EmSquares));
     let root = document.document_element().id();
     let query = document.create_element("view");
     document.add_class(query, "query");
@@ -1245,7 +1256,7 @@ mod tests {
              .item { display: flex; width: 50cqw; height: 5px; }",
       StylesheetOrigin::Author,
     );
-    assert_eq!(document.register_fonts(FontBlob::from_static(AHEM)), 1);
+    document.set_text_measurer(Box::new(EmSquares));
     let root = document.document_element().id();
     let query = document.create_element("text");
     document.add_class(query, "query");
@@ -1458,8 +1469,6 @@ mod tests {
   }
 
   fn label_document_parts(text: &str, width: f32) -> (Document, NodeId, NodeId) {
-    const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
-
     let mut document: Document = Document::new(crate::tree::document::tests::device(), "page");
     crate::test_common::define_lynx_text(&mut document, "text");
     document.add_stylesheet(
@@ -1469,7 +1478,7 @@ mod tests {
       ),
       StylesheetOrigin::Author,
     );
-    assert_eq!(document.register_fonts(FontBlob::from_static(AHEM)), 1);
+    document.set_text_measurer(Box::new(EmSquares));
     let root = document.document_element().id();
     let label = document.create_element("text");
     document.add_class(label, "label");
@@ -2676,12 +2685,7 @@ mod tests {
   fn display_none_drops_text_store_immediately_and_relayouts_when_shown() {
     let mut doc: Document = Document::new(crate::tree::document::tests::device(), "page");
     crate::test_common::define_lynx_text(&mut doc, "text");
-    assert_eq!(
-      doc.register_fonts(FontBlob::from_static(include_bytes!(
-        "../../tests/fixtures/Ahem.ttf"
-      ))),
-      1
-    );
+    doc.set_text_measurer(Box::new(EmSquares));
     doc.add_stylesheet(
       "page { display: flex; flex-direction: column; width: 200px; height: 200px;
                     font-family: Ahem; font-size: 20px; }
@@ -2727,12 +2731,7 @@ mod tests {
   fn content_visibility_hidden_drops_text_store_immediately_and_relayouts_when_visible() {
     let mut doc: Document = Document::new(crate::tree::document::tests::device(), "page");
     crate::test_common::define_lynx_text(&mut doc, "text");
-    assert_eq!(
-      doc.register_fonts(FontBlob::from_static(include_bytes!(
-        "../../tests/fixtures/Ahem.ttf"
-      ))),
-      1
-    );
+    doc.set_text_measurer(Box::new(EmSquares));
     doc.add_stylesheet(
       "page { display: flex; flex-direction: column; width: 200px; height: 200px;
                     font-family: Ahem; font-size: 20px; }
@@ -2791,12 +2790,7 @@ mod tests {
   fn active_editing_host_is_protected_under_content_visibility_hidden_until_blur() {
     let mut doc: Document = Document::new(crate::tree::document::tests::device(), "page");
     crate::test_common::define_lynx_text(&mut doc, "text");
-    assert_eq!(
-      doc.register_fonts(FontBlob::from_static(include_bytes!(
-        "../../tests/fixtures/Ahem.ttf"
-      ))),
-      1
-    );
+    doc.set_text_measurer(Box::new(EmSquares));
     doc.add_stylesheet(
       "page { display: flex; flex-direction: column; width: 200px; height: 200px;
                     font-family: Ahem; font-size: 20px; }
@@ -2862,12 +2856,7 @@ mod tests {
     let mut doc: Document = Document::new(crate::tree::document::tests::device(), "page");
     doc.set_viewport(200.0, 40.0);
     crate::test_common::define_lynx_text(&mut doc, "text");
-    assert_eq!(
-      doc.register_fonts(FontBlob::from_static(include_bytes!(
-        "../../tests/fixtures/Ahem.ttf"
-      ))),
-      1
-    );
+    doc.set_text_measurer(Box::new(EmSquares));
     doc.add_stylesheet(
       "page { display: flex; width: 200px; height: 40px; font-family: Ahem; }
              .scroller { display: flex; flex-direction: column; width: 200px; height: 40px;

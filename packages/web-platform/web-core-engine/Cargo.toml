@@ -17,11 +17,9 @@ layout-test-utils = []
 app_units = { workspace = true }
 cssparser = { workspace = true }
 euclid = { workspace = true }
-icu_properties = { workspace = true }
+icu_properties = { workspace = true, features = ["unicode_bidi"] }
 icu_segmenter = { workspace = true }
 kurbo = { workspace = true }
-parley = { workspace = true }
-parley_emoji = { workspace = true }
 regex-lite = { workspace = true }
 rustc-hash = { workspace = true }
 selectors = { workspace = true }
@@ -33,6 +31,7 @@ stylo = { workspace = true }
 stylo_atoms = { workspace = true }
 stylo_dom = { workspace = true }
 stylo_traits = { workspace = true }
+unicode-bidi = { workspace = true }
 url = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

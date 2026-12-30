@@ -8,9 +8,9 @@
 //! The reference is web-core, not native Lynx: where the two disagree these
 //! tests follow the browser the `.web.bundle` runs in today. The original
 //! assertion is a whole-page screenshot diff, which is not portable, so each
-//! replica splits it into geometry, which this file asserts against the
-//! vendored Ahem face (an advance is exactly glyph count times font size), and
-//! paint, which the browser does and nothing here covers.
+//! replica splits it into geometry, which this file asserts with characters
+//! one em wide (`EmSquares`), and paint, which the browser does and nothing
+//! here covers.
 //!
 //! There is one deliberate exception. The truncation marker `text-maxline` and
 //! `text-maxlength` append is gated on `text-overflow: ellipsis` here, while
@@ -31,8 +31,9 @@
 //! collapsing keep asserting it, ignored as DEVIATIONs, and a companion
 //! asserts what the engine renders.
 
-// Ahem and explicit line heights have exact metrics, so the geometry these
-// replicas assert is compared exactly; glyph counts convert to advances.
+// Em squares and explicit line heights have exact metrics, so the geometry
+// these replicas assert is compared exactly; character counts convert to
+// advances.
 #![allow(clippy::float_cmp, clippy::cast_precision_loss, clippy::similar_names)]
 
 use crate::link::NodeId;
@@ -41,29 +42,13 @@ use crate::link::stylo::properties::PropertyId;
 use crate::link::stylo::values::computed::{ColorPropertyValue, Display};
 
 use super::test_support::{
-  TestDocument as _, child, display, element_under, style_of, with_config,
+  TestDocument as _, child, display, document, element_under, style_of, with_config,
 };
 use super::{LynxDocument, PageConfig};
-
-const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
 
 const TEXT_ATTRIBUTE: &str = "text";
 
 const IMAGE_SRC: &str = "/tests/fixtures/resources/inline-image.png";
-
-fn ahem_document() -> LynxDocument {
-  ahem_document_with(PageConfig::default())
-}
-
-fn ahem_document_with(config: PageConfig) -> LynxDocument {
-  let mut document = with_config(config);
-  assert_eq!(
-    document.register_fonts_as(crate::link::FontBlob::from_static(AHEM), "Ahem"),
-    1
-  );
-  assert!(document.set_default_font_family("Ahem"));
-  document
-}
 
 fn computed(document: &LynxDocument, element: NodeId, property: &str) -> String {
   let id = PropertyId::parse_enabled_for_all_content(property)
@@ -123,7 +108,7 @@ fn placement(document: &LynxDocument, id: NodeId) -> Option<(f32, f32, f32)> {
 
 #[test]
 fn a_text_attribute_on_a_text_element_carries_the_paragraph_s_run() {
-  let mut document = ahem_document();
+  let mut document = document();
   let text = child(&mut document, "text", "font-size: 24px; color: blue");
   document.set_attribute(text, TEXT_ATTRIBUTE, "hello world");
   literal(&mut document, text, " ");
@@ -138,7 +123,7 @@ fn a_text_attribute_on_a_text_element_carries_the_paragraph_s_run() {
 
 #[test]
 fn a_view_child_of_a_text_is_one_atomic_inline_box_laid_out_on_its_own() {
-  let mut document = ahem_document();
+  let mut document = document();
   let text = child(&mut document, "text", "");
   let view = element_under(
     &mut document,
@@ -184,7 +169,7 @@ fn a_view_child_of_a_text_is_one_atomic_inline_box_laid_out_on_its_own() {
 fn a_container_nested_inside_an_inline_atom_sizes_itself_without_re_entering_the_line() {
   const BOX: &str = "width: 50px; height: 20px; border: 1px solid red";
 
-  let mut document = ahem_document();
+  let mut document = document();
   let text = child(&mut document, "text", "");
   let outer = element_under(
     &mut document,
@@ -241,7 +226,7 @@ fn a_text_nested_in_a_text_is_an_inline_run_that_scopes_only_its_own_colour() {
   const PARAGRAPH: &str = "width: 600px; font-size: 24px; font-weight: bold";
   const RED: &str = "font-size: 24px; color: red";
 
-  let mut document = ahem_document();
+  let mut document = document();
   let text = child(&mut document, "text", PARAGRAPH);
   literal(&mut document, text, "\n    I am bold\n    ");
   let nested = element_under(&mut document, text, "text", RED);
@@ -279,7 +264,7 @@ fn a_nested_text_run_keeps_the_markup_s_newlines_in_a_text() {
   const PARAGRAPH: &str = "width: 600px; font-size: 24px; font-weight: bold";
   const RED: &str = "font-size: 24px; color: red";
 
-  let mut document = ahem_document();
+  let mut document = document();
   let text = child(&mut document, "text", PARAGRAPH);
   literal(&mut document, text, "\n    I am bold\n    ");
   let nested = element_under(&mut document, text, "text", RED);
@@ -309,7 +294,7 @@ fn a_wrapper_between_a_text_and_its_nested_run_changes_nothing() {
   const PARAGRAPH: &str = "width: 600px; font-size: 24px; font-weight: bold";
   const RED: &str = "font-size: 24px; color: red";
 
-  let mut document = ahem_document();
+  let mut document = document();
   let plain = child(&mut document, "text", PARAGRAPH);
   literal(&mut document, plain, "\n    I am bold\n    ");
   let direct = element_under(&mut document, plain, "text", RED);
@@ -340,7 +325,7 @@ fn a_wrapper_between_a_text_and_its_nested_run_changes_nothing() {
 fn splitting_a_paragraph_into_two_runs_leaves_its_line_geometry_untouched() {
   const PARAGRAPH: &str = "width: 600px; font-size: 24px; font-weight: bold";
 
-  let mut document = ahem_document();
+  let mut document = document();
   let split = child(&mut document, "text", PARAGRAPH);
   literal(&mut document, split, "I am bold ");
   let nested = element_under(&mut document, split, "text", "font-size: 24px; color: red");
@@ -370,7 +355,7 @@ fn a_maxline_on_a_nested_inline_run_neither_clips_nor_re_boxes_it() {
   const PARAGRAPH: &str = "width: 600px; font-size: 24px; font-weight: bold";
   const RED: &str = "font-size: 24px; color: red";
 
-  let mut document = ahem_document();
+  let mut document = document();
   let control = child(&mut document, "text", PARAGRAPH);
   literal(&mut document, control, "\n    I am bold\n    ");
   let plain = element_under(&mut document, control, "text", RED);
@@ -394,7 +379,7 @@ fn a_maxline_on_a_nested_inline_run_neither_clips_nor_re_boxes_it() {
 
 #[test]
 fn runs_of_different_size_share_a_baseline_while_sibling_text_blocks_do_not() {
-  let mut document = ahem_document();
+  let mut document = document();
 
   let stacked = child(&mut document, "view", "");
   let small = element_under(&mut document, stacked, "text", "font-size: 20px");
@@ -438,7 +423,7 @@ fn runs_of_different_size_share_a_baseline_while_sibling_text_blocks_do_not() {
 
 #[test]
 fn an_image_child_of_a_text_advances_the_line_by_its_used_size() {
-  let mut document = ahem_document();
+  let mut document = document();
   let text = child(&mut document, "text", "font-size: 24px; color: blue");
   literal(&mut document, text, "abcd ");
   let inline = image(&mut document, text, "width: 22px; height: 22px");
@@ -460,7 +445,7 @@ fn an_image_child_of_a_text_advances_the_line_by_its_used_size() {
 
 #[test]
 fn a_wrapper_between_a_text_and_an_inline_image_changes_nothing() {
-  let mut document = ahem_document();
+  let mut document = document();
   let plain = child(&mut document, "text", "font-size: 24px; color: blue");
   literal(&mut document, plain, "abcd ");
   let direct = image(&mut document, plain, "width: 22px; height: 22px");
@@ -493,7 +478,7 @@ fn a_wrapper_between_a_text_and_an_inline_image_changes_nothing() {
 
 #[test]
 fn an_inline_image_s_margin_reaches_the_line_s_advance_and_its_padding_does_not() {
-  let mut document = ahem_document();
+  let mut document = document();
   let margined = child(&mut document, "text", "font-size: 24px; color: blue");
   literal(&mut document, margined, "abcd ");
   let outer = image(
@@ -542,7 +527,7 @@ fn an_inline_image_s_margin_reaches_the_line_s_advance_and_its_padding_does_not(
 
 #[test]
 fn adjacent_runs_written_without_whitespace_shape_as_one_uninterrupted_line() {
-  let mut document = ahem_document();
+  let mut document = document();
   let text = child(&mut document, "text", "font-size: 16px");
   literal(&mut document, text, "helloworld");
   let nested = element_under(&mut document, text, "text", "");
@@ -569,7 +554,7 @@ fn adjacent_runs_written_without_whitespace_shape_as_one_uninterrupted_line() {
             `adjacent_text_siblings_are_separate_blocks_that_keep_their_own_newlines` \
             asserts that and passes."]
 fn adjacent_text_siblings_are_separate_blocks_and_collapse_their_own_newlines() {
-  let mut document = ahem_document();
+  let mut document = document();
   let column = child(
     &mut document,
     "view",
@@ -597,7 +582,7 @@ fn adjacent_text_siblings_are_separate_blocks_and_collapse_their_own_newlines() 
 
 #[test]
 fn adjacent_text_siblings_are_separate_blocks_that_keep_their_own_newlines() {
-  let mut document = ahem_document();
+  let mut document = document();
   let column = child(
     &mut document,
     "view",
@@ -619,7 +604,7 @@ fn adjacent_text_siblings_are_separate_blocks_that_keep_their_own_newlines() {
 
 #[test]
 fn a_flex_view_inside_a_text_shrinks_to_fit_and_stays_on_the_line() {
-  let mut document = ahem_document();
+  let mut document = document();
   let text = child(&mut document, "text", "width: 600px; font-size: 20px");
   literal(&mut document, text, "\n    this is text ");
   let atom = element_under(
@@ -653,7 +638,7 @@ fn a_flex_view_inside_a_text_shrinks_to_fit_and_stays_on_the_line() {
 
 #[test]
 fn a_raw_text_carrier_contributes_a_run_and_no_box_of_its_own() {
-  let mut document = ahem_document();
+  let mut document = document();
   let text = child(&mut document, "text", "font-size: 24px; color: blue");
   let carrier = raw_text(&mut document, text, "abcd");
   literal(&mut document, text, " ");
@@ -678,7 +663,7 @@ fn a_raw_text_carrier_contributes_a_run_and_no_box_of_its_own() {
 
 #[test]
 fn a_wrapper_between_a_text_and_a_raw_text_carrier_changes_nothing() {
-  let mut document = ahem_document();
+  let mut document = document();
   let plain = child(&mut document, "text", "font-size: 24px; color: blue");
   raw_text(&mut document, plain, "abcd");
   literal(&mut document, plain, " ");
@@ -703,7 +688,7 @@ fn a_wrapper_between_a_text_and_a_raw_text_carrier_changes_nothing() {
 
 #[test]
 fn the_image_beside_a_wrapped_carrier_is_a_real_box_on_the_line() {
-  let mut document = ahem_document();
+  let mut document = document();
   let text = child(&mut document, "text", "font-size: 24px; color: blue");
   literal(&mut document, text, "\n    ");
   let wrapper = element_under(&mut document, text, "wrapper", "");
@@ -727,7 +712,7 @@ fn the_image_beside_a_wrapped_carrier_is_a_real_box_on_the_line() {
 fn truncation_content_is_skipped_entirely_when_no_maxline_is_declared() {
   const PARAGRAPH: &str = "width: 200px; font-size: 16px";
 
-  let mut document = ahem_document();
+  let mut document = document();
   let text = child(&mut document, "text", PARAGRAPH);
   literal(&mut document, text, "hello world ");
   let truncation = element_under(&mut document, text, "inline-truncation", "");
@@ -766,7 +751,7 @@ const CLAMPED: &str = "width: 200px; font-size: 16px; word-break: break-all";
 
 #[test]
 fn truncation_content_is_laid_in_at_the_clamp_a_maxline_overflows() {
-  let mut document = ahem_document();
+  let mut document = document();
   let text = child(&mut document, "text", CLAMPED);
   literal(&mut document, text, &"a".repeat(24));
   let truncation = element_under(&mut document, text, "inline-truncation", "");
@@ -801,7 +786,7 @@ fn truncation_content_is_laid_in_at_the_clamp_a_maxline_overflows() {
 
 #[test]
 fn a_custom_truncation_s_content_replaces_the_clamp_marker_at_every_maxline() {
-  let mut document = ahem_document();
+  let mut document = document();
 
   let unclamped = child(&mut document, "text", CLAMPED);
   literal(&mut document, unclamped, &"a".repeat(100));
@@ -873,7 +858,7 @@ fn a_maxline_clamp_lays_its_first_inline_truncation_child_in_at_the_cut() {
   const MEASURE: &str = "width: 100px; font-size: 20px";
   const RUN: &str = "aa bbbbb ccccc ddddd eeeee";
 
-  let mut document = ahem_document();
+  let mut document = document();
 
   let marked = child(&mut document, "text", MEASURE);
   literal(&mut document, marked, RUN);
@@ -914,7 +899,7 @@ fn a_maxline_clamp_lays_its_first_inline_truncation_child_in_at_the_cut() {
 
 #[test]
 fn a_leading_image_survives_the_retreat_that_lays_the_truncation_content_in() {
-  let mut document = ahem_document();
+  let mut document = document();
   let column = child(&mut document, "view", "width: 300px");
   let text = element_under(
     &mut document,
@@ -964,7 +949,7 @@ fn a_leading_image_survives_the_retreat_that_lays_the_truncation_content_in() {
 
 #[test]
 fn padding_narrows_the_measure_a_maxline_clamp_counts_lines_in() {
-  let mut document = ahem_document();
+  let mut document = document();
   let text = child(
     &mut document,
     "text",
@@ -1002,7 +987,7 @@ fn padding_narrows_the_measure_a_maxline_clamp_counts_lines_in() {
             (`x-text.css:216-241`) is replicated, and the block is as wide as \
             the line it wrapped into"]
 fn a_single_line_clamp_caps_the_block_to_its_parent_s_available_width() {
-  let mut document = ahem_document();
+  let mut document = document();
   let column = child(
     &mut document,
     "view",
@@ -1028,7 +1013,7 @@ fn a_single_line_clamp_caps_the_block_to_its_parent_s_available_width() {
 
 #[test]
 fn a_maxlength_cut_inside_a_raw_text_payload_lands_bare_at_the_kept_five() {
-  let mut document = ahem_document();
+  let mut document = document();
   let column = child(
     &mut document,
     "view",
@@ -1056,7 +1041,7 @@ fn a_maxlength_cut_inside_a_raw_text_payload_lands_bare_at_the_kept_five() {
 
 #[test]
 fn a_maxlength_cut_shows_the_tail_once_text_overflow_is_ellipsis() {
-  let mut document = ahem_document();
+  let mut document = document();
   let column = child(
     &mut document,
     "view",
@@ -1092,7 +1077,7 @@ fn wrapping_every_string_in_a_raw_text_changes_neither_the_runs_nor_the_clamp() 
   const LARGER: &str = "also, font-size could be different";
   const SPACED: &str = "additionally, letter-space could be different";
 
-  let mut document = ahem_document();
+  let mut document = document();
 
   let bare = child(&mut document, "text", PARAGRAPH);
   literal(&mut document, bare, LEAD);
@@ -1126,7 +1111,7 @@ fn wrapping_every_string_in_a_raw_text_changes_neither_the_runs_nor_the_clamp() 
 
 #[test]
 fn a_text_block_as_a_flex_item_sizes_to_its_run_and_is_centred_not_stretched() {
-  let mut document = ahem_document();
+  let mut document = document();
   let button = child(
     &mut document,
     "view",
@@ -1158,7 +1143,7 @@ fn a_text_block_as_a_flex_item_sizes_to_its_run_and_is_centred_not_stretched() {
 
 #[test]
 fn a_one_line_clamp_keeps_the_nested_run_s_colour_and_the_parent_s_weight() {
-  let mut document = ahem_document();
+  let mut document = document();
   let text = child(&mut document, "text", "font-size: 24px; font-weight: bold");
   raw_text(&mut document, text, "I am bold");
   let nested = element_under(&mut document, text, "text", "font-size: 24px; color: red");
@@ -1198,7 +1183,7 @@ fn a_one_line_clamp_keeps_the_nested_run_s_colour_and_the_parent_s_weight() {
             (`x-text.css:216-241`) is not replicated and the kept line stops \
             at the last word boundary that fit"]
 fn a_one_line_clamp_fills_the_available_width_instead_of_breaking_at_a_word() {
-  let mut document = ahem_document();
+  let mut document = document();
   let text = child(&mut document, "text", "font-size: 24px; font-weight: bold");
   raw_text(&mut document, text, "I am bold");
   let nested = element_under(&mut document, text, "text", "font-size: 24px; color: red");
@@ -1222,7 +1207,7 @@ fn a_one_line_clamp_fills_the_available_width_instead_of_breaking_at_a_word() {
 
 #[test]
 fn the_compiled_baseline_card_rows_its_blocks_and_shares_one_run_baseline() {
-  let mut document = ahem_document();
+  let mut document = document();
   let page = child(&mut document, "view", "display: flex");
 
   let blocks = element_under(&mut document, page, "view", "display: flex");
@@ -1262,7 +1247,7 @@ fn the_compiled_baseline_card_rows_its_blocks_and_shares_one_run_baseline() {
 
 #[test]
 fn a_compiled_card_s_inline_image_takes_its_used_size_and_its_margin() {
-  let mut document = ahem_document();
+  let mut document = document();
   let text = child(&mut document, "text", "font-size: 24px; color: blue");
   raw_text(&mut document, text, "abcd");
   let inline = image(
@@ -1287,7 +1272,7 @@ fn a_compiled_card_s_inline_image_takes_its_used_size_and_its_margin() {
 
 #[test]
 fn a_padded_view_nested_in_a_text_is_an_atom_the_surrounding_runs_flow_around() {
-  let mut document = ahem_document();
+  let mut document = document();
   let text = child(&mut document, "text", "width: 1500px; font-size: 40px");
   raw_text(&mut document, text, "hello world");
   let atom = element_under(
@@ -1334,7 +1319,7 @@ fn a_padded_view_nested_in_a_text_is_an_atom_the_surrounding_runs_flow_around() 
 
 #[test]
 fn a_literal_newline_in_a_dynamic_string_child_breaks_the_line() {
-  let mut document = ahem_document();
+  let mut document = document();
   let text = child(&mut document, "text", "font-size: 20px");
   raw_text(&mut document, text, "hello\nworld!");
   document.layout();
@@ -1353,7 +1338,7 @@ fn a_compiled_maxline_card_clamps_one_two_and_unlimited_lines() {
                         for layout, and has its own text layout method internally. Currently, \
                         native layout and rendering are used.";
 
-  let mut document = ahem_document();
+  let mut document = document();
   let column = child(
     &mut document,
     "view",
@@ -1390,7 +1375,7 @@ fn a_compiled_maxline_card_clamps_one_two_and_unlimited_lines() {
 
 #[test]
 fn display_none_removes_a_text_block_and_an_inline_run_alike() {
-  let mut document = ahem_document();
+  let mut document = document();
 
   let blocks = child(&mut document, "view", "");
   let small = element_under(
@@ -1454,7 +1439,7 @@ fn display_none_removes_a_text_block_and_an_inline_run_alike() {
 
 #[test]
 fn the_later_of_two_equal_specificity_class_rules_wins_on_a_text() {
-  let mut document = ahem_document();
+  let mut document = document();
   document.add_adopted_stylesheet(
     ".a { color: red; font-size: 16px }\n\
          .b { color: linear-gradient(green, #ff0); font-size: 80px }",
@@ -1484,7 +1469,7 @@ fn the_later_of_two_equal_specificity_class_rules_wins_on_a_text() {
 
 #[test]
 fn a_text_child_does_not_inherit_its_view_parent_s_colour() {
-  let mut document = ahem_document();
+  let mut document = document();
   let view = child(&mut document, "view", "color: red");
   let text = element_under(&mut document, view, "text", "font-size: 20px");
   raw_text(&mut document, text, "123456");
@@ -1581,7 +1566,7 @@ fn inheritance_card(switch: Option<bool>) -> InheritanceCard {
   if let Some(enabled) = switch {
     config.enable_css_inheritance = enabled;
   }
-  let mut document = ahem_document_with(config);
+  let mut document = with_config(config);
   document.add_adopted_stylesheet(INHERITANCE_CARD_CSS);
   let root = child(&mut document, "view", "");
 
@@ -1797,7 +1782,7 @@ fn css_inheritance_follows_a_change_of_the_view_s_style() {
 
 #[test]
 fn css_inheritance_follows_a_change_of_the_view_s_text_decoration() {
-  let mut document = ahem_document_with(PageConfig {
+  let mut document = with_config(PageConfig {
     enable_css_inheritance: true,
     ..PageConfig::default()
   });
@@ -1829,7 +1814,7 @@ fn css_inheritance_follows_a_change_of_the_view_s_text_decoration() {
 
 #[test]
 fn css_inheritance_is_scoped_to_a_view_s_own_text_and_wrapper() {
-  let mut document = ahem_document_with(PageConfig {
+  let mut document = with_config(PageConfig {
     enable_css_inheritance: true,
     ..PageConfig::default()
   });
@@ -1863,7 +1848,7 @@ fn css_inheritance_is_scoped_to_a_view_s_own_text_and_wrapper() {
 
 #[test]
 fn every_authored_declaration_outranks_css_inheritance() {
-  let mut document = ahem_document_with(PageConfig {
+  let mut document = with_config(PageConfig {
     enable_css_inheritance: true,
     ..PageConfig::default()
   });

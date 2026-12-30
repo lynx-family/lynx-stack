@@ -9,13 +9,11 @@
 //! native Lynx repository. The cold, re-break and resize tiers of the retained [`TextBlock`]
 //! are measured separately because they cost different amounts.
 //!
-//! Most benchmarks shape over a context with only Ahem registered. The
-//! `*_view_context` ones repeat three of them over the context a view stages,
-//! which requests a fallback on a miss (`TextContext::request_fallbacks`). Each
-//! batch builds that context anew. The label and the plain paragraph, which
-//! Ahem covers, are scanned for coverage in the first block of a batch and
-//! found in the notes of covered characters afterwards. The CJK announcement
-//! has characters Ahem lacks, so it is scanned in every block.
+//! The measurer is `EmSquares`, which answers from arithmetic: a character is
+//! one em wide. The numbers therefore hold the engine's own work and the count
+//! of its questions, and not what a browser's canvas takes to answer them.
+//! Each batch starts with nothing measured, and the blocks of a batch share
+//! what the first of them asked.
 
 use core::num::NonZeroU32;
 
@@ -24,13 +22,12 @@ use stylo::values::computed::font::{
   FamilyName, FontFamily, FontFamilyList, FontFamilyNameSyntax, SingleFontFamily,
 };
 use web_core_engine::layout_engine::geometry::Size;
+use web_core_engine::layout_engine::text::TextContext;
 use web_core_engine::layout_engine::text::block::{
   BlockConstraint, BlockStyle, InlineBoxSpec, InlineItem, RunStyle, TextAlign, TextBlock,
   TextOverflow, TextRunItem, TextSecurity, VerticalAlign, WhiteSpaceCollapse, WordBreak,
 };
-use web_core_engine::layout_engine::text::{FontBlob, TextContext};
-
-const AHEM: &[u8] = include_bytes!("../tests/fixtures/Ahem.ttf");
+use web_core_engine::layout_engine::text::measured::EmSquares;
 
 enum ItemSpec {
   Run {
@@ -473,17 +470,7 @@ struct Batch {
 
 impl Batch {
   fn new(spec: &'static Spec, batch_size: usize) -> Self {
-    Self::over(TextContext::new(), spec, batch_size)
-  }
-
-  fn view_context(spec: &'static Spec, batch_size: usize) -> Self {
-    let mut context = TextContext::new();
-    context.request_fallbacks();
-    Self::over(context, spec, batch_size)
-  }
-
-  fn over(mut context: TextContext, spec: &'static Spec, batch_size: usize) -> Self {
-    assert_eq!(context.register_fonts(FontBlob::from_static(AHEM)), 1);
+    let context = TextContext::new(Box::new(EmSquares));
     Self {
       context,
       cases: (0..batch_size).map(|_| Case::new(spec)).collect(),
@@ -524,18 +511,9 @@ impl Batch {
 }
 
 fn cold(bencher: divan::Bencher<'_, '_>, spec: &'static Spec, batch_size: usize) {
-  cold_over(bencher, Batch::new, spec, batch_size);
-}
-
-fn cold_over(
-  bencher: divan::Bencher<'_, '_>,
-  batch: fn(&'static Spec, usize) -> Batch,
-  spec: &'static Spec,
-  batch_size: usize,
-) {
   bencher
     .counter(ItemsCount::new(batch_size))
-    .with_inputs(|| batch(spec, batch_size))
+    .with_inputs(|| Batch::new(spec, batch_size))
     .bench_local_refs(|batch| {
       divan::black_box(batch.build_and_layout_all(spec.width));
     });
@@ -688,8 +666,7 @@ fn cold_thousand_style_runs(bencher: divan::Bencher<'_, '_>) {
   bencher
     .counter(ItemsCount::new(BATCH))
     .with_inputs(|| {
-      let mut context = TextContext::new();
-      assert_eq!(context.register_fonts(FontBlob::from_static(AHEM)), 1);
+      let context = TextContext::new(Box::new(EmSquares));
       let styles: Vec<RunStyle> = (0..RUNS)
         .map(|_| RunStyle {
           font_family: ahem_family(),
@@ -717,21 +694,6 @@ fn cold_thousand_style_runs(bencher: divan::Bencher<'_, '_>) {
         divan::black_box(block.size());
       }
     });
-}
-
-#[divan::bench]
-fn cold_label_view_context(bencher: divan::Bencher<'_, '_>) {
-  cold_over(bencher, Batch::view_context, &PLAIN_LABEL, 1_024);
-}
-
-#[divan::bench]
-fn cold_plain_paragraph_view_context(bencher: divan::Bencher<'_, '_>) {
-  cold_over(bencher, Batch::view_context, &PLAIN_PARAGRAPH_SPEC, 128);
-}
-
-#[divan::bench]
-fn cold_cjk_announcement_view_context(bencher: divan::Bencher<'_, '_>) {
-  cold_over(bencher, Batch::view_context, &PLAIN_ANNOUNCEMENT, 256);
 }
 
 #[divan::bench]
@@ -771,8 +733,7 @@ fn cold_word_break_matrix(bencher: divan::Bencher<'_, '_>) {
   bencher
     .counter(ItemsCount::new(BATCH * WORD_BREAK_MATRIX.len()))
     .with_inputs(|| {
-      let mut context = TextContext::new();
-      assert_eq!(context.register_fonts(FontBlob::from_static(AHEM)), 1);
+      let context = TextContext::new(Box::new(EmSquares));
       MatrixBatch {
         context,
         cases: (0..BATCH)

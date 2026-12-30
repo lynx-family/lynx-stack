@@ -6,6 +6,7 @@
 //! a document, a way to hang an element in it, and the computed style that
 //! comes back out.
 
+use crate::layout_engine::text::measured::EmSquares;
 use crate::link::event::EventDetail;
 use crate::link::layout::LaidOutItem;
 use crate::link::stylo::properties::ComputedValues;
@@ -135,14 +136,16 @@ fn with_handles(
   autoplays: Autoplays,
   images: ImageSources,
 ) -> LynxDocument {
-  build_document(
+  let mut document = build_document(
     Viewport::new(width, height),
     config,
     events,
     autoplays,
     images,
     ListTargets::default(),
-  )
+  );
+  document.set_text_measurer(Box::new(EmSquares));
+  document
 }
 
 pub(crate) fn with_config(config: PageConfig) -> LynxDocument {

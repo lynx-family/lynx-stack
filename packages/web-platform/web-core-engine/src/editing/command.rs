@@ -17,10 +17,9 @@
 
 use core::ops::Range;
 
-use parley::{Affinity, Cursor, Selection};
-
 use super::offsets::byte_of_unit_floor;
-use super::{ByteSelection, EditableParagraph, Session};
+use super::{ByteSelection, CaretRange, EditableParagraph, Session};
+use crate::layout_engine::text::{Affinity, Caret};
 use crate::tree::document::{Document, NodeId};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -47,7 +46,7 @@ pub enum Direction {
 #[derive(Clone, Copy, Debug)]
 enum SelectionAfter {
   Bytes(ByteSelection),
-  Layout(Selection),
+  Layout(CaretRange),
 }
 
 struct Context<'a> {
@@ -214,22 +213,18 @@ fn selection_differs(
   match after {
     SelectionAfter::Bytes(bytes) => held != Some(*bytes),
     SelectionAfter::Layout(selection) => {
-      let same_cursor =
-        |a: Cursor, b: Cursor| a.index() == b.index() && a.affinity() == b.affinity();
-      session.pending.is_some()
-        || !same_cursor(session.selection.anchor(), selection.anchor())
-        || !same_cursor(session.selection.focus(), selection.focus())
+      session.pending.is_some() || session.selection != *selection
     }
   }
 }
 
-fn shown(paragraph: &EditableParagraph<'_>, selection: Selection) -> Option<Selection> {
+fn shown(paragraph: &EditableParagraph<'_>, selection: CaretRange) -> Option<CaretRange> {
   let cut = paragraph.map.cut_byte();
-  let past = |cursor: Cursor| paragraph.map.truncated() && cursor.index() >= cut;
-  (!past(selection.anchor()) && !past(selection.focus())).then_some(selection)
+  let past = |caret: Caret| paragraph.map.truncated() && caret.byte as usize >= cut;
+  (!past(selection.anchor) && !past(selection.focus)).then_some(selection)
 }
 
-fn current_in(context: &Context<'_>, paragraph: &EditableParagraph<'_>) -> Option<Selection> {
+fn current_in(context: &Context<'_>, paragraph: &EditableParagraph<'_>) -> Option<CaretRange> {
   match context.session.pending {
     None => Some(context.session.selection),
     Some(_) => paragraph.place(context.value, context.selection),
@@ -248,14 +243,16 @@ fn select_at_point(
     )));
   };
   let at = point - paragraph.origin.to_vector();
-  let selection = if extend {
+  let focus = paragraph.laid_out.caret_from_point(at.x, at.y);
+  let anchor = if extend {
     context
       .session
       .selection_in(paragraph, context.value)
-      .extend_to_point(paragraph.layout, at.x, at.y)
+      .anchor
   } else {
-    Selection::from_point(paragraph.layout, at.x, at.y)
+    focus
   };
+  let selection = CaretRange { anchor, focus };
   shown(paragraph, selection).map(SelectionAfter::Layout)
 }
 
@@ -269,22 +266,22 @@ fn extend_by_character(
   let Some(paragraph) = paragraph else {
     return Some(SelectionAfter::Bytes(extend_in_value(context, direction)));
   };
-  let layout = paragraph.layout;
-  let step = |selection: &Selection| match direction {
-    Direction::Forward => selection.next_visual(layout, true),
-    Direction::Backward => selection.previous_visual(layout, true),
+  let step = |caret: Caret| match direction {
+    Direction::Forward => paragraph.laid_out.caret_to_the_right(caret),
+    Direction::Backward => paragraph.laid_out.caret_to_the_left(caret),
   };
-  let unit = |selection: &Selection| paragraph.map.byte_to_unit(selection.focus().index());
-  let mut from = current_in(context, paragraph)?;
-  let mut selection = step(&from);
+  let unit = |caret: Caret| paragraph.map.byte_to_unit(caret.byte as usize);
+  let CaretRange { anchor, focus } = current_in(context, paragraph)?;
+  let mut from = focus;
+  let mut focus = step(from);
   for _ in 0..MAX_EDGE_STEPS {
-    if unit(&selection) != unit(&from) || selection.focus().index() == from.focus().index() {
+    if unit(focus) != unit(from) || focus.byte == from.byte {
       break;
     }
-    from = selection;
-    selection = step(&from);
+    from = focus;
+    focus = step(from);
   }
-  shown(paragraph, selection).map(SelectionAfter::Layout)
+  shown(paragraph, CaretRange { anchor, focus }).map(SelectionAfter::Layout)
 }
 
 fn extend_in_value(context: &Context<'_>, direction: Direction) -> ByteSelection {

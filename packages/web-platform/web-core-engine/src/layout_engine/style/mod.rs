@@ -67,7 +67,7 @@ pub use stylo::values::computed::{
 };
 pub use stylo::values::generics::position::TreeScoped;
 use stylo::values::specified::position::PositionAnchorKeyword;
-pub use text::{LynxTextStyle, TextBrush, TextContainerStyle, TextRunStyle};
+pub use text::{LynxTextStyle, TextContainerStyle, TextRunStyle};
 
 pub(crate) const RELATIVE_REFERENCE_NONE: RelativeReference = -1;
 pub(crate) const RELATIVE_REFERENCE_PARENT: RelativeReference = 0;

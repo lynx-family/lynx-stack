@@ -664,23 +664,19 @@ fn overrides(
 mod tests {
   #![allow(clippy::float_cmp)]
 
-  use crate::layout_engine::text::FontBlob;
+  use crate::layout_engine::text::paragraph::LineItem;
 
   use crate::test_common::Doc;
   use crate::tree::document::NodeId;
   use crate::tree::node::Node;
 
-  const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
-
   fn doc(css: &str) -> Doc {
-    let mut doc = Doc::with_css(&format!(
+    Doc::with_css(&format!(
       "page {{ display: flex; width: 400px; height: 300px; align-items: flex-start;
                      font-family: Ahem; font-size: 10px; }}
              view {{ width: 20px; height: 20px; }}
              {css}"
-    ));
-    assert_eq!(doc.dom.register_fonts(FontBlob::from_static(AHEM)), 1);
-    doc
+    ))
   }
 
   fn text(doc: &mut Doc, parent: NodeId, data: &str) -> NodeId {
@@ -1022,14 +1018,14 @@ mod tests {
     };
     let start = |doc: &Doc| {
       let flow = doc.dom.inline_flow(anonymous).expect("a committed flow");
-      let line = flow.display().get(0).expect("a line");
+      let line = flow.laid_out().lines().next().expect("a line");
       line
         .items()
         .find_map(|item| match item {
-          parley::PositionedLayoutItem::GlyphRun(glyph_run) => Some(glyph_run.offset()),
-          parley::PositionedLayoutItem::InlineBox(_) => None,
+          LineItem::Run(run) => Some(run.x()),
+          LineItem::Box(_) => None,
         })
-        .expect("a glyph run")
+        .expect("a run")
     };
     assert_eq!(rect(&doc, anonymous).2, 60.0);
     assert_eq!(start(&doc), 0.0);

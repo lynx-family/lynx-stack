@@ -1023,14 +1023,8 @@ mod tests {
   use super::super::{ComponentDetail, ComponentEvent, ComponentEvents, LynxDocument, PageConfig};
   use super::{INPUT_TAGS, SELECTION_CHANGE, TEXTAREA_TAGS, editor, placeholder_block};
 
-  const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
-
   fn make(tag: &str, attributes: &[(&str, &str)]) -> (LynxDocument, ComponentEvents, NodeId) {
     let (mut document, events) = with_component_events(PageConfig::default());
-    assert_eq!(
-      document.register_fonts_as(crate::link::FontBlob::from_static(AHEM), "Ahem"),
-      1
-    );
     let field = document.create_element(tag);
     for (name, value) in attributes {
       document.set_attribute(field, name, value);
@@ -1454,7 +1448,6 @@ mod tests {
     for (tags, height) in [(INPUT_TAGS, 20.0), (TEXTAREA_TAGS, 70.0)] {
       for tag in tags {
         let mut document = super::super::test_support::document();
-        document.register_fonts_as(crate::link::FontBlob::from_static(AHEM), "Ahem");
         let field = document.create_element(tag);
         let page = document.document_element().id();
         document.append_child(page, field);

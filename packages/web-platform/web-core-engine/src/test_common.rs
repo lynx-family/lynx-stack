@@ -7,6 +7,7 @@
 
 #![allow(dead_code)]
 
+use crate::layout_engine::text::measured::EmSquares;
 use crate::layout_engine::text::paragraph::{LineItem, ParagraphLines};
 use euclid::{Scale, Size2D};
 use stylo::color::AbsoluteColor;
@@ -115,7 +116,8 @@ impl Doc {
 
   #[must_use]
   pub(crate) fn with_device(device: Device) -> Self {
-    let dom = Document::new(device, "page");
+    let mut dom = Document::new(device, "page");
+    dom.set_text_measurer(Box::new(EmSquares));
     let root = dom.document_element().id();
     Self { dom, root }
   }

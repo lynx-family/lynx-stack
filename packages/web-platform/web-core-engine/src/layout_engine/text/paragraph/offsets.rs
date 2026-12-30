@@ -6,15 +6,15 @@
 //! and its source units, for a host that addresses the layout in offsets of
 //! the text it was built from — an editor's caret and selection.
 //!
-//! Parley indexes the display layout by UTF-8 bytes of the normalized text,
-//! with consumer text spliced in and a U+FFFC before each atomic box; the
-//! host's offsets are source UTF-16 units. [`OffsetMap`] is the one
+//! A paragraph is laid out over the UTF-8 bytes of its normalized text with a
+//! U+FFFC before each atomic box; the host's offsets are source UTF-16 units. [`OffsetMap`] is the one
 //! conversion between the two, read off the paragraph's own source map, so
 //! it agrees with the line reports and the range boxes.
 
 use super::content::{BoxAt, SourceMap};
+use crate::layout_engine::text::measured;
 
-const OBJECT_LEN: usize = 3;
+const OBJECT_LEN: usize = measured::OBJECT_LEN as usize;
 
 #[derive(Clone, Copy)]
 pub struct OffsetMap<'a> {

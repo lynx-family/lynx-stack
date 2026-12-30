@@ -4,39 +4,34 @@
 
 //! Inline boxes in a CSS block container's inline formatting context
 //! (`crate::layout_engine::text::inline`): non-atomic inline boxes with their margin,
-//! border and padding, and atomic inline boxes, on Ahem geometry.
+//! border and padding, and atomic inline boxes, on em squares.
 //!
-//! Ahem's em square is exact: every glyph advances one font size, the ascent
-//! is 0.8em, the descent 0.2em and the line gap zero, so at 10px a line of
-//! `line-height: normal` is 10px with the baseline 8px down. Glyphs Ahem has
-//! no outline for — the Hebrew, Arabic and Han below — still advance 1em.
+//! `EmSquares` is exact: every character is one font size wide, the ascent is
+//! 0.8em and the descent 0.2em, so at 10px a line of `line-height: normal` is
+//! 10px with the baseline 8px down.
 
 #![allow(clippy::float_cmp)]
 
-use parley::PositionedLayoutItem;
 use stylo::Atom;
 use stylo::values::computed::font::{
   FamilyName, FontFamily, FontFamilyList, FontFamilyNameSyntax, SingleFontFamily,
 };
 
 use crate::layout_engine::geometry::{Point, Rect, Size};
+use crate::layout_engine::text::TextContext;
 use crate::layout_engine::text::block::PlacedBox;
 use crate::layout_engine::text::inline::{
-  FlowSource, InlineAtom, InlineBoxOpen, InlineEdges, InlineFlow, InlineFlowItem, InlineFlowStyle,
+  InlineAtom, InlineBoxOpen, InlineEdges, InlineFlow, InlineFlowItem, InlineFlowStyle,
   InlineFragment, InlineRun,
 };
+use crate::layout_engine::text::measured::EmSquares;
 use crate::layout_engine::text::paragraph::{
-  BlockConstraint, BreakStyle, Direction, IndentKeywords, LineHeight, OverflowWrap, RunStyle,
-  TextSecurity, TextWrap, VerticalAlign, WhiteSpaceCollapse,
+  BlockConstraint, BreakStyle, Direction, IndentKeywords, LineHeight, LineItem, OverflowWrap,
+  RunStyle, TextSecurity, TextWrap, VerticalAlign, WhiteSpaceCollapse,
 };
-use crate::layout_engine::text::{FontBlob, TextContext};
-
-const AHEM: &[u8] = include_bytes!("../../../tests/fixtures/Ahem.ttf");
 
 fn text_context() -> TextContext {
-  let mut context = TextContext::new();
-  assert_eq!(context.register_fonts(FontBlob::from_static(AHEM)), 1);
-  context
+  TextContext::new(Box::new(EmSquares))
 }
 
 fn ahem() -> RunStyle {
@@ -72,7 +67,6 @@ fn run<'src>(style: &'src RunStyle, text: &'src str) -> InlineFlowItem<'src> {
 fn open_in(style: &RunStyle, direction: Direction, edges: InlineEdges) -> InlineFlowItem<'_> {
   InlineFlowItem::Open(InlineBoxOpen {
     style,
-    breaking: BreakStyle::default(),
     direction,
     edges,
   })
@@ -117,12 +111,12 @@ fn committed_in(
 
 fn runs_of(flow: &InlineFlow, item: u32) -> Vec<(usize, f32, f32)> {
   let mut found = Vec::new();
-  for (index, line) in flow.display().lines().enumerate() {
+  for (index, line) in flow.laid_out().lines().enumerate() {
     for entry in line.items() {
-      if let PositionedLayoutItem::GlyphRun(glyph_run) = entry
-        && flow.source_of(glyph_run.style_index()) == FlowSource::Run(item)
+      if let LineItem::Run(run) = entry
+        && flow.source_of(run.style_index()) == item
       {
-        found.push((index, glyph_run.offset(), glyph_run.advance()));
+        found.push((index, run.x(), run.advance()));
       }
     }
   }
@@ -426,6 +420,62 @@ fn a_negative_edge_takes_its_advance_back_inside_arabic_text() {
   assert_eq!(fresh.max_content_width(&mut context, 0.0), 30.0);
 }
 
+fn with_margins(start_margin: f32, end_margin: f32) -> InlineEdges {
+  InlineEdges {
+    start_margin,
+    end_margin,
+    ..InlineEdges::default()
+  }
+}
+
+#[test]
+fn a_box_with_a_negative_margin_covers_all_of_its_text() {
+  let style = ahem();
+  for direction in [Direction::Ltr, Direction::Rtl] {
+    for (start_margin, end_margin) in [(-35.0, 0.0), (0.0, -35.0)] {
+      let edges = with_margins(start_margin, end_margin);
+      let items = [
+        open_in(&style, direction, edges),
+        run(&style, "aaaaa"),
+        CLOSE,
+      ];
+      let flow = committed_in(direction, &items, None);
+      let [(_, x, advance)] = runs_of(&flow, 1)[..] else {
+        panic!("one run expected")
+      };
+      assert_eq!(advance, 50.0);
+      let [fragment] = fragments_of(&flow, 0)[..] else {
+        panic!("one fragment expected")
+      };
+      assert_eq!(
+        span(&fragment),
+        (x, x + advance),
+        "{direction:?} {start_margin} {end_margin}"
+      );
+    }
+  }
+}
+
+#[test]
+fn white_space_that_hangs_is_outside_a_box_with_a_negative_margin() {
+  let style = ahem();
+  let hebrew = "\u{5d0}\u{5d0}\u{5d0}\u{5d0}\u{5d0} \u{5d1}\u{5d1}\u{5d1}\u{5d1}\u{5d1}";
+  for (direction, text, first) in [
+    (Direction::Ltr, "aaaaa bbbbb", (-35.0, 15.0)),
+    (Direction::Rtl, hebrew, (5.0, 55.0)),
+  ] {
+    let items = [
+      open_in(&style, direction, with_margins(-35.0, 0.0)),
+      run(&style, text),
+      CLOSE,
+    ];
+    let flow = committed_in(direction, &items, Some(20.0));
+    let fragments = fragments_of(&flow, 0);
+    assert_eq!(fragments.len(), 2, "{direction:?}");
+    assert_eq!(span(&fragments[0]), first, "{direction:?}");
+  }
+}
+
 #[test]
 fn an_edge_wider_than_the_text_adds_nothing_to_its_line_box() {
   let style = ahem();
@@ -633,7 +683,10 @@ fn with_atom(vertical_align: VerticalAlign) -> InlineFlow {
   let style = ahem();
   let items = [
     run(&style, "a"),
-    InlineFlowItem::Atom(InlineAtom { vertical_align }),
+    InlineFlowItem::Atom(InlineAtom {
+      vertical_align,
+      text_wrap: TextWrap::Wrap,
+    }),
     run(&style, "b"),
   ];
   let mut context = text_context();
@@ -687,6 +740,7 @@ fn an_edge_beside_an_atom_is_part_of_its_advance() {
     open(&style, 5.0, 7.0),
     InlineFlowItem::Atom(InlineAtom {
       vertical_align: VerticalAlign::Baseline,
+      text_wrap: TextWrap::Wrap,
     }),
     CLOSE,
     run(&style, "b"),
@@ -755,6 +809,7 @@ fn awkward_boxes_lay_out_and_answer_every_query() {
   let atom = || {
     InlineFlowItem::Atom(InlineAtom {
       vertical_align: VerticalAlign::Middle,
+      text_wrap: TextWrap::Wrap,
     })
   };
   let pre = |text| styled(&style, text, WhiteSpaceCollapse::Preserve);
@@ -877,6 +932,7 @@ fn restoring_the_committed_layout_restores_the_committed_atom_sizes() {
     run(&style, "a"),
     InlineFlowItem::Atom(InlineAtom {
       vertical_align: VerticalAlign::Baseline,
+      text_wrap: TextWrap::Wrap,
     }),
     run(&style, "b"),
   ];
@@ -907,28 +963,25 @@ fn intrinsic_widths(
   items: &[InlineFlowItem<'_>],
   atoms: &[(u32, f32)],
   indent: f32,
-) -> ((f32, f32), u32, (f32, f32)) {
+) -> (f32, f32) {
   let mut context = text_context();
   let mut flow = InlineFlow::new(&mut context, style, items);
   for &(item, width) in atoms {
     flow.set_atom_size(item, Size::new(width, 10.0), None);
   }
-  let intrinsic = (
+  (
     flow.min_content_width(&mut context, indent),
     flow.max_content_width(&mut context, indent),
-  );
-  let breaks = flow.break_count();
-  flow.commit(&mut context, BlockConstraint::new(None, indent));
-  let one_pass = flow.display().calculate_content_widths();
-  (intrinsic, breaks, (one_pass.min, one_pass.max))
+  )
 }
 
 const ATOM: InlineFlowItem<'static> = InlineFlowItem::Atom(InlineAtom {
   vertical_align: VerticalAlign::Baseline,
+  text_wrap: TextWrap::Wrap,
 });
 
 #[test]
-fn a_hanging_indent_keeps_the_intrinsic_widths_of_two_breaks() {
+fn a_hanging_indent_leaves_a_lone_atom_its_width() {
   let style = InlineFlowStyle {
     indent: IndentKeywords {
       each_line: false,
@@ -936,14 +989,12 @@ fn a_hanging_indent_keeps_the_intrinsic_widths_of_two_breaks() {
     },
     ..container(Direction::Ltr)
   };
-  let (intrinsic, breaks, one_pass) = intrinsic_widths(style, &[ATOM], &[(0, 5.0)], 10.0);
+  let intrinsic = intrinsic_widths(style, &[ATOM], &[(0, 5.0)], 10.0);
   assert_eq!(intrinsic, (5.0, 5.0));
-  assert_eq!(one_pass, (5.0, 5.0), "parley's one pass");
-  assert_eq!(breaks, 2);
 }
 
 #[test]
-fn overflow_wrap_anywhere_keeps_the_intrinsic_widths_of_two_breaks() {
+fn an_atom_stays_with_the_text_that_does_not_wrap_before_it() {
   let style = ahem();
   let items = [
     run(&style, "bbb"),
@@ -960,24 +1011,19 @@ fn overflow_wrap_anywhere_keeps_the_intrinsic_widths_of_two_breaks() {
     }),
     ATOM,
   ];
-  let (intrinsic, breaks, one_pass) =
-    intrinsic_widths(container(Direction::Ltr), &items, &[(2, 5.0)], 0.0);
-  assert_eq!(intrinsic, (30.0, 45.0));
-  assert_eq!(one_pass, (30.0, 45.0), "parley's one pass");
-  assert_eq!(breaks, 2);
+  let intrinsic = intrinsic_widths(container(Direction::Ltr), &items, &[(2, 5.0)], 0.0);
+  assert_eq!(intrinsic, (45.0, 45.0));
 }
 
 #[test]
-fn a_negative_advance_keeps_the_intrinsic_widths_of_two_breaks() {
-  let (intrinsic, breaks, one_pass) = intrinsic_widths(
+fn a_negative_advance_narrows_the_line_it_is_on() {
+  let intrinsic = intrinsic_widths(
     container(Direction::Ltr),
     &[ATOM, ATOM],
     &[(0, -5.0), (1, 25.0)],
     0.0,
   );
   assert_eq!(intrinsic, (25.0, 25.0));
-  assert_eq!(one_pass, (20.0, 20.0), "parley's one pass");
-  assert_eq!(breaks, 2);
 
   let style = ahem();
   let items = [
@@ -992,14 +1038,12 @@ fn a_negative_advance_keeps_the_intrinsic_widths_of_two_breaks() {
     run(&style, "aa bb"),
     CLOSE,
   ];
-  let (intrinsic, breaks, one_pass) = intrinsic_widths(container(Direction::Ltr), &items, &[], 0.0);
+  let intrinsic = intrinsic_widths(container(Direction::Ltr), &items, &[], 0.0);
   assert_eq!(intrinsic, (20.0, 20.0));
-  assert_eq!(one_pass, (15.0, 15.0), "parley's one pass");
-  assert_eq!(breaks, 2);
 }
 
 #[test]
-fn an_edge_byte_has_no_unit_of_its_own() {
+fn an_edge_takes_no_byte_and_no_unit() {
   let style = ahem();
   let items = [
     run(&style, "aa"),
@@ -1010,18 +1054,14 @@ fn an_edge_byte_has_no_unit_of_its_own() {
   ];
   let flow = committed(&items, None);
   let map = flow.offset_map();
-  let text = map.display_text();
-  assert!(text.len() > 6, "edges are spliced in: {text:?}");
+  assert_eq!(map.display_text(), "aabbcc");
   assert_eq!(map.source_len(), 6);
-  let b = map.unit_to_byte(2).unwrap();
-  assert!(text[b..].starts_with("bb"), "{text:?} at {b}");
-  let c = map.unit_to_byte(4).unwrap();
-  assert!(text[c..].starts_with("cc"), "{text:?} at {c}");
-  assert!(b > 2);
-  assert_eq!(map.byte_to_unit(2), 2, "the start edge's byte");
-  assert_eq!(map.byte_to_unit(b - 1), 2);
-  assert_eq!(map.unit_before(2), 2);
-  assert_eq!(map.unit_to_byte_or_end(6), Some(text.len()));
+  for unit in 0..6 {
+    assert_eq!(map.unit_to_byte(unit), Some(unit as usize), "unit {unit}");
+    assert_eq!(map.byte_to_unit(unit as usize), unit, "byte {unit}");
+    assert_eq!(map.unit_before(unit as usize), unit, "byte {unit}");
+  }
+  assert_eq!(map.unit_to_byte_or_end(6), Some(6));
 }
 
 #[test]
