@@ -11,7 +11,7 @@ import {
   rstest,
 } from '@rstest/core';
 import { createAnimationFrames } from '../src/animation-frame.ts';
-import { createDiagnostics, type Diagnostics } from '../src/diagnostics.ts';
+import { createDiagnostics } from '../src/diagnostics.ts';
 import type { ElementPapi } from '../src/element-papi.ts';
 import { createEventTargets } from '../src/event-target.ts';
 import { createRealmFutures } from '../src/future.ts';
@@ -32,12 +32,10 @@ const papi = {
 const requestScriptFrame = rstest.fn();
 // Every stylesheet is held unless a test says otherwise.
 const hasStyleSheet = rstest.fn((_url: string) => true);
-const preloadStyleSheet = rstest.fn();
 const adoptStyleSheet = rstest.fn();
 const replaceStyleSheet = rstest.fn();
 const reportedErrors = rstest.fn();
 const setSourceMapRelease = rstest.fn();
-const consoleMessages = rstest.fn();
 /** What the realm told its background thread, in order: the function's name and its arguments, as a Worker would get them. */
 const sent: [name: keyof BackgroundCalls, ...values: unknown[]][] = [];
 const recorded = (name: keyof BackgroundCalls) => (...values: unknown[]) => {
@@ -67,9 +65,7 @@ const native = {
   requestScriptFrame,
   reportScriptError: reportedErrors,
   setSourceMapRelease,
-  logScriptMessage: consoleMessages,
   hasStyleSheet,
-  preloadStyleSheet,
   adoptStyleSheet,
   replaceStyleSheet,
   switchExposure,
@@ -91,14 +87,7 @@ const native = {
   takeFuture: () => {
     throw new Error('no wait in this suite');
   },
-  // `lynx.performance`'s members, which the runtime closes over as it
-  // is made; no suite here observes a pipeline.
-  generatePipelineId: rstest.fn(() => 1),
-  onPipelineStart: rstest.fn(),
-  markPipelineTiming: rstest.fn(),
-  bindPipelineTimingFlag: rstest.fn(),
   markLoadTiming: rstest.fn(() => false),
-  openNativePipeline: rstest.fn(),
 } as unknown as WebCoreWasmNative;
 
 const eventTargets = createEventTargets();
@@ -112,7 +101,23 @@ const parts = {
   futures: createRealmFutures(native),
 };
 
-/** A runtime whose names are on Node's `globalThis`, the realm's global. */
+/** The names a runtime assigns on the scope. */
+interface CardNames {
+  __Card__: string;
+  _SetSourceMapRelease(errInfo?: { release?: string }): void;
+  __AdoptStyleSheet(handle: { url: string }): null;
+  __LoadLepusChunk(
+    path: string,
+    options?: { dynamicComponentEntry?: string },
+  ): boolean;
+  __LoadStyleSheet(key: string, bundleName: string): { url: string } | null;
+  __OnLifecycleEvent(data: unknown): void;
+  __QueryComponent(url: string, callback?: unknown): null;
+}
+
+/** The runtime made last writes its names here: Node's `globalThis`, the realm's global. */
+const card = globalThis as unknown as CardNames;
+
 function createRuntime(values: Startup = {}): MainThreadRuntime {
   startup = values;
   return createMainThreadRuntime(
@@ -173,42 +178,38 @@ describe('main-thread lifecycle runtime', () => {
       __FlushElementTree: flushElementTree,
       lynx: mts.lynx,
       NativeModules: undefined,
-      _AddEventListener: mts._AddEventListener,
       _ReportError: mts._ReportError,
-      _SetSourceMapRelease: mts._SetSourceMapRelease,
-      __OnLifecycleEvent: mts.__OnLifecycleEvent,
-      __LoadLepusChunk: mts.__LoadLepusChunk,
-      __LoadStyleSheet: mts.__LoadStyleSheet,
-      __AdoptStyleSheet: mts.__AdoptStyleSheet,
-      __QueryComponent: mts.__QueryComponent,
     };
-    expect(mts.mainThreadGlobals()).toEqual(names);
     for (const [name, value] of Object.entries(names)) {
       expect(global[name], name).toBe(value);
-      expect(Object.getOwnPropertyDescriptor(globalThis, name)).toMatchObject({
-        writable: true,
-        enumerable: true,
-        configurable: true,
-      });
+    }
+    for (
+      const name of [
+        '_AddEventListener',
+        '_SetSourceMapRelease',
+        '__OnLifecycleEvent',
+        '__LoadLepusChunk',
+        '__LoadStyleSheet',
+        '__AdoptStyleSheet',
+        '__QueryComponent',
+      ]
+    ) {
+      expect(global[name], name).toBeTypeOf('function');
     }
     // The runtime's own entry points stay bindings.
     expect('__WebCoreWasmQueryNodes' in globalThis).toBe(false);
   });
 
   it('resolves the card alias to stylesheet URLs and keeps opaque handles', () => {
-    expect(mts.__Card__).toBe(
+    expect(card.__Card__).toBe(
       'https://example.test/page/main.js?version=2#entry',
     );
     // Held, so each is a handle rather than `null`.
-    const first = mts.__LoadStyleSheet('CSS', '__Card__')!;
-    const second = mts.__LoadStyleSheet('CSS', mts.__Card__)!;
-    expect(preloadStyleSheet.mock.calls).toEqual([
-      ['https://example.test/page/main.js/custom_section/CSS.css?version=2#entry'],
-      ['https://example.test/page/main.js/custom_section/CSS.css?version=2#entry'],
-    ]);
+    const first = card.__LoadStyleSheet('CSS', '__Card__')!;
+    const second = card.__LoadStyleSheet('CSS', card.__Card__)!;
     expect(first).not.toBe(second);
-    expect(mts.__AdoptStyleSheet(first)).toBeNull();
-    expect(mts.__AdoptStyleSheet(first)).toBeNull();
+    expect(card.__AdoptStyleSheet(first)).toBeNull();
+    expect(card.__AdoptStyleSheet(first)).toBeNull();
     expect(adoptStyleSheet.mock.calls).toEqual([
       ['https://example.test/page/main.js/custom_section/CSS.css?version=2#entry'],
       ['https://example.test/page/main.js/custom_section/CSS.css?version=2#entry'],
@@ -219,50 +220,40 @@ describe('main-thread lifecycle runtime', () => {
       url:
         'https://example.test/page/main.js/custom_section/CSS.css?version=2#entry',
     });
-    expect(() => mts.__AdoptStyleSheet({} as { url: string })).toThrow();
-    expect(() => Reflect.apply(mts.__AdoptStyleSheet, undefined, [null]))
-      .toThrow();
-    expect(() => Reflect.apply(mts.__LoadStyleSheet, undefined, ['CSS']))
-      .toThrow();
   });
 
   it('passes external and escaped stylesheet URLs to the same loader', () => {
-    preloadStyleSheet.mockClear();
-    mts.__LoadStyleSheet('CSS', 'https://cdn.test/component.bundle?rev=3');
-    mts.__LoadStyleSheet('A &/中', './component.bundle#entry');
-    expect(preloadStyleSheet.mock.calls).toEqual([
+    hasStyleSheet.mockClear();
+    card.__LoadStyleSheet('CSS', 'https://cdn.test/component.bundle?rev=3');
+    card.__LoadStyleSheet('A &/中', './component.bundle#entry');
+    expect(hasStyleSheet.mock.calls).toEqual([
       ['https://cdn.test/component.bundle/custom_section/CSS.css?rev=3'],
       ['./component.bundle/custom_section/A%20%26%2F%E4%B8%AD.css#entry'],
     ]);
   });
 
-  it('answers null for a section the fetcher does not hold, and preloads nothing', () => {
-    preloadStyleSheet.mockClear();
+  it('answers null for a section the fetcher does not hold', () => {
     adoptStyleSheet.mockClear();
     hasStyleSheet.mockClear();
     hasStyleSheet.mockImplementationOnce(() => false);
-    expect(mts.__LoadStyleSheet('CSS', 'https://cdn.test/no-css.bundle'))
+    expect(card.__LoadStyleSheet('CSS', 'https://cdn.test/no-css.bundle'))
       .toBeNull();
     // The probe is asked about the composed URL, and nothing is requested.
     expect(hasStyleSheet.mock.calls).toEqual([
       ['https://cdn.test/no-css.bundle/custom_section/CSS.css'],
     ]);
-    expect(preloadStyleSheet).not.toHaveBeenCalled();
     expect(adoptStyleSheet).not.toHaveBeenCalled();
-    // A held one is still the handle naming its URL, and preloaded.
-    expect(mts.__LoadStyleSheet('CSS', 'https://cdn.test/css.bundle'))
+    // A held one is still the handle naming its URL.
+    expect(card.__LoadStyleSheet('CSS', 'https://cdn.test/css.bundle'))
       .toEqual({ url: 'https://cdn.test/css.bundle/custom_section/CSS.css' });
-    expect(preloadStyleSheet.mock.calls).toEqual([
-      ['https://cdn.test/css.bundle/custom_section/CSS.css'],
-    ]);
   });
 
   it('throws a load failure from adopt in the same call', () => {
-    const handle = mts.__LoadStyleSheet('CSS', '__Card__')!;
+    const handle = card.__LoadStyleSheet('CSS', '__Card__')!;
     adoptStyleSheet.mockImplementationOnce(() => {
       throw Error('CSS unavailable');
     });
-    expect(() => mts.__AdoptStyleSheet(handle)).toThrow('CSS unavailable');
+    expect(() => card.__AdoptStyleSheet(handle)).toThrow('CSS unavailable');
   });
 
   it('hands a CSS hot update to the page as the plugin gives it', () => {
@@ -298,12 +289,12 @@ describe('main-thread lifecycle runtime', () => {
     );
     hostFiles.set(escaped, '__webCoreWasmChunkRan();');
 
-    expect(mts.__LoadLepusChunk('worklet', {})).toBe(true);
+    expect(card.__LoadLepusChunk('worklet', {})).toBe(true);
     expect(
-      mts.__LoadLepusChunk('worklet', { dynamicComponentEntry: '__Card__' }),
+      card.__LoadLepusChunk('worklet', { dynamicComponentEntry: '__Card__' }),
     ).toBe(true);
     expect(
-      mts.__LoadLepusChunk('A &/中', { dynamicComponentEntry: mts.__Card__ }),
+      card.__LoadLepusChunk('A &/中', { dynamicComponentEntry: card.__Card__ }),
     ).toBe(true);
     // One load and one run per call: nothing caches a chunk.
     expect(moduleLoads.map(([url]) => url)).toEqual([
@@ -313,9 +304,9 @@ describe('main-thread lifecycle runtime', () => {
     ]);
     expect(ran).toHaveLength(3);
     expect(ran[0]).toEqual([
-      mts.__Card__,
+      card.__Card__,
       mts.lynx,
-      mts.__LoadStyleSheet,
+      card.__LoadStyleSheet,
       flushElementTree,
     ]);
     expect('chunkLocal' in scope).toBe(false);
@@ -328,13 +319,15 @@ describe('main-thread lifecycle runtime', () => {
 
     // Without options it is a chunk of this page.
     moduleLoads.length = 0;
-    expect(mts.__LoadLepusChunk('worklet')).toBe(true);
+    expect(card.__LoadLepusChunk('worklet')).toBe(true);
     expect(moduleLoads.map(([url]) => url)).toEqual([worklet]);
     expect(ran).toHaveLength(4);
 
     // A chunk of another component is neither loaded nor run.
     moduleLoads.length = 0;
-    expect(mts.__LoadLepusChunk('worklet', { dynamicComponentEntry: 'absent' }))
+    expect(
+      card.__LoadLepusChunk('worklet', { dynamicComponentEntry: 'absent' }),
+    )
       .toBe(false);
     expect(moduleLoads).toEqual([]);
   });
@@ -344,7 +337,7 @@ describe('main-thread lifecycle runtime', () => {
     reportedErrors.mockClear();
     // No such chunk: the load throws an ordinary Error, and nothing is
     // reported — this page simply does not carry that name.
-    expect(mts.__LoadLepusChunk('missing', {})).toBe(false);
+    expect(card.__LoadLepusChunk('missing', {})).toBe(false);
     expect(moduleLoads.map(([url]) => url))
       .toEqual([
         'https://example.test/page/main.js/missing.js?version=2#entry',
@@ -357,7 +350,7 @@ describe('main-thread lifecycle runtime', () => {
       'https://example.test/page/main.js/throws.js?version=2#entry',
       'throw Error(\'chunk failed\');',
     );
-    expect(mts.__LoadLepusChunk('throws', {})).toBe(true);
+    expect(card.__LoadLepusChunk('throws', {})).toBe(true);
     expect(reportedErrors).toHaveBeenCalledTimes(1);
     expect(reportedErrors.mock.calls[0]![1])
       .toMatchObject({ message: 'chunk failed' });
@@ -369,16 +362,9 @@ describe('main-thread lifecycle runtime', () => {
       'https://example.test/page/main.js/broken.js?version=2#entry',
       '(',
     );
-    expect(mts.__LoadLepusChunk('broken', {})).toBe(true);
+    expect(card.__LoadLepusChunk('broken', {})).toBe(true);
     expect(reportedErrors).toHaveBeenCalledTimes(1);
     expect(reportedErrors.mock.calls[0]![0]).toBe('error');
-
-    expect(() =>
-      Reflect.apply(mts.__LoadLepusChunk, undefined, ['worklet', null])
-    )
-      .toThrow(TypeError);
-    expect(() => Reflect.apply(mts.__LoadLepusChunk, undefined, [1, {}]))
-      .toThrow(TypeError);
   });
 
   it('asks the host for a frame through requestScriptFrame', () => {
@@ -392,7 +378,7 @@ describe('main-thread lifecycle runtime', () => {
 
   it('starts the background thread with the processed data and this realm\'s SystemInfo', () => {
     mts.__WebCoreWasmConnectBackground({ seed: 1 });
-    expect(sent).toEqual([['start', { seed: 1 }, mts.SystemInfo]]);
+    expect(sent).toEqual([['start', { seed: 1 }, mts.lynx.SystemInfo]]);
   });
 
   it('tells the background thread each handler and Context event at the call, in order', () => {
@@ -401,7 +387,7 @@ describe('main-thread lifecycle runtime', () => {
     mts.lynx.getJSContext().dispatchEvent(contextEvent);
     mts.__WebCoreWasmPublishEvent('component', 'second', { value: 3 });
     contextEvent.data = 2;
-    mts.__OnLifecycleEvent(['first-screen']);
+    card.__OnLifecycleEvent(['first-screen']);
     expect(sent).toEqual([
       ['publishEvent', 'first', { value: 1 }],
       ['dispatchContextEvent', { type: 'custom', data: 0 }],
@@ -545,28 +531,26 @@ describe('runtime events and diagnostics', () => {
       const processed = { count: 42, missing: undefined, nan: NaN };
       const process = rstest.fn(() => processed);
       scope.processData = process;
-      for (const reset of [false, true]) {
-        const answer = mts.__WebCoreWasmUpdateData({ raw: 7 }, '', reset);
-        expect(answer).toBe(taken);
-        expect(process).toHaveBeenLastCalledWith({ raw: 7 }, '');
-        expect(update).toHaveBeenLastCalledWith({
-          type: '__UpdatePage',
-          data: [processed, {
-            resetPageData: reset,
-            reloadFromJS: false,
-            reloadTemplate: false,
-            nativeUpdateDataOrder: 0,
-          }],
-        });
-        expect(sent.splice(0)).toEqual([['updateData', processed, '']]);
-      }
+      const answer = mts.__WebCoreWasmUpdateData({ raw: 7 }, '');
+      expect(answer).toBe(taken);
+      expect(process).toHaveBeenLastCalledWith({ raw: 7 }, '');
+      expect(update).toHaveBeenLastCalledWith({
+        type: '__UpdatePage',
+        data: [processed, {
+          resetPageData: false,
+          reloadFromJS: false,
+          reloadTemplate: false,
+          nativeUpdateDataOrder: 0,
+        }],
+      });
+      expect(sent.splice(0)).toEqual([['updateData', processed, '']]);
       engine.removeEventListener('__UpdatePage', update);
       scope.updatePage = rstest.fn();
       for (
         const value of [undefined, null, [], false, 7, 'wrong', () => ({})]
       ) {
         scope.processData = () => value;
-        void mts.__WebCoreWasmUpdateData({ raw: 8 }, '', false);
+        void mts.__WebCoreWasmUpdateData({ raw: 8 }, '');
         expect(scope.updatePage).toHaveBeenLastCalledWith(
           { raw: 8 },
           expect.objectContaining({ resetPageData: false }),
@@ -580,7 +564,7 @@ describe('runtime events and diagnostics', () => {
         throw Error('update renderer failed');
       };
       const errors = reportedErrors.mock.calls.length;
-      void mts.__WebCoreWasmUpdateData({ raw: 9 }, '', true);
+      void mts.__WebCoreWasmUpdateData({ raw: 9 }, '');
       expect(sent).toEqual([['updateData', { raw: 9 }, '']]);
       expect(reportedErrors.mock.calls.slice(errors).map(call => call[1]))
         .toEqual([
@@ -623,24 +607,21 @@ describe('runtime events and diagnostics', () => {
             ...(onJS ? { processorName: 'initial' } : {}),
           }],
         });
-        for (const type of [0, 1]) {
-          void mts.__WebCoreWasmUpdateData(
-            { raw: 5 },
-            'next',
-            type === 1,
-          );
-          const data = onJS ? { raw: 5 } : { value: 6, name: 'next' };
-          expect(scope.updatePage).toHaveBeenLastCalledWith(data, {
-            resetPageData: type === 1,
-            reloadFromJS: false,
-            reloadTemplate: false,
-            nativeUpdateDataOrder: 0,
-            ...(onJS ? { processorName: 'next' } : {}),
-          });
-          expect(sent.splice(0)).toEqual([['updateData', data, 'next']]);
-        }
+        void mts.__WebCoreWasmUpdateData(
+          { raw: 5 },
+          'next',
+        );
+        const updated = onJS ? { raw: 5 } : { value: 6, name: 'next' };
+        expect(scope.updatePage).toHaveBeenLastCalledWith(updated, {
+          resetPageData: false,
+          reloadFromJS: false,
+          reloadTemplate: false,
+          nativeUpdateDataOrder: 0,
+          ...(onJS ? { processorName: 'next' } : {}),
+        });
+        expect(sent.splice(0)).toEqual([['updateData', updated, 'next']]);
         expect(process.mock.calls.map(call => call[1])).toEqual(
-          onJS ? [] : ['initial', 'next', 'next'],
+          onJS ? [] : ['initial', 'next'],
         );
       }
     } finally {
@@ -689,7 +670,6 @@ describe('runtime events and diagnostics', () => {
     mts.lynx.stopExposure({ sendEvent: false });
     mts.lynx.stopExposure({});
     mts.lynx.resumeExposure();
-    mts.lynx.setObserverFrameRate({ forPageRect: 10, forExposureCheck: 10 });
     // `on`, then `sendEvent`, which a resume does not read.
     expect(switchExposure.mock.calls).toEqual([
       [false, true],
@@ -701,9 +681,9 @@ describe('runtime events and diagnostics', () => {
 
   it('gives the host the release the card names', () => {
     setSourceMapRelease.mockClear();
-    mts._SetSourceMapRelease({ release: '1' });
-    mts._SetSourceMapRelease({});
-    mts._SetSourceMapRelease();
+    card._SetSourceMapRelease({ release: '1' });
+    card._SetSourceMapRelease({});
+    card._SetSourceMapRelease();
     expect(setSourceMapRelease.mock.calls).toEqual([
       ['1'],
       [undefined],
@@ -713,35 +693,22 @@ describe('runtime events and diagnostics', () => {
 
   it('reports diagnostics to the host, with severity and the values themselves', () => {
     reportedErrors.mockClear();
-    consoleMessages.mockClear();
     const error = new Error('render failed');
     mts._ReportError(error, { level: 'warning' });
     expect(reportedErrors.mock.lastCall?.[0]).toBe('warn');
     expect(reportedErrors.mock.lastCall?.[1]).toBe(error);
-    mts.lynx.reportError('still running', { level: 'fatal' });
-    expect(reportedErrors).toHaveBeenLastCalledWith('fatal', 'still running');
-    const console = mts.console as Diagnostics['console'];
-    console['log']?.('MTS', { value: 1 }, undefined);
-    expect(consoleMessages).toHaveBeenLastCalledWith(
-      'log',
-      'MTS {"value":1} undefined',
-    );
-    const circular: { self?: unknown } = {};
-    circular.self = circular;
-    console['debug']?.(circular);
-    expect(consoleMessages).toHaveBeenLastCalledWith(
-      'debug',
-      '[object Object]',
-    );
+    mts.lynx.reportError('still running');
+    expect(reportedErrors).toHaveBeenLastCalledWith('error', 'still running');
     expect(sent).toEqual([]);
   });
 });
 
 it('tells the background thread nothing once the card is being disposed of', () => {
+  const mts = createRuntime();
   mts.__WebCoreWasmDispose();
-  mts.__OnLifecycleEvent(['late']);
+  card.__OnLifecycleEvent(['late']);
   mts.__WebCoreWasmPublishEvent(undefined, 'late', {});
-  expect(mts.__WebCoreWasmUpdateData({}, '', false)).toBeUndefined();
+  expect(mts.__WebCoreWasmUpdateData({}, '')).toBeUndefined();
   mts.__WebCoreWasmUpdateGlobalProps({ late: true });
   expect(sent).toEqual([]);
 });
@@ -749,7 +716,7 @@ it('tells the background thread nothing once the card is being disposed of', () 
 describe('the names a card reads', () => {
   let runtime: MainThreadRuntime;
   const global = globalThis as unknown as Record<string, unknown>;
-  const card = 'app:///function/card.web.bundle';
+  const cardUrl = 'app:///function/card.web.bundle';
   const updateProps = (props: Record<string, unknown>) => {
     runtime.__WebCoreWasmUpdateGlobalProps(props);
   };
@@ -760,17 +727,17 @@ describe('the names a card reads', () => {
   });
 
   it('are there before the entry runs, and the entry\'s wait settles once the card is named', async () => {
-    expect(global['SystemInfo']).toBe(runtime.SystemInfo);
+    expect(global['SystemInfo']).toBe(runtime.lynx.SystemInfo);
     expect(global['SystemInfo']).toMatchObject({ pixelRatio: 3 });
-    expect(global['__globalProps']).toBe(runtime.__globalProps);
+    expect(global['__globalProps']).toBe(runtime.lynx.__globalProps);
     const answered = runtime.__WebCoreWasmEntryAnswered();
-    runtime.__WebCoreWasmInitEntry(card);
+    runtime.__WebCoreWasmInitEntry(cardUrl);
     await answered;
-    expect(global['__Card__']).toBe(card);
+    expect(global['__Card__']).toBe(cardUrl);
   });
 
   it('are read again by code that already ran: new global props, and a function the card replaced', () => {
-    const url = `${card}/root.js`;
+    const url = `${cardUrl}/root.js`;
     hostFiles.set(
       url,
       `globalThis.cardReads = () => [__Card__, __globalProps, SystemInfo];
@@ -779,9 +746,13 @@ describe('the names a card reads', () => {
     runtime.__WebCoreWasmRunEntry(url);
     expect(moduleLoads.at(-1)).toEqual([url, '']);
     const reads = global['cardReads'] as () => unknown[];
-    expect(reads()).toEqual([card, { theme: 'light' }, runtime.SystemInfo]);
+    expect(reads()).toEqual([
+      cardUrl,
+      { theme: 'light' },
+      runtime.lynx.SystemInfo,
+    ]);
     updateProps({ theme: 'dark' });
-    expect(reads()[1]).toBe(runtime.__globalProps);
+    expect(reads()[1]).toBe(runtime.lynx.__globalProps);
     expect(reads()[1]).toEqual({ theme: 'dark' });
 
     const replacement = rstest.fn();
@@ -797,7 +768,7 @@ describe('the names a card reads', () => {
   });
 
   it('loads a section once per URL, with module and exports', () => {
-    const url = `${card}/main-thread.js`;
+    const url = `${cardUrl}/main-thread.js`;
     hostFiles.set(
       url,
       `module.exports = { runs: globalThis.sectionRuns = (globalThis.sectionRuns ?? 0) + 1 };`,
@@ -822,7 +793,7 @@ describe('the names a card reads', () => {
     }));
     global['processEvalResult'] = process;
     try {
-      expect(runtime.__QueryComponent(url, callback)).toBeNull();
+      expect(card.__QueryComponent(url, callback)).toBeNull();
       expect(callback).not.toHaveBeenCalled();
       await new Promise((resolve) => setTimeout(resolve, 0));
       const evalResult = { value: { runs: 1 }, name: url };
@@ -836,7 +807,7 @@ describe('the names a card reads', () => {
       expect(process).toHaveBeenCalledTimes(1);
 
       reportedErrors.mockClear();
-      runtime.__QueryComponent('https://cdn.test/no-root.bundle', callback);
+      card.__QueryComponent('https://cdn.test/no-root.bundle', callback);
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(callback).toHaveBeenCalledTimes(1);
       expect(reportedErrors).toHaveBeenCalledTimes(1);

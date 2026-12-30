@@ -417,8 +417,6 @@ export function createHost(
     return engine().hasStyleSheet(resolveAgainst(url, context.baseUrl));
   }
 
-  function preloadStyleSheet(_url: string): void {}
-
   function adoptStyleSheet(url: string): void {
     engine().adoptStyleSheet(resolveAgainst(url, context.baseUrl));
   }
@@ -438,14 +436,6 @@ export function createHost(
 
   function setSourceMapRelease(release: string | undefined): void {
     cardHost.post({ type: 'sourceMapRelease', release });
-  }
-
-  function logScriptMessage(level: string, message: string): void {
-    const method =
-      (natives.console as unknown as Record<string, unknown>)[level];
-    if (typeof method === 'function') {
-      Reflect.apply(method, natives.console, [message]);
-    } else natives.console.log(message);
   }
 
   function createDocument(
@@ -775,31 +765,9 @@ export function createHost(
     );
   }
 
-  function flushElementTree(
-    _pipelineId: number,
-    _timingFlag: string,
-  ): void {
+  function flushElementTree(): void {
     flushNow();
   }
-
-  let pipelines = 0;
-
-  function generatePipelineId(): number {
-    pipelines += 1;
-    return pipelines;
-  }
-
-  function onPipelineStart(
-    _id: number,
-    _origin: string,
-    _dsl: string,
-    _stage: string,
-    _needTimestamps: 0 | 1,
-  ): void {}
-
-  function markPipelineTiming(_id: number, _key: string): void {}
-
-  function bindPipelineTimingFlag(_id: number, _flag: string): void {}
 
   function markLoadTiming(
     _key: string,
@@ -807,8 +775,6 @@ export function createHost(
   ): boolean | undefined {
     return false;
   }
-
-  function openNativePipeline(_origin: string, _flag: string): void {}
 
   function background(): BackgroundCalls {
     return cardHost.background();
@@ -909,7 +875,6 @@ export function createHost(
     animateElement,
     attributeNames,
     background,
-    bindPipelineTimingFlag,
     call,
     callElementMethod,
     cancelAnimation,
@@ -929,7 +894,6 @@ export function createHost(
     fetchResource,
     finishAnimation,
     flushElementTree,
-    generatePipelineId,
     getAttribute,
     getComputedStyleMap,
     globalProps,
@@ -943,16 +907,11 @@ export function createHost(
     listenerErrorStop,
     listenerOpened,
     loadModuleSync,
-    logScriptMessage,
     markLoadTiming,
-    markPipelineTiming,
     methodAnswered,
-    onPipelineStart,
-    openNativePipeline,
     parentNode,
     pauseAnimation,
     playAnimation,
-    preloadStyleSheet,
     queryElementIds,
     releaseAnimation,
     releaseElement,

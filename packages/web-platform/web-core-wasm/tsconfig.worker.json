@@ -14,7 +14,6 @@
     "ts/runtime/protocol.ts",
     "ts/shared/cdp-params.ts",
     "ts/shared/describe.ts",
-    "ts/shared/diagnostics.ts",
     "ts/shared/inspector-calls.ts",
     "ts/shared/message-time.ts",
     "ts/shared/realm-host.ts"

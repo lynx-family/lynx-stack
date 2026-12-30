@@ -12,7 +12,6 @@
     "ts/decode-worker",
     "ts/engine-realm",
     "ts/engine-worker",
-    "ts/shared/diagnostics.ts",
     "ts/shared/realm-host.ts"
   ],
   "references": [

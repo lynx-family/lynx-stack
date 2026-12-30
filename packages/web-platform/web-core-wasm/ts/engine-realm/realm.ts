@@ -32,6 +32,7 @@
 
 import {
   createAnimationFrames,
+  createDiagnostics,
   createElementPapi,
   createEventTargets,
   createMainThreadRuntime,
@@ -39,7 +40,6 @@ import {
   createRealmTimers,
   type MainThreadRuntime,
 } from '@lynx-js/web-core-wasm-builtins';
-import { createWorkerDiagnostics } from '../shared/diagnostics.js';
 import type { CardCalls, CardHost } from './card-host.js';
 import { compileAsyncFunction } from './compile.js';
 import type { RealmContext, RealmEntries } from './host/context.js';
@@ -73,7 +73,7 @@ export function createRealm(
   host: RealmHost,
 ): Realm {
   const eventTargets = createEventTargets();
-  const diagnostics = createWorkerDiagnostics(host, cardHost.natives.console);
+  const diagnostics = createDiagnostics(host);
   const futures = createRealmFutures(host);
   const timers = createRealmTimers(scope, host);
   const animationFrames = createAnimationFrames(host, eventTargets);
@@ -144,7 +144,7 @@ export function createRealm(
     },
     updateData: (data, processorName) =>
       host.enter(() =>
-        runtime.__WebCoreWasmUpdateData(data ?? {}, processorName ?? '', false)
+        runtime.__WebCoreWasmUpdateData(data ?? {}, processorName ?? '')
       ),
     updateGlobalProps(data) {
       host.enter(() => {
