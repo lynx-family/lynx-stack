@@ -29,7 +29,7 @@ export default defineConfig<RuntimeOptions>({
     ...commonProjects.map((project) => ({
       ...project,
       testIgnore: [
-        '**/cdp-web-core-wasm.spec.ts',
+        '**/tests/web-core-wasm/**',
         '**/web-core-wasm-pending.spec.ts',
       ],
       ...(project.name === 'chromium' && {
@@ -44,6 +44,12 @@ export default defineConfig<RuntimeOptions>({
       // project `chromium`, or with one of its own where
       // `accepted-differences.ts` says so.
       name: 'web-core-wasm',
+      // The second directory has the specs of this runtime alone. They assert
+      // values and no images.
+      testMatch: [
+        playwrightConfigCommon!.testMatch as string,
+        '**/tests/web-core-wasm/*.spec.ts',
+      ],
       testIgnore: [
         // It has no server-side rendering.
         '**/ssr-no-js.spec.ts',
@@ -52,8 +58,8 @@ export default defineConfig<RuntimeOptions>({
         '**/middleware.spec.ts',
         // The cards are JSON artifacts, which it refuses.
         '**/web-core.test.ts',
-        // `cdp-web-core-wasm.spec.ts` is the test of its entry.
-        '**/cdp.spec.ts',
+        // `web-core-wasm/cdp.spec.ts` is the test of its entry.
+        '**/tests/cdp.spec.ts',
       ],
       snapshotPathTemplate:
         '{snapshotDir}/{testFileDir}/{testFileName}-snapshots/{arg}-chromium-{platform}{ext}',

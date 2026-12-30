@@ -89,6 +89,10 @@ where Playwright's own browsers are not installed.
   Where this runtime behaves in a way of its own, the steps or expectations are
   under `isWebCoreWasm(test.info())`, with the reason. The dev server's part is
   `shell-project/webCoreWasmMiddleware.ts`.
+- **This runtime alone.** Its specs are in `tests/web-core-wasm/`, which only this
+  project runs. They assert values and no images. `support/card.ts` shows a card
+  written in the spec, and `support/engine-tap.ts` has the fixture that reads the
+  engine's Worker.
 - **Expected images.** They are Linux's, and CI compares them; on another system
   there are none, so a local run uses `--ignore-snapshots`. The project is
   compared with the images web-core draws in the project `chromium`. The images on
@@ -99,5 +103,5 @@ where Playwright's own browsers are not installed.
 - **Not run.** `ssr-no-js.spec.ts` and `ssr-visibility.spec.ts`: there is no
   server-side rendering. `middleware.spec.ts`: a route of the dev server.
   `web-core.test.ts`: its cards are JSON artifacts, which this runtime refuses.
-  `cdp.spec.ts` has `cdp-web-core-wasm.spec.ts` in its place. A test that calls
+  `cdp.spec.ts` has `web-core-wasm/cdp.spec.ts` in its place. A test that calls
   `test.skip` names its reason there.
