@@ -28,11 +28,8 @@ declare global {
   var __InsertElementBefore: ElementPapi['__InsertElementBefore'];
   var __RemoveElement: ElementPapi['__RemoveElement'];
   var __ReplaceElement: ElementPapi['__ReplaceElement'];
-  var __ReplaceElements: ElementPapi['__ReplaceElements'];
-  var __SwapElement: ElementPapi['__SwapElement'];
   var __SetClasses: ElementPapi['__SetClasses'];
   var __SetID: ElementPapi['__SetID'];
-  var __GetID: ElementPapi['__GetID'];
   var __GetTag: ElementPapi['__GetTag'];
   var __GetChildren: ElementPapi['__GetChildren'];
   var __GetAttributeByName: ElementPapi['__GetAttributeByName'];
@@ -43,9 +40,6 @@ declare global {
   var __SetAttribute: ElementPapi['__SetAttribute'];
   var __UpdateListCallbacks: ElementPapi['__UpdateListCallbacks'];
   var __AddEvent: ElementPapi['__AddEvent'];
-  var __GetEvent: ElementPapi['__GetEvent'];
-  var __GetEvents: ElementPapi['__GetEvents'];
-  var __SetEvents: ElementPapi['__SetEvents'];
   var __AddEventListener: ElementPapi['__AddEventListener'];
   var __RemoveEventListener: ElementPapi['__RemoveEventListener'];
   var __GetPageElement: ElementPapi['__GetPageElement'];

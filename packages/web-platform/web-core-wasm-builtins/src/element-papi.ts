@@ -141,8 +141,7 @@ const GLOBAL = 1;
  * Each map is keyed by event *name* alone, with the dispatch form carried
  * inside the entry, which is native's `insert_or_assign` rather than
  * web-core's (name, type) pair: filing `catchtap` over `bindtap` of the same
- * kind replaces it, form included, and `__GetEvent` answers for the requested
- * form only.
+ * kind replaces it, form included.
  */
 const STRING_HANDLER = 0;
 const WORKLET_HANDLER = 1;
@@ -155,7 +154,6 @@ const WORKLET_HANDLER = 1;
 const handlersSymbol = Symbol('handlers');
 interface FiledHandler {
   type: string;
-  name: string;
   handler: unknown;
 }
 /** One slot's two kinds, indexed by [`STRING_HANDLER`, `WORKLET_HANDLER`]. */
@@ -969,42 +967,6 @@ function listsFor(
   return lists;
 }
 
-/**
- * [`addEvent`]'s filing alone, without the [`reconcile`] after it: answers the
- * lower-cased name whose registrations it changed, or undefined for a handler
- * it ignored. Split out so `__SetEvents` can reconcile once, after the whole
- * replacement.
- */
-function fileEvent(
-  handle: Handle,
-  eventType: unknown,
-  eventName: unknown,
-  handler: unknown,
-): string | undefined {
-  const type = String(eventType).toLowerCase();
-  const name = String(eventName).toLowerCase();
-  const slot = type === GLOBAL_BIND ? GLOBAL : STATIC;
-  if (handler === null || handler === undefined) {
-    const maps = handlersOf(handle);
-    if (maps !== undefined) {
-      maps[slot][STRING_HANDLER].delete(name);
-      maps[slot][WORKLET_HANDLER].delete(name);
-    }
-  } else if (typeof handler === 'string' || typeof handler === 'object') {
-    const kind = typeof handler === 'string' ? STRING_HANDLER : WORKLET_HANDLER;
-    const map = handlersFor(handle)[slot][kind];
-    map.set(name, { type, name, handler });
-  } else {
-    // Neither a handler name nor a worklet. web-core's `__AddEvent` matches
-    // none of its three branches on such a call and so does nothing at all
-    // — it does not file, and it does not clear what the name already held.
-    // A callable reaching here is native Lynx's Lepus handler; web-core has
-    // no main-thread place to run one and this runtime does not invent one.
-    return undefined;
-  }
-  return name;
-}
-
 /** How an event names one element ([`targetInfoForHandle`]). */
 interface TargetInfo {
   dataset: Record<string, unknown>;
@@ -1588,14 +1550,12 @@ export type ElementHost = Pick<
   | 'removeAttribute'
   | 'removeElement'
   | 'replaceElement'
-  | 'replaceElements'
   | 'scrollRelevanceSpan'
   | 'setAttribute'
   | 'setCssIds'
   | 'setInlineStyles'
   | 'setInlineStyleProperty'
   | 'queryElementIds'
-  | 'swapElement'
   | 'tagName'
 >;
 
@@ -1640,14 +1600,12 @@ export function createElementPapi(
     removeAttribute,
     removeElement,
     replaceElement,
-    replaceElements,
     scrollRelevanceSpan,
     setAttribute,
     setCssIds,
     setInlineStyles,
     setInlineStyleProperty,
     queryElementIds,
-    swapElement,
     tagName,
   } = host;
 
@@ -1842,24 +1800,6 @@ export function createElementPapi(
     return undefined;
   }
 
-  /**
-   * Files `child` under the handle for `parentNodeId`, the host's answer for
-   * where the child now is.
-   *
-   * A parent with no live handle is one script has let go of, which cannot be
-   * connected, and whose pending `dropElement` will unlink the child anyway:
-   * there is no set to file it in and nothing is lost by not having one.
-   */
-  function adoptUnder(parentNodeId: number, child: unknown): undefined {
-    const parent = handleOf(parentNodeId);
-    if (parent === undefined) {
-      disown(child);
-      return undefined;
-    }
-    adopt(parent, child);
-    return undefined;
-  }
-
   function __CreatePage(
     componentID?: unknown,
     componentCSSID?: unknown,
@@ -1987,87 +1927,6 @@ export function createElementPapi(
     return child as object;
   }
 
-  /**
-   * web-core's algorithm: without old children this is a plain append; with
-   * them, every old child after the first is detached and the first is
-   * replaced in place — under its actual parent, a no-op when detached,
-   * exactly `ChildNode.replaceWith`.
-   *
-   * "Its actual parent" is the host's answer, not the ownership graph's. The
-   * graph cannot answer it — a handle script let go of reads as gone while its
-   * element is still there and still a parent (see the header) — and choosing
-   * a *different native operation* on that reading is how an element with a
-   * live handle under a let-go parent would get treated as detached.
-   */
-  function __ReplaceElements(
-    parent: unknown,
-    newChildren: unknown,
-    oldChildren?: unknown,
-  ): undefined {
-    const news = Array.isArray(newChildren) ? newChildren : [newChildren];
-    const olds =
-      !oldChildren || (Array.isArray(oldChildren) && oldChildren.length === 0)
-        ? []
-        : Array.isArray(oldChildren)
-        ? oldChildren
-        : [oldChildren];
-    const parentId = olds.length === 0 ? nodeIdOf(parent) : 0;
-    const newIds = packElementIds('replaceElements', news, 1);
-    const oldIds = packElementIds('replaceElements', olds, 2);
-    const actualParent = replaceElements(parentId, newIds, oldIds);
-    if (olds.length === 0) {
-      for (const child of news) {
-        adopt(parent, child);
-      }
-      return undefined;
-    }
-    for (let index = 1; index < olds.length; index += 1) {
-      disown(olds[index]);
-    }
-    if (actualParent !== null) {
-      // Before the adoptions: a new child may be the first old one.
-      disown(olds[0]);
-      for (const child of news) {
-        adoptUnder(actualParent, child);
-      }
-    }
-    return undefined;
-  }
-
-  /**
-   * The native swap covers the simple case, two distinct attached elements;
-   * the degenerate patterns of web-core's transient-marker algorithm are
-   * composed here: a self-swap does nothing, a detached operand takes the
-   * attached one's place and detaches it, two detached operands are left
-   * alone.
-   */
-  function __SwapElement(childA: unknown, childB: unknown): undefined {
-    const a = nodeIdOf(childA);
-    const b = nodeIdOf(childB);
-    if (a === b) {
-      return undefined;
-    }
-    // Which pattern applies is the host's answer, for the reason
-    // `__ReplaceElements` gives. Both parents are read before the swap,
-    // because the swap is what exchanges them, and answer the bookkeeping too.
-    const parentA = parentNode(a);
-    const parentB = parentNode(b);
-    if (parentA !== null && parentB !== null) {
-      swapElement(a, b);
-      adoptUnder(parentB, childA);
-      adoptUnder(parentA, childB);
-    } else if (parentA !== null) {
-      replaceElement(b, a);
-      adoptUnder(parentA, childB);
-      disown(childA);
-    } else if (parentB !== null) {
-      replaceElement(a, b);
-      adoptUnder(parentB, childA);
-      disown(childB);
-    }
-    return undefined;
-  }
-
   function __ReplaceElement(
     newElement: unknown,
     oldElement: unknown,
@@ -2145,10 +2004,6 @@ export function createElementPapi(
     return undefined;
   }
 
-  function __GetID(element: unknown): string | null {
-    return (element as Handle)[idSymbol];
-  }
-
   /**
    * The element's Lynx tag. web-core maps its HTML stand-in back
    * (`x-view` -> `view`); this runtime creates elements under the Lynx tag
@@ -2161,8 +2016,7 @@ export function createElementPapi(
   /**
    * One attribute's value, or null when the element does not carry it.
    *
-   * `__GetID` is this member with the name fixed, and both read the handle's
-   * slot: an id is an attribute here, not a field beside them.
+   * The id is read from the handle, where `__SetID` and `__SetAttribute` keep it.
    */
   function __GetAttributeByName(
     element: unknown,
@@ -3339,7 +3193,7 @@ export function createElementPapi(
       case 'boundingClientRect': {
         const [left = 0, top = 0, width = 0, height = 0] = fields.map(Number);
         return {
-          id: __GetID(handle) ?? '',
+          id: handle[idSymbol] ?? '',
           dataset: __GetDataset(handle),
           left,
           top,
@@ -3749,35 +3603,6 @@ export function createElementPapi(
   }
 
   /**
-   * `__AddEvent`'s registration, shared with `__SetEvents`.
-   *
-   * The identity is (element, slot, kind, name) — the slot being the one `type`
-   * selects and the kind being what the handler *is* — so a second call with a
-   * handler of the same kind replaces the first outright, type included. That
-   * is `insert_or_assign` on native Lynx's event map, and it is what ReactLynx's
-   * per-slot updater relies on: it rewrites the same binding on every render
-   * rather than removing and re-adding it. A handler of the *other* kind is
-   * left alone, which is what lets a `main-thread:bindtap` worklet and a
-   * `bindtap` background handler coexist on one element and both run.
-   *
-   * A nullish handler is the removal, matching `FiberAddEvent`'s
-   * empty-callback branch, and it removes both kinds — web-core's `__AddEvent`
-   * clears its cross-thread map and its worklet map on that one branch.
-   */
-  function addEvent(
-    handle: Handle,
-    eventType: unknown,
-    eventName: unknown,
-    handler: unknown,
-  ): undefined {
-    const name = fileEvent(handle, eventType, eventName, handler);
-    if (name !== undefined) {
-      reconcile(handle, name);
-    }
-    return undefined;
-  }
-
-  /**
    * Files one handler for one element, event name and Lynx dispatch form.
    *
    * Two handler kinds are filed, in separate maps, so a call of one kind never
@@ -3789,6 +3614,10 @@ export function createElementPapi(
    * - a **string** is a background-thread handler *name*, published with an
    *   event snapshot through the MTS runtime. A `catch` form ends the walk
    *   here before the background handler receives it.
+   *
+   * A second handler of the same kind for the name replaces the first outright,
+   * type included, which ReactLynx's per-slot updater relies on: it rewrites
+   * the same binding on every render rather than removing and re-adding it.
    *
    * A nullish handler clears both kinds. Anything else that is not nullish — a
    * callable above all — is ignored outright, which is what web-core does
@@ -3805,139 +3634,30 @@ export function createElementPapi(
     eventName: unknown,
     handler: unknown,
   ): undefined {
-    return addEvent(element as Handle, eventType, eventName, handler);
-  }
-
-  /**
-   * The *string* handler filed for one name, or undefined when the filed one
-   * belongs to a different dispatch form — the type check `FiberGetEvent`
-   * performs, which is only meaningful because the map is keyed by name alone.
-   *
-   * The string kind only: web-core's `get_event` reads its cross-thread map
-   * and never its worklet one, so an element carrying only a worklet for a
-   * name answers undefined here. `__GetEvents` is what reports both.
-   *
-   * The arguments are (name, type), the reverse of `__AddEvent`'s
-   * (type, name). Both native Lynx and web-core order them this way.
-   */
-  function __GetEvent(
-    element: unknown,
-    eventName: unknown,
-    eventType: unknown,
-  ): unknown {
+    const handle = element as Handle;
     const type = String(eventType).toLowerCase();
     const name = String(eventName).toLowerCase();
     const slot = type === GLOBAL_BIND ? GLOBAL : STATIC;
-    const filed = handlersOf(element as Handle)?.[slot][STRING_HANDLER].get(
-      name,
-    );
-    if (filed === undefined || filed.type !== type) {
+    if (handler === null || handler === undefined) {
+      const maps = handlersOf(handle);
+      if (maps !== undefined) {
+        maps[slot][STRING_HANDLER].delete(name);
+        maps[slot][WORKLET_HANDLER].delete(name);
+      }
+    } else if (typeof handler === 'string' || typeof handler === 'object') {
+      const kind = typeof handler === 'string'
+        ? STRING_HANDLER
+        : WORKLET_HANDLER;
+      handlersFor(handle)[slot][kind].set(name, { type, handler });
+    } else {
+      // Neither a handler name nor a worklet. web-core's `__AddEvent` matches
+      // none of its three branches on such a call and so does nothing at all
+      // — it does not file, and it does not clear what the name already held.
+      // A callable reaching here is native Lynx's Lepus handler; web-core has
+      // no main-thread place to run one and this runtime does not invent one.
       return undefined;
     }
-    return filed.handler;
-  }
-
-  /**
-   * Every handler filed on one element: the path slot before the global one,
-   * and within a name the string kind before the worklet kind, which is the
-   * order web-core's `get_events` pushes its two maps in.
-   *
-   * The three references disagree on the shape: native Lynx returns a record
-   * of name to array, web-core's WASM returns records spelled
-   * `event_name`/`event_type`/`event_handler`, and the PAPI type both declare
-   * says `{ type, name, function }[]`. The declared shape wins here, because
-   * it is the only one that makes `__SetEvents(e, __GetEvents(e))` a faithful
-   * round trip — the one property any caller could rely on.
-   */
-  function __GetEvents(
-    element: unknown,
-  ): { type: string; name: string; function: unknown }[] {
-    const maps = handlersOf(element as Handle);
-    if (maps === undefined) {
-      return [];
-    }
-    const events: { type: string; name: string; function: unknown }[] = [];
-    for (const slot of maps) {
-      // A name is reported once, at the position its first filing gave it,
-      // with both kinds together — the string one first.
-      const names = new Set([
-        ...slot[STRING_HANDLER].keys(),
-        ...slot[WORKLET_HANDLER].keys(),
-      ]);
-      for (const name of names) {
-        for (const kind of slot) {
-          const filed = kind.get(name);
-          if (filed !== undefined) {
-            events.push({
-              type: filed.type,
-              name: filed.name,
-              function: filed.handler,
-            });
-          }
-        }
-      }
-    }
-    return events;
-  }
-
-  /**
-   * Replaces every handler on one element.
-   *
-   * `FiberSetEvents` clears the element's maps before it adds, and this does
-   * too. web-core's version only loops `__AddEvent`, so a name absent from
-   * the new list keeps its old handler; that is a divergence in web-core, not
-   * a semantic worth carrying, because it makes the PAPI unable to express
-   * the removal its name promises.
-   *
-   * An entry whose `name` or `type` is not a string is skipped, as native
-   * does, and a non-array clears and stops.
-   *
-   * Every name the element held or is handed is reconciled once, after the
-   * whole replacement: what the host is told describes the element before and
-   * after the call, not the empty element between the clear and the adds. So a
-   * name handed back is neither reported removed nor added again, a
-   * `global-bindEvent` handed back keeps its delivery position, and an element
-   * that keeps a `uiappear` handler is not unregistered from exposure and
-   * registered again — which would have made a visible element hear
-   * `uiappear` a second time.
-   */
-  function __SetEvents(element: unknown, events: unknown): undefined {
-    const handle = element as Handle;
-    const names = new Set<string>();
-    const maps = handlersOf(handle);
-    if (maps !== undefined) {
-      for (const slot of maps) {
-        for (const kind of slot) {
-          for (const name of kind.keys()) {
-            names.add(name);
-          }
-          kind.clear();
-        }
-      }
-    }
-    if (Array.isArray(events)) {
-      for (const event of events) {
-        const record = event as Record<string, unknown>;
-        if (
-          typeof record?.['name'] !== 'string'
-          || typeof record['type'] !== 'string'
-        ) {
-          continue;
-        }
-        const name = fileEvent(
-          handle,
-          record['type'],
-          record['name'],
-          record['function'],
-        );
-        if (name !== undefined) {
-          names.add(name);
-        }
-      }
-    }
-    for (const name of names) {
-      reconcile(handle, name);
-    }
+    reconcile(handle, name);
     return undefined;
   }
 
@@ -5022,9 +4742,6 @@ export function createElementPapi(
     __GetComputedStyleByKey,
     __GetDataset,
     __GetElementUniqueID,
-    __GetEvent,
-    __GetEvents,
-    __GetID,
     __GetPageElement,
     __GetTag,
     __InsertElementBefore,
@@ -5034,15 +4751,12 @@ export function createElementPapi(
     __RemoveElement,
     __RemoveEventListener,
     __ReplaceElement,
-    __ReplaceElements,
     __SetAttribute,
     __SetCSSId,
     __SetClasses,
     __SetDataset,
-    __SetEvents,
     __SetID,
     __SetInlineStyles,
-    __SwapElement,
     __UpdateListCallbacks,
     __WebCoreWasmDispatchEvent: dispatchHostEvent,
   };
