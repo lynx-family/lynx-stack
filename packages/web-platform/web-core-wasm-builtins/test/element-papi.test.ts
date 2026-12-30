@@ -122,21 +122,6 @@ type MockWebCoreWasm = ElementHost & {
    */
   answerScrollRelevanceSpan: (scrollerId: number, childId: number) => string;
   /**
-   * What a synthetic dispatch does in the host besides being recorded. The
-   * real host computes the path from the tree, runs the engine components'
-   * walk and calls each invited realm; the default calls
-   * no realm, and `callsBack` calls this one as the host does.
-   */
-  answerDispatch: (
-    nodeId: number,
-    eventName: string,
-    bubbles: boolean,
-    composed: boolean,
-    timestamp: number,
-  ) => void;
-  /** What `timelineMilliseconds` answers, which a test sets. */
-  timeline: number;
-  /**
    * What `animateElement` answers after recording the call: the next
    * animation id from 1, unless a test sets the message of a refusal.
    */
@@ -676,45 +661,6 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
     listenerClosed: (node: unknown, eventName: unknown) => {
       calls.push(['listenerClosed', nodeId('listenerClosed', node), eventName]);
     },
-    timeline: 0,
-    timelineMilliseconds: () => host.timeline,
-    // What the host does inside `dispatchEvent` besides recording it: by
-    // default nothing, a dispatch no realm's listener table invites this
-    // realm to; `callsBack` has it call this realm the way the host does.
-    answerDispatch: (
-      _node: number,
-      _eventName: string,
-      _bubbles: boolean,
-      _composed: boolean,
-      _timestamp: number,
-    ): void => {},
-    dispatchEvent: (
-      node: unknown,
-      eventName: unknown,
-      bubbles: unknown,
-      composed: unknown,
-      timestamp: unknown,
-      detail: unknown,
-    ): undefined => {
-      const id = nodeId('dispatchEvent', node);
-      calls.push([
-        'dispatchEvent',
-        id,
-        eventName,
-        bubbles,
-        composed,
-        timestamp,
-        detail,
-      ]);
-      host.answerDispatch(
-        id,
-        eventName as string,
-        bubbles as boolean,
-        composed as boolean,
-        timestamp as number,
-      );
-      return undefined;
-    },
     // A stop with `sendEvent` answers one record per listed id, as if every
     // listed element were exposed under an `exposure-id`.
     switchExposure: (on: 0 | 1, sendEvent: 0 | 1, idsBuf: ArrayBuffer) => {
@@ -783,10 +729,6 @@ describe('installation', () => {
       ['__SetEvents', 2],
       ['__AddEventListener', 4],
       ['__RemoveEventListener', 4],
-      ['__StopPropagation', 1],
-      ['__StopImmediatePropagation', 1],
-      ['__CreateEvent', 4],
-      ['__DispatchEvent', 2],
       ['__GetPageElement', 0],
       ['__QuerySelector', 3],
       ['__QuerySelectorAll', 3],
@@ -1890,7 +1832,6 @@ const DETAIL_INPUT = 5;
 const DETAIL_COMPOSITION = 6;
 const DETAIL_FOCUS = 7;
 const DETAIL_CLONED = 8;
-const DETAIL_DISPATCHED = 9;
 const DETAIL_ANIMATION = 11;
 const DETAIL_PRESS = 12;
 const DETAIL_CONTENT_VISIBILITY = 10;
@@ -2492,7 +2433,7 @@ describe('event listeners', () => {
     const order: string[] = [];
     __AddEventListener(outer, 'tap', (event: ListenerEvent) => {
       order.push('outer-capture');
-      __StopPropagation(event);
+      event.stopPropagation();
     }, { capture: true });
     __AddEventListener(inner, 'tap', () => order.push('inner-bubble'), {});
 
@@ -2506,7 +2447,7 @@ describe('event listeners', () => {
     const order: string[] = [];
     __AddEventListener(inner, 'tap', (event: ListenerEvent) => {
       order.push('first');
-      __StopImmediatePropagation(event);
+      event.stopImmediatePropagation();
     }, {});
     __AddEventListener(inner, 'tap', () => order.push('second'), {});
     __AddEventListener(outer, 'tap', () => order.push('outer'), {});
@@ -2516,12 +2457,12 @@ describe('event listeners', () => {
     expect(order).toEqual(['first']);
   });
 
-  it('__StopPropagation does not skip the rest of this node', () => {
+  it('stopPropagation does not skip the rest of this node', () => {
     const { outer, inner } = tree();
     const order: string[] = [];
     __AddEventListener(inner, 'tap', (event: ListenerEvent) => {
       order.push('first');
-      __StopPropagation(event);
+      event.stopPropagation();
     }, {});
     __AddEventListener(inner, 'tap', () => order.push('second'), {});
     __AddEventListener(outer, 'tap', () => order.push('outer'), {});
@@ -4414,171 +4355,8 @@ describe('timestamp and params', () => {
   });
 });
 
-/**
- * Has the mock's `dispatchEvent` do what the host does when the listener
- * table invites this realm to its own synthetic event: call
- * `__WebCoreWasmDispatchEvent` once, with the event's name, `bubbles` and
- * timestamp, the path `path` (target first) and, position for position,
- * `targets` — every step its own target unless given — no extras, and the
- * `DETAIL_DISPATCHED` kind, which walks the event `__DispatchEvent` left
- * pending. `before` runs first, inside the host's call, standing for the
- * realms the host calls before this one. What the walk throws is kept in
- * the answer rather than thrown, as the host reports a listener's failure
- * instead of throwing it into the dispatching realm.
- */
-function callsBack(
-  path: object[],
-  targets?: object[],
-  before?: () => void,
-): unknown[] {
-  const nodes = path.map((handle) => __GetElementUniqueID(handle));
-  const targeted = targets === undefined
-    ? nodes.map(() => nodes[0]!)
-    : targets.map((handle) => __GetElementUniqueID(handle));
-  const reported: unknown[] = [];
-  mock.answerDispatch = (_node, eventName, bubbles, _composed, timestamp) => {
-    before?.();
-    try {
-      elementModule.__WebCoreWasmDispatchEvent(
-        DISPATCH_FULL,
-        eventName,
-        bubbles,
-        timestamp,
-        ...segmentedPathArgs(nodes, targeted, bubbles),
-        0,
-        DETAIL_DISPATCHED,
-      );
-    } catch (error) {
-      reported.push(error);
-    }
-  };
-  return reported;
-}
-
-describe('__CreateEvent and __DispatchEvent', () => {
-  it('creates an event in no dispatch yet, stamped on the view\'s timeline', () => {
-    mock.timeline = 1234.5;
-    const detail = { item: 3 };
-    const event = __CreateEvent(0, 'MyEvent', {}, detail) as {
-      type: string;
-      eventPhase: number;
-      target: unknown;
-      currentTarget: unknown;
-      detail: unknown;
-      timestamp: number;
-      params: unknown;
-      stopPropagation: unknown;
-      stopImmediatePropagation: unknown;
-    };
-
-    // The shape every listener here is handed, with nothing else
-    // enumerable: the dispatch state is hidden.
-    expect(Object.keys(event)).toEqual([
-      'type',
-      'eventPhase',
-      'target',
-      'currentTarget',
-      'detail',
-      'timestamp',
-      'params',
-      'stopPropagation',
-      'stopImmediatePropagation',
-    ]);
-    expect(event.type).toBe('myevent');
-    expect(event.eventPhase).toBe(0);
-    expect(event.target).toBeNull();
-    expect(event.currentTarget).toBeNull();
-    expect(event.detail).toBe(detail);
-    expect(event.timestamp).toBe(1234.5);
-    expect(event.params).toEqual({});
-    expect(event.stopPropagation).toBeTypeOf('function');
-    expect(event.stopImmediatePropagation).toBeTypeOf('function');
-    // Asked once, at creation, and nothing else of the host.
-    expect(mock.calls).toEqual([]);
-  });
-
-  it('gives a nullish detail an empty object and refuses one that is no object', () => {
-    expect(
-      (__CreateEvent(0, 'a', undefined, undefined) as { detail: unknown })
-        .detail,
-    )
-      .toEqual({});
-    expect((__CreateEvent(0, 'a', null, null) as { detail: unknown }).detail)
-      .toEqual({});
-    expect(() => __CreateEvent(0, 'a', {}, 3)).toThrow(TypeError);
-    expect(() => __CreateEvent(0, 'a', {}, 'detail')).toThrow(TypeError);
-    expect(() => __CreateEvent(0, 'a', true, {})).toThrow(TypeError);
-  });
-
-  it('hands the host the lowercased name, both flags and the creation timestamp', () => {
-    const { inner } = tree();
-    mock.timeline = 50;
-    const detail = { item: 3 };
-    const bubbling = __CreateEvent(1, 'Custom', {
-      bubbles: true,
-      composed: true,
-    }, detail);
-    // `capture` and `cancelable` are accepted and change nothing.
-    const plain = __CreateEvent(0, 'custom', {
-      capture: true,
-      cancelable: true,
-    }, null);
-    mock.timeline = 99;
-
-    expect(__DispatchEvent(inner, bubbling)).toBe(true);
-    expect(__DispatchEvent(inner, plain)).toBe(true);
-
-    const uid = __GetElementUniqueID(inner);
-    // The `detail` goes as the sixth argument, the event's own object, for
-    // the host to clone into the other realms it calls.
-    expect(mock.named('dispatchEvent')).toEqual([
-      ['dispatchEvent', uid, 'custom', true, true, 50, detail],
-      ['dispatchEvent', uid, 'custom', false, false, 50, {}],
-    ]);
-    expect(mock.named('dispatchEvent')[0]?.[6]).toBe(detail);
-  });
-
-  it('hands the host the detail the event holds when it is dispatched', () => {
-    const { inner } = tree();
-    const event = __CreateEvent(0, 'custom', {}, {
-      first: true,
-    }) as ListenerEvent;
-    const replaced = { second: true };
-    (event as { detail: unknown }).detail = replaced;
-
-    __DispatchEvent(inner, event);
-
-    expect(mock.named('dispatchEvent')[0]?.[6]).toBe(replaced);
-  });
-
-  it('lets a throw at the host\'s call propagate, before any listener runs', () => {
-    const { inner } = tree();
-    const runs: string[] = [];
-    __AddEventListener(inner, 'custom', () => runs.push('inner'), {});
-    callsBack([inner]);
-    const callBack = mock.answerDispatch;
-    // What the bridge does with a value its structured clone refuses.
-    mock.answerDispatch = () => {
-      throw new TypeError('unsupported object class');
-    };
-    const event = __CreateEvent(0, 'custom', {}, {
-      callback: () => 1,
-    }) as ListenerEvent;
-
-    expect(() => __DispatchEvent(inner, event)).toThrow(TypeError);
-    expect(runs).toEqual([]);
-    expect(event.eventPhase).toBe(0);
-    // Nothing was left pending: a dispatch of another event walks that one.
-    mock.answerDispatch = callBack;
-    const next = __CreateEvent(0, 'custom', {}, {});
-    __AddEventListener(inner, 'custom', (received: unknown) => {
-      runs.push(received === next ? 'next' : 'stale');
-    }, {});
-    __DispatchEvent(inner, next);
-    expect(runs).toEqual(['inner', 'next']);
-  });
-
-  it('makes another realm\'s cloned detail the event\'s detail, as it came', () => {
+describe('a cloned detail', () => {
+  it('is the event\'s detail, as it came', () => {
     const { page, outer, inner } = tree();
     const clone = { item: 3, nested: { list: [1, 2] } };
     const seen: unknown[] = [];
@@ -4602,327 +4380,6 @@ describe('__CreateEvent and __DispatchEvent', () => {
 
     expect(seen).toEqual([clone, nodes[0], BUBBLING_PHASE]);
     expect(seen[0]).toBe(clone);
-  });
-
-  it('runs the capture, bubble and global passes over both registration forms', () => {
-    const { page, outer, inner } = tree();
-    const innerUid = __GetElementUniqueID(inner);
-    const outerUid = __GetElementUniqueID(outer);
-    const detail = { item: 3 };
-    const order: string[] = [];
-    __AddEventListener(page, 'custom', (event: ListenerEvent) => {
-      order.push(`page-capture:${event.eventPhase}`);
-    }, { capture: true });
-    __AddEventListener(inner, 'custom', (event: ListenerEvent) => {
-      order.push(
-        `inner:${event.eventPhase}:${(event.detail as unknown) === detail}`,
-      );
-    }, {});
-    __AddEventListener(outer, 'custom', (event: ListenerEvent) => {
-      order.push(`outer:${event.eventPhase}:${event.target.uid}`);
-    }, {});
-    __AddEvent(outer, 'bindEvent', 'custom', 'outer:custom');
-    __AddEvent(page, 'global-bindEvent', 'custom', 'page:global');
-    mock.timeline = 7;
-    const event = __CreateEvent(
-      0,
-      'custom',
-      { bubbles: true },
-      detail,
-    ) as ListenerEvent;
-    callsBack([inner, outer, page]);
-    mock.calls.length = 0;
-
-    expect(__DispatchEvent(inner, event)).toBe(true);
-
-    expect(order).toEqual([
-      `page-capture:${CAPTURING_PHASE}`,
-      `inner:${AT_TARGET}:true`,
-      `outer:${BUBBLING_PHASE}:${innerUid}`,
-    ]);
-    // The string handlers publish the event's snapshot: the bubble one on
-    // its step, before that node's closures, then the global one with no
-    // phase.
-    const target = { dataset: {}, id: null, uid: innerUid };
-    expect(mock.named('publishEvent')).toEqual([
-      ['publishEvent', undefined, 'outer:custom', {
-        type: 'custom',
-        eventPhase: BUBBLING_PHASE,
-        target,
-        currentTarget: { dataset: {}, id: null, uid: outerUid },
-        detail,
-        timestamp: 7,
-        params: {},
-      }],
-      ['publishEvent', undefined, 'page:global', {
-        type: 'custom',
-        eventPhase: 0,
-        target,
-        currentTarget: {
-          dataset: {},
-          id: null,
-          uid: __GetElementUniqueID(page),
-        },
-        detail,
-        timestamp: 7,
-        params: {},
-      }],
-    ]);
-    // The standard's last dispatch step: the target stays, the rest is reset.
-    expect(event.eventPhase).toBe(0);
-    expect(event.currentTarget).toBeNull();
-    expect(event.target.uid).toBe(innerUid);
-    expect(event.detail as unknown).toBe(detail);
-  });
-
-  it('narrows a non-bubbling event to its at-target steps and runs no global pass', () => {
-    const { page, outer, inner } = tree();
-    const order: string[] = [];
-    __AddEventListener(page, 'custom', () => order.push('page-capture'), {
-      capture: true,
-    });
-    __AddEventListener(inner, 'custom', () => order.push('inner'), {});
-    __AddEventListener(outer, 'custom', () => order.push('outer'), {});
-    __AddEvent(page, 'global-bindEvent', 'custom', 'page:global');
-    callsBack([inner, outer, page]);
-
-    __DispatchEvent(inner, __CreateEvent(0, 'custom', {}, {}));
-
-    expect(order).toEqual(['page-capture', 'inner']);
-    expect(mock.named('publishEvent')).toEqual([]);
-  });
-
-  it('honors the two stop members, and a re-dispatch starts with them clear', () => {
-    const { outer, inner } = tree();
-    const order: string[] = [];
-    let stop: 'propagation' | 'immediate' | undefined = 'propagation';
-    __AddEventListener(inner, 'custom', (event: ListenerEvent) => {
-      order.push('inner-first');
-      if (stop === 'propagation') {
-        __StopPropagation(event);
-      } else if (stop === 'immediate') {
-        __StopImmediatePropagation(event);
-      }
-    }, {});
-    __AddEventListener(inner, 'custom', () => order.push('inner-second'), {});
-    __AddEventListener(outer, 'custom', () => order.push('outer'), {});
-    callsBack([inner, outer]);
-    const event = __CreateEvent(0, 'custom', { bubbles: true }, {});
-
-    __DispatchEvent(inner, event);
-    expect(order).toEqual(['inner-first', 'inner-second']);
-
-    order.length = 0;
-    stop = 'immediate';
-    __DispatchEvent(inner, event);
-    expect(order).toEqual(['inner-first']);
-
-    order.length = 0;
-    stop = undefined;
-    __DispatchEvent(inner, event);
-    expect(order).toEqual(['inner-first', 'inner-second', 'outer']);
-  });
-
-  it('refuses an event whose dispatch is running, and dispatches it again once it ends', () => {
-    const { outer, inner } = tree();
-    const thrown: unknown[] = [];
-    let runs = 0;
-    __AddEventListener(inner, 'custom', (event: ListenerEvent) => {
-      runs += 1;
-      try {
-        __DispatchEvent(outer, event);
-      } catch (error) {
-        thrown.push(error);
-      }
-    }, {});
-    callsBack([inner]);
-    const event = __CreateEvent(0, 'custom', { bubbles: true }, {});
-
-    __DispatchEvent(inner, event);
-    expect(runs).toBe(1);
-    expect(thrown).toHaveLength(1);
-    expect(thrown[0]).toBeInstanceOf(TypeError);
-    // The nested refusal asked the host for nothing.
-    expect(mock.named('dispatchEvent')).toHaveLength(1);
-
-    __DispatchEvent(inner, event);
-    expect(runs).toBe(2);
-    expect(mock.named('dispatchEvent')).toHaveLength(2);
-  });
-
-  it('ends the walk when a listener throws, which the host reports, and dispatches again', () => {
-    const { inner } = tree();
-    let fail = true;
-    __AddEventListener(inner, 'custom', () => {
-      if (fail) {
-        throw new Error('listener failed');
-      }
-    }, {});
-    const reported = callsBack([inner]);
-    const event = __CreateEvent(0, 'custom', {}, {}) as ListenerEvent;
-
-    // The throw leaves this realm's walk through the host's call, which
-    // reports it; `__DispatchEvent` is not where it lands.
-    expect(__DispatchEvent(inner, event)).toBe(true);
-    expect(reported).toHaveLength(1);
-    expect(String(reported[0])).toContain('listener failed');
-    expect(event.eventPhase).toBe(0);
-    expect(event.currentTarget).toBeNull();
-
-    fail = false;
-    expect(__DispatchEvent(inner, event)).toBe(true);
-    expect(reported).toHaveLength(1);
-  });
-
-  it('does not walk the event itself: only the host\'s call for it runs the listeners', () => {
-    const { outer, inner } = tree();
-    const runs: string[] = [];
-    __AddEventListener(inner, 'custom', () => runs.push('inner'), {});
-    const event = __CreateEvent(
-      0,
-      'custom',
-      { bubbles: true },
-      {},
-    ) as ListenerEvent;
-
-    // A host that did not call this realm: no registration of its on the
-    // path, as the listener table says.
-    expect(__DispatchEvent(inner, event)).toBe(true);
-    expect(runs).toEqual([]);
-    expect(event.target).toBeNull();
-    expect(event.eventPhase).toBe(0);
-
-    // Nothing is left pending: a `DETAIL_DISPATCHED` call with no dispatch
-    // of this realm's running walks nothing.
-    const uid = __GetElementUniqueID(inner);
-    elementModule.__WebCoreWasmDispatchEvent(
-      DISPATCH_FULL,
-      'custom',
-      true,
-      0,
-      ...segmentedPathArgs(
-        [uid, __GetElementUniqueID(outer)],
-        [uid, uid],
-        true,
-      ),
-      0,
-      DETAIL_DISPATCHED,
-    );
-    expect(runs).toEqual([]);
-  });
-
-  it('walks the very object it was given, so a stop on it ends that walk', () => {
-    const { page, outer, inner } = tree();
-    const seen: unknown[] = [];
-    const event = __CreateEvent(0, 'custom', { bubbles: true }, {
-      item: 1,
-    }) as ListenerEvent;
-    __AddEventListener(inner, 'custom', (received: ListenerEvent) => {
-      seen.push(received === event, received.target.uid, received.eventPhase);
-      __StopPropagation(event);
-    }, {});
-    __AddEventListener(outer, 'custom', () => seen.push('outer'), {});
-    callsBack([inner, outer, page]);
-
-    expect(__DispatchEvent(inner, event)).toBe(true);
-
-    expect(seen).toEqual([true, __GetElementUniqueID(inner), AT_TARGET]);
-    expect(event.target.uid).toBe(__GetElementUniqueID(inner));
-  });
-
-  it('walks a nested dispatch\'s own object, and keeps the outer event\'s', () => {
-    const { page, outer, inner } = tree();
-    const seen: string[] = [];
-    const outerEvent = __CreateEvent(0, 'first', { bubbles: true }, { n: 1 });
-    const nestedEvent = __CreateEvent(0, 'second', { bubbles: true }, { n: 2 });
-    __AddEventListener(inner, 'first', (received: unknown) => {
-      seen.push(`first-inner:${received === outerEvent}`);
-      __DispatchEvent(inner, nestedEvent);
-    }, {});
-    __AddEventListener(inner, 'second', (received: unknown) => {
-      seen.push(`second-inner:${received === nestedEvent}`);
-    }, {});
-    __AddEventListener(outer, 'first', (received: unknown) => {
-      seen.push(`first-outer:${received === outerEvent}`);
-    }, {});
-    callsBack([inner, outer, page]);
-
-    expect(__DispatchEvent(inner, outerEvent)).toBe(true);
-
-    expect(seen).toEqual([
-      'first-inner:true',
-      'second-inner:true',
-      'first-outer:true',
-    ]);
-  });
-
-  it('keeps its pending event across another realm\'s call and a dispatch made before its own call', () => {
-    const { page, outer, inner } = tree();
-    const seen: string[] = [];
-    const outerEvent = __CreateEvent(0, 'first', { bubbles: true }, { n: 1 });
-    const nestedEvent = __CreateEvent(0, 'second', { bubbles: true }, { n: 2 });
-    const uids = [inner, outer, page].map((handle) =>
-      __GetElementUniqueID(handle)
-    );
-    __AddEventListener(inner, 'first', (received: unknown) => {
-      seen.push(`first:${received === outerEvent}`);
-    }, {});
-    __AddEventListener(inner, 'second', (received: unknown) => {
-      seen.push(`second:${received === nestedEvent}`);
-    }, {});
-    __AddEventListener(inner, 'keyup', (received: ListenerEvent) => {
-      seen.push(
-        `keyup:${received !== outerEvent}:${JSON.stringify(received.detail)}`,
-      );
-    }, {});
-    let nesting = true;
-    callsBack([inner, outer, page], undefined, () => {
-      if (!nesting) {
-        return;
-      }
-      nesting = false;
-      // The realms the host calls before this one: one dispatches a `keyup`
-      // that reaches this realm with a clone, and one reaches this realm's
-      // code, which dispatches an event of its own.
-      elementModule.__WebCoreWasmDispatchEvent(
-        DISPATCH_FULL,
-        'keyup',
-        true,
-        0,
-        ...segmentedPathArgs(uids, uids.map(() => uids[0]!), true),
-        0,
-        DETAIL_CLONED,
-        { k: 1 },
-      );
-      __DispatchEvent(inner, nestedEvent);
-      nesting = true;
-    });
-
-    expect(__DispatchEvent(inner, outerEvent)).toBe(true);
-
-    expect(seen).toEqual([
-      'keyup:true:{"k":1}',
-      'second:true',
-      'first:true',
-    ]);
-  });
-
-  it('refuses a value that is no handle, and an event __CreateEvent did not make', () => {
-    const { inner } = tree();
-    let routed: unknown;
-    __AddEventListener(inner, 'tap', (event: unknown) => {
-      routed = event;
-    }, {});
-    dispatch([inner], 'tap');
-    const event = __CreateEvent(0, 'custom', {}, {});
-
-    expect(() => __DispatchEvent({}, event)).toThrow(TypeError);
-    expect(() => __DispatchEvent(null, event)).toThrow(TypeError);
-    expect(() => __DispatchEvent(inner, {})).toThrow(TypeError);
-    // An event the host dispatched: the realm was never told whether it is
-    // composed.
-    expect(() => __DispatchEvent(inner, routed)).toThrow(TypeError);
-    expect(mock.named('dispatchEvent')).toEqual([]);
   });
 });
 

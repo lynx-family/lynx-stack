@@ -182,14 +182,6 @@ __AddEventListener;
 // @ts-expect-error
 __RemoveEventListener;
 // @ts-expect-error
-__StopPropagation;
-// @ts-expect-error
-__StopImmediatePropagation;
-// @ts-expect-error
-__CreateEvent;
-// @ts-expect-error
-__DispatchEvent;
-// @ts-expect-error
 __GetPageElement;
 // @ts-expect-error
 __QuerySelector;
