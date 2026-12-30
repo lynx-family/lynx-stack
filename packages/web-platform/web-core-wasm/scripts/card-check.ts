@@ -15,18 +15,12 @@
 // steps run, and the view is removed. What each card shows is said at its entry
 // in `CARDS`.
 //
-// Then the warm-up of the engine's Worker (`ts/engine-worker/warm-up.ts`): that
-// it runs the sample before there is a view and frees it, that a card which
-// comes before, during or after it has the same first flush, that a card is drawn
-// where the page's first engine Worker fails, and that a page without `Worker`
-// starts nothing.
-//
-// And three lists of 10,000 rows (`long-list-card.ts`): only a built row has an
+// Then three lists of 10,000 rows (`long-list-card.ts`): only a built row has an
 // element, a jump of ten scrollports shows built rows where the engine has
 // them, and with `item-snap`, where every row has an element, a short scroll, a
 // jump and a fling end on the start of a row, however far away.
 //
-// `--card <name>` runs one card, `--card warm-up` and `--card long-list` those; a
+// `--card <name>` runs one card, `--card long-list` those lists; a
 // card without an entry is opened with no step of its own, which checks its load
 // and that it reports no `error` event.
 //
@@ -57,7 +51,6 @@ import {
 import {
   ENGINE_TAP,
   engineRecord,
-  engineWorkers,
   inEngine,
   inWorker as inEngineWorker,
   tapEngineWorkers,
@@ -809,58 +802,6 @@ const page = `<!doctype html>
 </head>
 <body>
 <script type="module">${pageScript}</script>
-</body></html>`;
-
-/**
- * A page of its own per case, in a frame of the check page, since a page warms up
- * once. `none` has no `Worker`, and in `fail` the first engine Worker does not
- * load. In `first` a card is there before the client entry, and in `during` one
- * comes with the first message of the engine's Worker, which it sends as it has
- * its instance and before it runs the sample.
- */
-const warmUpPage = `<!doctype html>
-<html><head><meta charset="utf-8">
-<style>body { margin: 0; font-family: 'Noto Sans SC' } ${lynxViewTag} { position: absolute; width: 400px; height: 400px }</style>
-<script>
-  const mode = new URLSearchParams(location.search).get('mode')
-  window.errors = []
-  if (mode === 'none') delete window.Worker
-  else {
-${ENGINE_TAP}
-  let started = 0
-  window.Worker = class extends Worker {
-    constructor(url, options) {
-      const engine = String(url).includes('/dist/engine-worker/')
-      if (engine) started += 1
-      super(engine && started === 1 && mode === 'fail' ? '/none.js' : url, options)
-      if (engine && mode === 'during') this.addEventListener('message', () => { drawing ??= open('basic-bindtap') }, { once: true })
-    }
-  }
-  }
-  addEventListener('error', (event) => errors.push(String(event.message ?? event.detail?.error)), true)
-  addEventListener('unhandledrejection', (event) => errors.push(String(event.reason)))
-  window.open = async (card) => {
-    const view = document.createElement('${lynxViewTag}')
-    view.url = '/cards/' + card + '.web.bundle'
-    const loaded = new Promise((resolve) => view.addEventListener('load', resolve, { once: true }))
-    document.body.append(view)
-    await loaded
-    view.remove()
-    return [...new Uint8Array(engines[0].received.find(({ type }) => type === 'flush').buffer)].join()
-  }
-  let drawing
-  window.draw = async () => {
-    while (mode === 'during' && drawing === undefined) await new Promise((resolve) => setTimeout(resolve, 5))
-    return drawing ??= open('basic-bindtap')
-  }
-</script></head><body>
-<script type="module">
-  import { addEngineFont } from '/dist/runtime/fonts.js'
-  await addEngineFont('Noto Sans SC', '/fonts/NotoSansSC-Regular.woff2')
-  if (new URLSearchParams(location.search).get('mode') === 'first') draw()
-  await import('/dist/client/index.js')
-  window.ready = true
-</script>
 </body></html>`;
 
 /** What the cards' scripts logged, one line per call, for the card being run. */
@@ -1657,104 +1598,6 @@ async function checkLongLists(): Promise<void> {
   await evaluate(`document.getElementById('view').remove()`);
 }
 
-async function checkWarmUp(): Promise<void> {
-  const open = async (mode: string): Promise<boolean> => {
-    await evaluate(
-      `(() => { window.frame = document.createElement('iframe'); frame.style.cssText = 'width: 400px; height: 400px'; frame.src = '/warm-up?mode=${mode}'; document.body.append(frame) })()`,
-    );
-    return waitFor(
-      `frame.contentWindow.ready === true`,
-      `warm-up: the page (${mode})`,
-    );
-  };
-  /** The first flush of the page's card. */
-  const draw = async (state: string): Promise<string | undefined> => {
-    const flush = await evaluate<string | undefined>(
-      `Promise.race([frame.contentWindow.draw(), new Promise((resolve) => setTimeout(resolve, 5000))])`,
-    );
-    same(
-      [flush === undefined, await evaluate(`frame.contentWindow.errors`)],
-      [false, []],
-      `warm-up: a card is drawn ${state}`,
-    );
-    return flush;
-  };
-  /** Whether each engine of the frame's Worker is a card's, and how often it was freed. */
-  const engines = async (settled: string): Promise<[boolean, number][]> => {
-    let found: [boolean, number][] = [];
-    const deadline = Date.now() + 5000;
-    do {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      const [, worker] = engineWorkers;
-      if (worker === undefined) continue;
-      found = await inEngineWorker(
-        `tap.engines.map(({ card, freed }) => [card !== undefined, freed])`,
-        worker,
-      );
-    } while (found.join() !== settled && Date.now() < deadline);
-    return found;
-  };
-  const close = async (): Promise<void> => {
-    await evaluate(`frame.remove()`);
-    const deadline = Date.now() + 5000;
-    while (engineWorkers.length > 1 && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-  };
-  logs = [];
-  const flushes: (string | undefined)[] = [];
-  if (await open('run')) {
-    same(
-      await engines('false,1'),
-      [[false, 1]],
-      'warm-up: a page without a view runs the sample once and frees its engine',
-    );
-    same(logs, [], 'warm-up: the sample logs nothing');
-    flushes.push(await draw('after the sample'));
-    await close();
-  }
-  if (await open('during')) {
-    flushes.push(await draw('that comes with the instance'));
-    same(
-      await engines('false,1,true,1'),
-      [[false, 1], [true, 1]],
-      'warm-up: a card that comes with the instance starts after the sample',
-    );
-    await close();
-  }
-  if (await open('first')) {
-    flushes.push(await draw('that was there first'));
-    same(
-      await engines('true,1'),
-      [[true, 1]],
-      'warm-up: the sample is left out when a card waits for the instance',
-    );
-    await close();
-  }
-  check(
-    flushes.length === 3 && new Set(flushes).size === 1,
-    `warm-up: the first flush is the same after the sample as without it: ${
-      flushes.map((flush) => String(flush?.length)).join()
-    }`,
-  );
-  if (await open('fail')) {
-    await draw('where the first engine Worker fails to load');
-    await close();
-  }
-  if (await open('none')) {
-    const files =
-      `frame.contentWindow.performance.getEntriesByType('resource').filter((entry) => /\\.wasm$|\\/engine-worker\\//.test(entry.name)).length`;
-    same(
-      await evaluate(
-        `[${files}, frame.contentWindow.customElements.get('${lynxViewTag}') !== undefined]`,
-      ),
-      [0, true],
-      'warm-up: a page without Worker evaluates the client entry and starts and downloads nothing',
-    );
-    await close();
-  }
-}
-
 async function runCard(card: string, steps: Step[]): Promise<void> {
   const errorsBefore = await evaluate<number>('errorEvents.length');
   const loadsBefore = await evaluate<number>('loads');
@@ -1833,7 +1676,7 @@ function cardFile(name: string): string {
 const only = argument('--card');
 const selected: [string, Step[]][] = only === undefined
   ? Object.entries(CARDS)
-  : only === 'warm-up' || only === LONG_LIST
+  : only === LONG_LIST
   ? []
   : [[only, CARDS[only] ?? []]];
 for (const [name] of selected) {
@@ -1857,9 +1700,6 @@ await runCheckPage({
   serve(url) {
     const font = webFont(url);
     if (font !== undefined) return font;
-    if (url.pathname === '/warm-up') {
-      return { text: warmUpPage, type: 'text/html; charset=utf-8' };
-    }
     if (url.pathname === CARD_FONT) {
       fontRequests.push(url.pathname);
       return webFont(new URL('/fonts/PressStart2P-Regular.ttf', url));
@@ -1906,6 +1746,5 @@ await runCheckPage({
     );
     for (const [name, steps] of selected) await runCard(name, steps);
     if (only === undefined || only === LONG_LIST) await checkLongLists();
-    if (only === undefined || only === 'warm-up') await checkWarmUp();
   },
 });

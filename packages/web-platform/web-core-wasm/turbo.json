@@ -30,7 +30,6 @@
       "inputs": [
         "ts/**",
         "scripts/build*.ts",
-        "scripts/bundle-sections.ts",
         "tsconfig*.json",
         "package.json"
       ],

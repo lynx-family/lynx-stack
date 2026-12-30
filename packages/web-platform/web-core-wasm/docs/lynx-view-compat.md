@@ -1085,15 +1085,11 @@ edits of the call, is of one moment. The answers are the card's:
     another compile. Chrome keeps compiled code on disk for a streaming compile
     alone, and only when the response may be stored.
 - **A Worker before any view.** As the client entry evaluates, the page starts
-  the engine's Worker. When its instance is there and no view is, the Worker runs a
-  small built-in card through an engine of that instance, so that Chrome compiles
-  the functions a first screen calls, and frees the engine
-  (`ts/engine-worker/warm-up.ts`). web-core has a Worker before any view too, its
-  decode Worker (`TemplateManager.ts:49`). The sample makes no request, logs
-  nothing and leaves nothing a view could see. A view that comes while it runs
-  starts after it, and one that is there before the instance does without it.
+  the engine's Worker, which compiles the module and makes an instance.
+  web-core has a Worker before any view too, its decode Worker
+  (`TemplateManager.ts:49`).
   - Where the Worker cannot start (a page without `Worker`, a package served
-    from another origin) or the sample fails, nothing is thrown.
+    from another origin), nothing is thrown.
 - **The background Worker** is web-core's, `@lynx-js/web-core/background`, with
   `@lynx-js/lynx-core` (`ts/background/index.ts`; `dist/background/` is a built
   copy). A view with a `lynx-group-id` shares it with the

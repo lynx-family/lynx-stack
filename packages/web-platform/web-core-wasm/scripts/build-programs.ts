@@ -36,9 +36,6 @@
 // the one text, which esbuild evaluates at that import: the built-ins are
 // evaluated when the card needs them.
 //
-// The card the engine's Worker runs as a sample (`ts/engine-worker/warm-up.ts`)
-// is Lynx XML that `@lynx-js/web-core/encode` makes a bundle.
-//
 // The decode worker is `@lynx-js/web-core`'s. Its compiler of Lynx XML
 // stays in files of its own, imported when such a card comes, and the compiler's
 // wasm is instantiated by the module `wasmModule` writes, as esbuild has no
@@ -50,12 +47,8 @@ import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { encodeLynxXML } from '@lynx-js/web-core/encode';
 import { build, type BuildOptions, type Plugin } from 'esbuild';
 import ts from 'typescript';
-
-import type { BundleSections } from '../ts/runtime/protocol.ts';
-import { bundleSections } from './bundle-sections.ts';
 
 const crate = fileURLToPath(new URL('..', import.meta.url));
 const sources = path.join(crate, 'ts/builtins');
@@ -119,19 +112,6 @@ function builtinsModule(program: Program): string {
     `export const bundles = ${JSON.stringify(bundles)};`,
     '',
   ].join('\n');
-}
-
-function sectionsModule(sections: BundleSections): string {
-  const members = Object.entries(sections).map(([name, value]) =>
-    `${name}: ${
-      typeof value === 'string'
-        ? JSON.stringify(value)
-        : `Uint8Array.from(atob('${
-          Buffer.from(value as Uint8Array).toString('base64')
-        }'), (byte) => byte.charCodeAt(0))`
-    }`
-  );
-  return `export default { ${members.join(', ')} };`;
 }
 
 /** The exports of the wasm file beside the output, instantiated with the modules it imports. */
@@ -205,14 +185,6 @@ function resolver(program: Program): Plugin {
           };
         },
       );
-      setup.onLoad({ filter: /\.xml$/ }, ({ path: file }) => {
-        const encoded = encodeLynxXML(readFileSync(file, 'utf8'));
-        if (!encoded.success) throw new Error(`${file}: ${encoded.message}`);
-        return {
-          contents: sectionsModule(bundleSections(encoded.buffer)),
-          loader: 'js',
-        };
-      });
       setup.onLoad(
         { filter: /web-core\/dist\/client\/wasm\.js$/ },
         () => ({ contents: 'export const wasmInstance = undefined;' }),

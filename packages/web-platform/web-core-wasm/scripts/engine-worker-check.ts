@@ -1786,11 +1786,6 @@ await runCheckPage({
     await tapEngineWorkers();
   },
   async run() {
-    await workerComesTo(
-      `tap.engines.length === 1 && tap.engines[0].freed === 1`,
-      'the sample',
-    );
-    earlier = 1;
     await checkFirstScreens();
     await checkTogether();
     await checkNames();
