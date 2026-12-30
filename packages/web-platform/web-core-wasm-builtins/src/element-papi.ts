@@ -15,15 +15,12 @@
 // it is gone with the handle and keeps no element. Collection is the only way a
 // handle lets go of its element, as in web-core:
 //
-// - The page's handle is held for as long as the realm, and a handle holds the
-//   handles of its children. So the handle of a connected element is never
-//   collected, and a removed subtree is, once the card holds none of it.
-// - The way back to the parent is a node id, looked up in an index that holds
-//   handles weakly.
-// - The element of a collected handle is freed by a later cleanup. Until then it is
-//   in the tree while its handle is gone, so a missing owner does not mean that an
-//   element is detached. Only the host knows the tree and its order, and no host
-//   call is chosen by what the handles say of it.
+// - The page's handle is held for as long as the realm, and a handle holds those
+//   of its parent and of its children, as DOM nodes do. So the handle of a
+//   connected element is never collected, and a removed subtree is, once the card
+//   holds none of it.
+// - The element of a collected handle is freed by a later cleanup. The order of the
+//   children is the host's alone.
 // - A list's placeholders have no handle before script is given one.
 //
 // The engine finds the path of an event and which of this realm's registrations it
@@ -229,14 +226,8 @@ interface ExposureState {
 const ownedChildrenSymbol = Symbol('ownedChildren');
 type OwnedChildren = Set<Handle>;
 
-/**
- * The node id of the handle whose [`ownedChildren`] holds this one.
- *
- * A number rather than the handle itself, so a child does not hold its parent.
- * Resolved through [`handlesByNodeId`], which is weak, so an owner whose handle
- * has died reads as no owner at all — see the header.
- */
-const ownerSymbol = Symbol('owner');
+/** The parent's handle. As in the DOM, a child keeps its parent. */
+const parentSymbol = Symbol('parent');
 
 /**
  * The kinds the host was last told this handle registered, per event name
@@ -263,7 +254,7 @@ interface Handle {
   [idSymbol]: string | null;
   [attributeValuesSymbol]?: Map<string, string>;
   [ownedChildrenSymbol]?: OwnedChildren;
-  [ownerSymbol]?: number | undefined;
+  [parentSymbol]?: Handle | undefined;
   [exposureSymbol]?: ExposureState;
   [placeholderSymbol]?: true | undefined;
   [placeholderCountSymbol]?: number;
@@ -1527,28 +1518,11 @@ export function createElementPapi(
     return handlesByNodeId.get(nodeId)?.deref();
   }
 
-  /**
-   * The live handle that owns `handle`, or undefined when none does.
-   *
-   * Undefined is **not** "detached" — see the header. It covers two cases: no
-   * owner was ever recorded, and the recorded owner's handle is gone. Only the
-   * second is subtle, and what it means is that the owner is unreachable from
-   * script and cannot be connected, so nothing this file files under it would
-   * ever be read again.
-   */
-  function ownerOf(handle: Handle): Handle | undefined {
-    const owner = handle[ownerSymbol];
-    return owner === undefined ? undefined : handleOf(owner);
-  }
-
-  /**
-   * Takes `handle` out of its owner's child set, if it has one.
-   */
-  function disown(handle: unknown): undefined {
-    const slots = handle as Handle;
-    // An owner whose handle is gone took its child set with it.
-    ownerOf(slots)?.[ownedChildrenSymbol]?.delete(slots);
-    slots[ownerSymbol] = undefined;
+  /** Takes `child` out of its parent's child set, if it has one. */
+  function disown(child: unknown): undefined {
+    const handle = child as Handle;
+    handle[parentSymbol]?.[ownedChildrenSymbol]?.delete(handle);
+    handle[parentSymbol] = undefined;
     return undefined;
   }
 
@@ -1559,27 +1533,9 @@ export function createElementPapi(
    */
   function adopt(parent: unknown, child: unknown): undefined {
     disown(child);
-    const slots = parent as Handle;
-    (slots[ownedChildrenSymbol] ??= new Set()).add(child as Handle);
-    (child as Handle)[ownerSymbol] = nodeIdOf(parent);
-    return undefined;
-  }
-
-  /**
-   * Files `child` under the handle for `parentNodeId`, the host's answer for
-   * where the child now is.
-   *
-   * A parent with no live handle is one script has let go of, which cannot be
-   * connected, and whose pending `dropElement` will unlink the child anyway:
-   * there is no set to file it in and nothing is lost by not having one.
-   */
-  function adoptUnder(parentNodeId: number, child: unknown): undefined {
-    const parent = handleOf(parentNodeId);
-    if (parent === undefined) {
-      disown(child);
-      return undefined;
-    }
-    adopt(parent, child);
+    const handle = parent as Handle;
+    (handle[ownedChildrenSymbol] ??= new Set()).add(child as Handle);
+    (child as Handle)[parentSymbol] = handle;
     return undefined;
   }
 
@@ -1838,12 +1794,6 @@ export function createElementPapi(
    * them, every old child after the first is detached and the first is
    * replaced in place — under its actual parent, a no-op when detached,
    * exactly `ChildNode.replaceWith`.
-   *
-   * "Its actual parent" is the host's answer, not the ownership graph's. The
-   * graph cannot answer it — a handle script let go of reads as gone while its
-   * element is still there and still a parent (see the header) — and choosing
-   * a *different native operation* on that reading is how an element with a
-   * live handle under a let-go parent would get treated as detached.
    */
   function __ReplaceElements(
     parent: unknown,
@@ -1857,59 +1807,37 @@ export function createElementPapi(
         : Array.isArray(oldChildren)
         ? oldChildren
         : [oldChildren];
-    const parentId = olds.length === 0 ? nodeIdOf(parent) : 0;
-    const newIds = Float64Array.from(news, nodeIdOf).buffer;
-    const oldIds = Float64Array.from(olds, nodeIdOf).buffer;
-    const actualParent = replaceElements(parentId, newIds, oldIds);
-    if (olds.length === 0) {
-      for (const child of news) {
-        adopt(parent, child);
-      }
-      return undefined;
-    }
-    for (let index = 1; index < olds.length; index += 1) {
-      disown(olds[index]);
-    }
-    if (actualParent !== null) {
-      // Before the adoptions: a new child may be the first old one.
-      disown(olds[0]);
-      for (const child of news) {
-        adoptUnder(actualParent, child);
-      }
+    const actualParent = olds.length === 0
+      ? parent
+      : (olds[0] as Handle)[parentSymbol];
+    replaceElements(
+      olds.length === 0 ? nodeIdOf(parent) : 0,
+      Float64Array.from(news, nodeIdOf).buffer,
+      Float64Array.from(olds, nodeIdOf).buffer,
+    );
+    olds.forEach(disown);
+    if (actualParent !== undefined) {
+      for (const child of news) adopt(actualParent, child);
     }
     return undefined;
   }
 
   /**
-   * The native swap covers the simple case, two distinct attached elements;
-   * the degenerate patterns of web-core's transient-marker algorithm are
-   * composed here: a self-swap does nothing, a detached operand takes the
-   * attached one's place and detaches it, two detached operands are left
-   * alone.
+   * web-core's algorithm with a marker: a detached operand takes the attached
+   * one's place and detaches it, and two detached ones are left alone.
    */
   function __SwapElement(childA: unknown, childB: unknown): undefined {
-    const a = nodeIdOf(childA);
-    const b = nodeIdOf(childB);
-    if (a === b) {
-      return undefined;
-    }
-    // Which pattern applies is the host's answer, for the reason
-    // `__ReplaceElements` gives. Both parents are read before the swap,
-    // because the swap is what exchanges them, and answer the bookkeeping too.
-    const parentA = parentNode(a);
-    const parentB = parentNode(b);
-    if (parentA !== null && parentB !== null) {
-      swapElement(a, b);
-      adoptUnder(parentB, childA);
-      adoptUnder(parentA, childB);
-    } else if (parentA !== null) {
-      replaceElement(b, a);
-      adoptUnder(parentA, childB);
-      disown(childA);
-    } else if (parentB !== null) {
-      replaceElement(a, b);
-      adoptUnder(parentB, childA);
-      disown(childB);
+    if (childA === childB) return undefined;
+    const parentA = (childA as Handle)[parentSymbol];
+    const parentB = (childB as Handle)[parentSymbol];
+    if (parentA !== undefined && parentB !== undefined) {
+      swapElement(nodeIdOf(childA), nodeIdOf(childB));
+      adopt(parentB, childA);
+      adopt(parentA, childB);
+    } else if (parentA !== undefined) {
+      __ReplaceElement(childB, childA);
+    } else if (parentB !== undefined) {
+      __ReplaceElement(childA, childB);
     }
     return undefined;
   }
@@ -1921,17 +1849,12 @@ export function createElementPapi(
     if (newElement === oldElement) {
       return undefined;
     }
-    // The graph is read for bookkeeping only: it never decides what the host
-    // is asked to do, so a stale-looking answer costs a filing, never a
-    // different tree. A live owner is always the real parent — the only way an
-    // element leaves one without a mutation saying so is that parent being
-    // freed, which takes its handle with it.
-    const owner = ownerOf(oldElement as Handle);
     replaceElement(nodeIdOf(newElement), nodeIdOf(oldElement));
-    if (owner !== undefined) {
-      adopt(owner, newElement);
+    const parent = (oldElement as Handle)[parentSymbol];
+    if (parent !== undefined) {
+      adopt(parent, newElement);
+      disown(oldElement);
     }
-    disown(oldElement);
     return undefined;
   }
 
@@ -2125,17 +2048,9 @@ export function createElementPapi(
     return childAt(parent, ids, ids.indexOf(nodeIdOf(element)) + 1);
   }
 
-  /**
-   * The parent's handle, `null` for a detached element and for the page.
-   *
-   * It is `null` too for a parent whose handle was collected. The card let go of
-   * that parent, which cannot be connected, and the cleanup that follows the
-   * collection frees it and leaves this element detached, so `null` is what the
-   * same call answers afterwards.
-   */
+  /** The parent's handle, `null` for a detached element and for the page. */
   function __GetParent(element: unknown): object | null {
-    const parentNodeId = parentNode(nodeIdOf(element));
-    return parentNodeId === null ? null : handleOf(parentNodeId) ?? null;
+    return (element as Handle)[parentSymbol] ?? null;
   }
 
   /**
