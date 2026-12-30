@@ -36,7 +36,6 @@ import {
   styleSheetURL as sectionStyleSheetURL,
 } from './section-url.js';
 import { createSystemInfo } from './system-info.js';
-import type { TimerGlobals } from './timers.js';
 
 /** A function body of a container, as the host compiled it. */
 type Body = (...values: unknown[]) => unknown;
@@ -62,7 +61,7 @@ export type MainThreadRuntime = ReturnType<typeof createMainThreadRuntime>;
 
 /**
  * Makes the runtime of one card and assigns its names on the card's `scope`.
- * The timers are on the scope by then, and the host has the startup values.
+ * The host has the startup values by then.
  */
 export function createMainThreadRuntime(
   scope: Record<string, unknown>,
@@ -91,10 +90,12 @@ export function createMainThreadRuntime(
     background,
     cancelAnimationFrame,
     requestAnimationFrame,
+    clearInterval,
+    clearTimeout,
+    setInterval,
+    setTimeout,
     resolveUrl,
   } = host;
-
-  const timers = scope as unknown as TimerGlobals;
 
   // This realm reports a listener exception the way it reports any other script
   // error: through `_ReportError`, over the host's `reportScriptError`.
@@ -537,10 +538,10 @@ export function createMainThreadRuntime(
   }
 
   const lynx = {
-    setTimeout: timers.setTimeout,
-    setInterval: timers.setInterval,
-    clearTimeout: timers.clearTimeout,
-    clearInterval: timers.clearInterval,
+    setTimeout,
+    setInterval,
+    clearTimeout,
+    clearInterval,
     requestAnimationFrame,
     cancelAnimationFrame,
     SystemInfo,
@@ -616,6 +617,10 @@ export function createMainThreadRuntime(
     __QueryComponent,
     cancelAnimationFrame,
     requestAnimationFrame,
+    clearInterval,
+    clearTimeout,
+    setInterval,
+    setTimeout,
   });
 
   return {

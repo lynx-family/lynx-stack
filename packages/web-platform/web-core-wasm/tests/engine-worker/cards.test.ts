@@ -391,6 +391,37 @@ globalThis.renderPage = () => {
   expect([card.errors, beside.errors]).toEqual([['TypeError: frame'], []]);
 });
 
+test('a timer passes its arguments, is cleared by its id, commits what it changed and reports what it threw', async () => {
+  const beside = await program.show(PLAIN);
+  const card = await program.show(scriptCard(`${BOX}
+globalThis.log = []
+globalThis.renderPage = () => {
+  const drawn = box('drawn', 'width: 30px; height: 20px')
+  __AppendElement(__CreatePage('0', 0), drawn)
+  setTimeout((...given) => {
+    log.push(given)
+    __AddInlineStyle(drawn, 'width', '40px')
+  }, 0, 1, 'two')
+  let turns = 0
+  const interval = lynx.setInterval((step) => {
+    turns += step
+    if (turns < 6) return
+    clearInterval(interval)
+    log.push(turns)
+  }, 1, 2)
+  clearTimeout(setTimeout(() => log.push('cleared')))
+  clearTimeout(String(setTimeout(() => log.push('cleared by text'))))
+  clearTimeout()
+  setTimeout(() => { throw new TypeError('timer') })
+}`));
+  await eventually(() => card.run('log')).toEqual([[1, 'two'], 6]);
+  // The callback did not flush.
+  await eventually(() => card.sizeOf('drawn')).toEqual([40, 20]);
+  await wait(QUIET_MS);
+  expect(card.run('log')).toHaveLength(2);
+  expect([card.errors, beside.errors]).toEqual([['TypeError: timer'], []]);
+});
+
 test('the timers and the frames of a closed card end', async () => {
   const card = await program.show(scriptCard(`
 globalThis.counts = { interval: 0, frame: 0 }

@@ -30,8 +30,8 @@ import type {
 
 /** The functions of the Worker a card's program schedules with; none of what they were given runs once the card is closed. */
 export interface Natives {
-  setTimeout(handler: () => void, delay: number): number;
-  setInterval(handler: () => void, delay: number): number;
+  setTimeout(handler: () => void, delay?: number): number;
+  setInterval(handler: () => void, delay?: number): number;
   /** Clears a timer of either kind. */
   clearTimeout(id: number): void;
   requestAnimationFrame(callback: (time: number) => void): number;

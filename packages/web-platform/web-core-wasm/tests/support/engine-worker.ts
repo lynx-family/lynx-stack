@@ -339,9 +339,12 @@ export async function startProgram(
       port2.postMessage(message, transfer);
     },
     fonts: new Set(),
-    setTimeout,
+    // The id of a timer is a number, as a Worker's, and no object of Node.
+    setTimeout: (handler: () => void, delay?: number) =>
+      Number(setTimeout(handler, delay)),
     clearTimeout,
-    setInterval,
+    setInterval: (handler: () => void, delay?: number) =>
+      Number(setInterval(handler, delay)),
     clearInterval,
     requestAnimationFrame: (callback: FrameRequestCallback) =>
       setTimeout(() => {

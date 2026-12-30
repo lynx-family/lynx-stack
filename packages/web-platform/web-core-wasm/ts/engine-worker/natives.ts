@@ -38,7 +38,7 @@ export class CardNatives implements Natives {
     this.#failed = failed;
   }
 
-  setTimeout(handler: () => void, delay: number): number {
+  setTimeout(handler: () => void, delay?: number): number {
     if (this.#ended) return 0;
     const id = scope.setTimeout(() => {
       this.#timers.delete(id);
@@ -48,7 +48,7 @@ export class CardNatives implements Natives {
     return id;
   }
 
-  setInterval(handler: () => void, delay: number): number {
+  setInterval(handler: () => void, delay?: number): number {
     if (this.#ended) return 0;
     const id = scope.setInterval(() => {
       this.#run(handler);

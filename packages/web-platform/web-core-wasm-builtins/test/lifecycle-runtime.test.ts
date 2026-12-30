@@ -65,6 +65,10 @@ let startup: Startup = {};
 const native = {
   requestAnimationFrame,
   cancelAnimationFrame,
+  setTimeout,
+  setInterval,
+  clearTimeout,
+  clearInterval,
   reportScriptError: reportedErrors,
   setSourceMapRelease,
   hasStyleSheet,
@@ -376,10 +380,17 @@ describe('main-thread lifecycle runtime', () => {
     expect(reportedErrors.mock.calls[0]![0]).toBe('error');
   });
 
-  it('has the host\'s frame functions on lynx and by their bare names', () => {
-    expect(card).toMatchObject({ requestAnimationFrame, cancelAnimationFrame });
-    expect(mts.lynx)
-      .toMatchObject({ requestAnimationFrame, cancelAnimationFrame });
+  it('has the host\'s frame and timer functions on lynx and by their bare names', () => {
+    const functions = {
+      requestAnimationFrame,
+      cancelAnimationFrame,
+      setTimeout,
+      setInterval,
+      clearTimeout,
+      clearInterval,
+    };
+    expect(card).toMatchObject(functions);
+    expect(mts.lynx).toMatchObject(functions);
   });
 
   it('starts the background thread with the processed data and this realm\'s SystemInfo', () => {

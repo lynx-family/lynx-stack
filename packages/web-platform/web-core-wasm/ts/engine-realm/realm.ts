@@ -9,11 +9,10 @@
 // The program makes the realm once the card's startup values are in the
 // host's context, since the runtime reads them as it is made. The built-ins
 // are made one after another, each from the host and those before it, and the
-// order is fixed: the runtime is made last because it takes the timers from
-// the scope and the names of the Element PAPI from the PAPI. The PAPI calls the
+// order is fixed: the runtime is made last because it takes the names of the Element PAPI from the PAPI. The PAPI calls the
 // runtime too, but only while the card runs, so it is given two functions that
 // find the runtime at the call. The realm then hands the host its entry
-// points: the timer callback, a future's settle and the event
+// points: a future's settle and the event
 // dispatch. What the page asks of the realm (`CardCalls` in `card-host.ts`) and
 // tells it is answered here, each an entry of its own.
 //
@@ -36,7 +35,6 @@ import {
   createEventTargets,
   createMainThreadRuntime,
   createRealmFutures,
-  createRealmTimers,
   type MainThreadRuntime,
 } from '@lynx-js/web-core-wasm-builtins';
 import type { CardCalls, CardHost } from './card-host.js';
@@ -74,7 +72,6 @@ export function createRealm(
   const eventTargets = createEventTargets();
   const diagnostics = createDiagnostics(host);
   const futures = createRealmFutures(host);
-  const timers = createRealmTimers(scope, host);
   const papi = createElementPapi(scope, host, {
     __WebCoreWasmPublishEvent: (...event) => {
       runtime.__WebCoreWasmPublishEvent(...event);
@@ -95,7 +92,6 @@ export function createRealm(
   );
 
   context.entries = {
-    runTimer: timers.__WebCoreWasmRunTimer,
     settleFuture: futures.__WebCoreWasmSettleFuture,
     dispatchEvent: papi
       .__WebCoreWasmDispatchEvent as RealmEntries['dispatchEvent'],

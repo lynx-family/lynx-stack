@@ -3,16 +3,12 @@
 // LICENSE file in the root directory of this source tree.
 //
 // The members of a card's host (`WebCoreWasmNative` of
-// `@lynx-js/web-core-wasm-builtins`) that need no engine: timers, URL
-// resolution and the synchronous load of a function body.
+// `@lynx-js/web-core-wasm-builtins`) that need no engine: URL resolution, the
+// synchronous load of a function body and the futures.
 // `ts/engine-realm/host/host.ts` makes its members of them, one set per card.
 //
-// The timers, the queued tasks and the console are what the Worker
-// gave the card (`ts/engine-realm/card-host.ts`), and not the functions of the
-// card's global object: `timers.ts` replaces the `setTimeout` family
-// there with its own, written over this host's `setTimer`. They end with the
-// card. A commit after an entry and a future's settle each wait for one queued
-// task, not for a timer, which HTML would clamp inside a card's `setInterval`.
+// A future's settle waits for a queued task, not for a timer, which HTML would
+// clamp inside a card's `setInterval`.
 //
 // A synchronous load is answered from the function bodies the realm's side
 // already holds (no thread waits on another), and
@@ -21,36 +17,6 @@
 
 import type { LoadedModuleSource } from '@lynx-js/web-core-wasm-builtins';
 import type { Natives } from '../engine-realm/card-host.js';
-
-export interface Timers {
-  setTimer(delay: number, repeats: boolean): number;
-  clearTimer(id: number): void;
-}
-
-/**
- * The timer pair over the card's timers, calling `fire` with the id when
- * one fires. The browser applies HTML's `long` conversion and nesting clamp.
- */
-export function createTimers(
-  natives: Pick<Natives, 'clearTimeout' | 'setInterval' | 'setTimeout'>,
-  fire: (id: number) => void,
-): Timers {
-  return {
-    setTimer(delay: number, repeats: boolean): number {
-      let id = 0;
-      const run = (): void => {
-        fire(id);
-      };
-      id = repeats
-        ? natives.setInterval(run, delay)
-        : natives.setTimeout(run, delay);
-      return id;
-    },
-    clearTimer(id: number): void {
-      natives.clearTimeout(id);
-    },
-  };
-}
 
 /** `resolveUrl`: `url` resolved against the page's base URL, as web-core resolves what a card fetches. */
 export function resolveUrl(url: string, base: string): string {

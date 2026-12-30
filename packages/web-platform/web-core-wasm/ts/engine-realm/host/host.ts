@@ -40,7 +40,6 @@ import type {
 } from '@lynx-js/web-core-wasm-builtins';
 import {
   createFutures,
-  createTimers,
   type ModuleSources,
   loadModuleSync as loadFrom,
   resolveUrl as resolveAgainst,
@@ -346,12 +345,6 @@ export function createHost(
     context.engineEventsScheduled = true;
     natives.queueTask(dispatchEngineEvents);
   }
-
-  const timers = createTimers(natives, (id) => {
-    enter(() => {
-      entries().runTimer(id);
-    });
-  });
 
   const futures = createFutures(natives, (id, rejected, value) => {
     enter(() => {
@@ -805,12 +798,36 @@ export function createHost(
     cardHost.post({ type: 'switchExposure', on, sendEvent });
   }
 
-  function setTimer(delayMilliseconds: number, repeats: boolean): number {
-    return timers.setTimer(delayMilliseconds, repeats);
+  function setTimeout(
+    handler: (...args: unknown[]) => void,
+    delay?: number,
+    ...args: unknown[]
+  ): number {
+    return natives.setTimeout(() => {
+      enter(() => {
+        handler(...args);
+      });
+    }, delay);
   }
 
-  function clearTimer(id: number): void {
-    timers.clearTimer(id);
+  function setInterval(
+    handler: (...args: unknown[]) => void,
+    delay?: number,
+    ...args: unknown[]
+  ): number {
+    return natives.setInterval(() => {
+      enter(() => {
+        handler(...args);
+      });
+    }, delay);
+  }
+
+  function clearTimeout(id?: number): void {
+    natives.clearTimeout(Number(id));
+  }
+
+  function clearInterval(id?: number): void {
+    natives.clearTimeout(Number(id));
   }
 
   function initData(): unknown {
@@ -890,7 +907,8 @@ export function createHost(
     cancelAnimationFrame,
     childElementIds,
     childIndex,
-    clearTimer,
+    clearInterval,
+    clearTimeout,
     createDocument,
     createElement,
     createPage,
@@ -945,7 +963,8 @@ export function createHost(
     setInlineStyleProperty,
     setInlineStyles,
     setSourceMapRelease,
-    setTimer,
+    setInterval,
+    setTimeout,
     settleFuture,
     swapElement,
     switchExposure,
