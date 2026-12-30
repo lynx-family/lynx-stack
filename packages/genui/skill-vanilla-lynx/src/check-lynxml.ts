@@ -97,12 +97,6 @@ interface AstNode extends AcornNode {
   expression?: AstNode;
 }
 
-const UTF8_BOM = '\uFEFF';
-const COMMENT_START = '<!--';
-const COMMENT_END = '-->';
-const LYNX_DOCTYPE = '<!doctype lynx>';
-const PARSER_ERROR_PREFIX =
-  /^invalid TemplateBundle XML at offset (\d+): ([\s\S]*)$/;
 // Native LynxML (`lynxml_parser.cc`) treats `</script ...>` / `</style ...>`
 // with optional ASCII whitespace before `>` as a closing tag for raw blocks.
 const WHITESPACE_CLOSING_SCRIPT = /<\/script[\t\n\f\r ]+>/u;
@@ -509,93 +503,6 @@ function trimASCIIWhitespace(value: string): string {
   return value.slice(start, end);
 }
 
-function findTagEnd(
-  source: string,
-  tagStart: number,
-): { end: number; selfClosing: boolean } {
-  let quote: string | null = null;
-  let lastNonWhitespace = -1;
-  for (let i = tagStart + 1; i < source.length; i += 1) {
-    const ch = source[i]!;
-    if (quote !== null) {
-      if (ch === quote) {
-        quote = null;
-      }
-      lastNonWhitespace = i;
-      continue;
-    }
-    if (ch === '"' || ch === '\'') {
-      quote = ch;
-      lastNonWhitespace = i;
-      continue;
-    }
-    if (ch === '>') {
-      return {
-        end: i,
-        selfClosing: lastNonWhitespace !== -1
-          && source[lastNonWhitespace] === '/',
-      };
-    }
-    if (!isASCIIWhitespace(ch)) {
-      lastNonWhitespace = i;
-    }
-  }
-  return { end: source.length - 1, selfClosing: false };
-}
-
-function skipPageSection(source: string, startOffset: number): number {
-  let cursor = startOffset;
-  let depth = 0;
-  while (cursor < source.length) {
-    if (source.startsWith(COMMENT_START, cursor)) {
-      const commentEnd = source.indexOf(
-        COMMENT_END,
-        cursor + COMMENT_START.length,
-      );
-      cursor = commentEnd === -1
-        ? source.length
-        : commentEnd + COMMENT_END.length;
-      continue;
-    }
-    if (source.startsWith('</', cursor)) {
-      const closeEnd = source.indexOf('>', cursor + 2);
-      cursor = closeEnd === -1 ? source.length : closeEnd + 1;
-      depth -= 1;
-      if (depth <= 0) {
-        return cursor;
-      }
-      continue;
-    }
-    if (source[cursor] === '<') {
-      const { end, selfClosing } = findTagEnd(source, cursor);
-      cursor = end + 1;
-      if (!selfClosing) {
-        depth += 1;
-      } else if (depth === 0) {
-        return cursor;
-      }
-      continue;
-    }
-    const nextTag = source.indexOf('<', cursor);
-    if (nextTag === -1) {
-      return source.length;
-    }
-    cursor = nextTag;
-  }
-  return cursor;
-}
-
-interface LocatedResource {
-  tag: 'style' | 'script';
-  tagStart: number;
-  contentStart: number;
-}
-
-interface LocatedSections {
-  rootStart: number;
-  resources: LocatedResource[];
-}
-
 const LYNX_RUNTIME_PATH_PATTERN =
   /\/@lynx-js\/lynx-runtime(?:@[^/]+)?\/dist\/iife\/(mts|bts)\.js$/u;
 
@@ -608,99 +515,6 @@ function matchLynxRuntimeSrc(src: string): 'mts' | 'bts' | null {
   }
   const match = LYNX_RUNTIME_PATH_PATTERN.exec(pathname);
   return match?.[1] === 'mts' || match?.[1] === 'bts' ? match[1] : null;
-}
-
-function locateSectionOffsets(source: string): LocatedSections {
-  let pos = source.startsWith(UTF8_BOM) ? UTF8_BOM.length : 0;
-
-  const skipIgnorable = (): void => {
-    for (;;) {
-      while (pos < source.length && isASCIIWhitespace(source[pos]!)) {
-        pos += 1;
-      }
-      if (!source.startsWith(COMMENT_START, pos)) {
-        return;
-      }
-      const commentEnd = source.indexOf(
-        COMMENT_END,
-        pos + COMMENT_START.length,
-      );
-      pos = commentEnd === -1 ? source.length : commentEnd + COMMENT_END.length;
-    }
-  };
-
-  skipIgnorable();
-  if (source.startsWith(LYNX_DOCTYPE, pos)) {
-    pos += LYNX_DOCTYPE.length;
-    skipIgnorable();
-  }
-  const rootStart = pos;
-  // Skip validated `<lynx ...>` opening tag.
-  pos = findTagEnd(source, pos).end + 1;
-
-  const resources: LocatedResource[] = [];
-  while (pos < source.length) {
-    skipIgnorable();
-    if (pos >= source.length || source.startsWith('</lynx>', pos)) {
-      break;
-    }
-    if (
-      source.startsWith('<page', pos)
-      && (source[pos + 5] === '>'
-        || source[pos + 5] === '/'
-        || isASCIIWhitespace(source[pos + 5]!))
-    ) {
-      pos = skipPageSection(source, pos);
-      continue;
-    }
-    const { end: tagEnd, selfClosing } = findTagEnd(source, pos);
-    const contentStart = tagEnd + 1;
-    if (
-      source.startsWith('<base', pos)
-      && (source[pos + 5] === '>'
-        || source[pos + 5] === '/'
-        || isASCIIWhitespace(source[pos + 5]!))
-    ) {
-      if (selfClosing) {
-        pos = contentStart;
-      } else {
-        const closePos = source.indexOf('</base>', contentStart);
-        pos = closePos === -1 ? source.length : closePos + '</base>'.length;
-      }
-      continue;
-    }
-    if (
-      source.startsWith('<style', pos)
-      && (source[pos + 6] === '>'
-        || source[pos + 6] === '/'
-        || isASCIIWhitespace(source[pos + 6]!))
-    ) {
-      resources.push({ tag: 'style', tagStart: pos, contentStart });
-      if (selfClosing) {
-        pos = contentStart;
-      } else {
-        const closePos = source.indexOf('</style>', contentStart);
-        pos = closePos === -1 ? source.length : closePos + '</style>'.length;
-      }
-      continue;
-    }
-    if (
-      source.startsWith('<script', pos)
-      && isASCIIWhitespace(source[pos + 7]!)
-    ) {
-      resources.push({ tag: 'script', tagStart: pos, contentStart });
-      if (selfClosing) {
-        pos = contentStart;
-      } else {
-        const closePos = source.indexOf('</script>', contentStart);
-        pos = closePos === -1 ? source.length : closePos + '</script>'.length;
-      }
-      continue;
-    }
-    break;
-  }
-
-  return { rootStart, resources };
 }
 
 function buildLineStarts(source: string): number[] {
@@ -818,10 +632,9 @@ function parseEnvelope(
     );
   }
 
-  const starts = locateSectionOffsets(source);
   if (trimASCIIWhitespace(parsed.engineVersion).length === 0) {
     return addEnvelopeError(
-      starts.rootStart,
+      parsed.rootOpenTagOffset,
       '\'<lynx>\' requires a non-empty \'engine-version\' attribute.',
     );
   }
@@ -829,126 +642,93 @@ function parseEnvelope(
   if (parsed.page !== undefined) {
     const pageCheck = validateLynxXMLPage(parsed.page);
     if (!pageCheck.success) {
-      const match = PARSER_ERROR_PREFIX.exec(pageCheck.message);
-      const offset = match ? Number(match[1]) : parsed.page.offset;
-      const message = match ? match[2]! : pageCheck.message;
-      return addEnvelopeError(offset, message);
+      return addEnvelopeError(pageCheck.offset, pageCheck.message);
     }
   }
 
-  const mainScripts: InlineScriptBlock[] = [];
-  const backgroundScripts: InlineScriptBlock[] = [];
-  let mainHasRuntimeTag = false;
-  let backgroundHasRuntimeTag = false;
-  let mainHasRuntime = false;
-  let backgroundHasRuntime = false;
+  const threads: Record<
+    ScriptThread,
+    {
+      blocks: InlineScriptBlock[];
+      expectedRuntime: 'mts' | 'bts';
+      hasRuntimeTag: boolean;
+      hasRuntime: boolean;
+    }
+  > = {
+    main: {
+      blocks: [],
+      expectedRuntime: 'mts',
+      hasRuntimeTag: false,
+      hasRuntime: false,
+    },
+    background: {
+      blocks: [],
+      expectedRuntime: 'bts',
+      hasRuntimeTag: false,
+      hasRuntime: false,
+    },
+  };
   let hasExternalMainScript = false;
-
-  const rawSections: Array<{
-    tag: 'style' | 'script';
-    content: string;
-    contentStart: number | undefined;
-    pattern: RegExp;
-  }> = [];
+  let firstWhitespaceClose:
+    | { offset: number; tag: 'style' | 'script' }
+    | undefined;
 
   for (let index = 0; index < parsed.resources.length; index += 1) {
     const resource = parsed.resources[index]!;
-    const located = starts.resources[index];
-    const expectedTag = resource.kind === 'style' ? 'style' : 'script';
-    const contentStart = located?.tag === expectedTag
-      ? located.contentStart
-      : undefined;
+    const location = parsed.resourceLocations[index]!;
 
     if (resource.kind === 'style') {
-      if (resource.src === undefined) {
-        rawSections.push({
-          tag: 'style',
-          content: resource.content,
-          contentStart,
-          pattern: WHITESPACE_CLOSING_STYLE,
-        });
+      if (resource.src === undefined && firstWhitespaceClose === undefined) {
+        const match = WHITESPACE_CLOSING_STYLE.exec(resource.content);
+        if (match !== null) {
+          firstWhitespaceClose = {
+            offset: location.contentStart + match.index,
+            tag: 'style',
+          };
+        }
       }
       continue;
     }
 
+    const state = threads[resource.kind];
     if (resource.src !== undefined) {
-      const runtimeKind = matchLynxRuntimeSrc(resource.src);
       if (resource.kind === 'main') {
         hasExternalMainScript = true;
-        if (runtimeKind === 'mts') {
-          if (mainHasRuntimeTag) {
-            return addEnvelopeError(
-              located?.tagStart ?? starts.rootStart,
-              'Duplicate `@lynx-js/lynx-runtime` `<script src>` on `<script thread="main">`.',
-              'Load `@lynx-js/lynx-runtime` once per thread.',
-            );
-          }
-          mainHasRuntimeTag = true;
-          if (!resource.async) {
-            mainHasRuntime = true;
-          }
-        }
-      } else if (runtimeKind === 'bts') {
-        if (backgroundHasRuntimeTag) {
+      }
+      if (matchLynxRuntimeSrc(resource.src) === state.expectedRuntime) {
+        if (state.hasRuntimeTag) {
           return addEnvelopeError(
-            located?.tagStart ?? starts.rootStart,
-            'Duplicate `@lynx-js/lynx-runtime` `<script src>` on `<script thread="background">`.',
+            location.offset,
+            `Duplicate \`@lynx-js/lynx-runtime\` \`<script src>\` on \`<script thread="${resource.kind}">\`.`,
             'Load `@lynx-js/lynx-runtime` once per thread.',
           );
         }
-        backgroundHasRuntimeTag = true;
+        state.hasRuntimeTag = true;
         if (!resource.async) {
-          backgroundHasRuntime = true;
+          state.hasRuntime = true;
         }
       }
       continue;
     }
 
-    rawSections.push({
-      tag: 'script',
-      content: resource.content,
-      contentStart,
-      pattern: WHITESPACE_CLOSING_SCRIPT,
-    });
-    if (contentStart !== undefined) {
-      if (resource.kind === 'main') {
-        mainScripts.push({
-          content: resource.content,
-          contentStart,
-          hasLynxRuntime: mainHasRuntime,
-        });
-      } else {
-        backgroundScripts.push({
-          content: resource.content,
-          contentStart,
-          hasLynxRuntime: backgroundHasRuntime,
-        });
+    if (firstWhitespaceClose === undefined) {
+      const match = WHITESPACE_CLOSING_SCRIPT.exec(resource.content);
+      if (match !== null) {
+        firstWhitespaceClose = {
+          offset: location.contentStart + match.index,
+          tag: 'script',
+        };
       }
     }
+    state.blocks.push({
+      content: resource.content,
+      contentStart: location.contentStart,
+      hasLynxRuntime: state.hasRuntime,
+    });
   }
 
-  let earliestWhitespaceClose:
-    | { offset: number; tag: 'style' | 'script' }
-    | undefined;
-  for (const section of rawSections) {
-    if (section.contentStart === undefined) {
-      throw new Error(
-        `Internal error: failed to locate <${section.tag}> content start after parseLynxXMLResources succeeded.`,
-      );
-    }
-    const match = section.pattern.exec(section.content);
-    if (match !== null) {
-      const offset = section.contentStart + match.index;
-      if (
-        earliestWhitespaceClose === undefined
-        || offset < earliestWhitespaceClose.offset
-      ) {
-        earliestWhitespaceClose = { offset, tag: section.tag };
-      }
-    }
-  }
-  if (earliestWhitespaceClose !== undefined) {
-    const { offset, tag } = earliestWhitespaceClose;
+  if (firstWhitespaceClose !== undefined) {
+    const { offset, tag } = firstWhitespaceClose;
     return addEnvelopeError(
       offset,
       `Literal closing sequence \`</${tag} ...>\` inside \`<${tag}>\` is not allowed.`,
@@ -959,28 +739,22 @@ function parseEnvelope(
   if (
     parsed.page === undefined
     && !hasExternalMainScript
-    && mainScripts.every((script) =>
+    && threads.main.blocks.every((script) =>
       trimASCIIWhitespace(script.content).length === 0
     )
   ) {
-    const firstMainStart = mainScripts[0]?.contentStart;
-    if (firstMainStart === undefined) {
-      throw new Error(
-        'Internal error: failed to locate <script thread="main"> content start after parseLynxXMLResources succeeded.',
-      );
-    }
     return addEnvelopeError(
-      firstMainStart,
+      threads.main.blocks[0]!.contentStart,
       '`<script thread="main">` must not be empty when `<page>` is omitted.',
       'Declare an initial tree in `<page>` or provide non-empty main-thread script logic.',
     );
   }
 
   return {
-    mainScripts,
-    backgroundScripts,
-    mainHasRuntime,
-    backgroundHasRuntime,
+    mainScripts: threads.main.blocks,
+    backgroundScripts: threads.background.blocks,
+    mainHasRuntime: threads.main.hasRuntime,
+    backgroundHasRuntime: threads.background.hasRuntime,
   };
 }
 
