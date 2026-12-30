@@ -468,6 +468,12 @@ export interface WebCoreWasmNative {
   globalProps(): unknown;
   /** Initial processor name, handed over once as a plain string. */
   initialProcessor(): string | undefined;
+  /**
+   * The custom sections of the card's own bundle by name, `undefined` when it has
+   * no such section. They are parsed at the first call, and every call answers the
+   * same object.
+   */
+  customSections(): Record<string, { content?: unknown }> | undefined;
   requestScriptFrame(pending: boolean): void;
   /**
    * Whether the view's fetcher holds a stylesheet at `url` (as the realm

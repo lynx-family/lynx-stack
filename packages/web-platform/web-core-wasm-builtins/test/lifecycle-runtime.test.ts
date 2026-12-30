@@ -59,6 +59,7 @@ const backgroundCalls: BackgroundCalls = {
 interface Startup {
   globalProps?: Record<string, unknown>;
   initialProcessor?: string;
+  customSections?: Record<string, { content?: unknown }>;
 }
 let startup: Startup = {};
 const native = {
@@ -72,6 +73,7 @@ const native = {
   initialProcessor: () => startup.initialProcessor,
   initData: () => undefined,
   globalProps: () => startup.globalProps,
+  customSections: () => startup.customSections,
   background: () => backgroundCalls,
   // The member every synchronous load is written over, stood in for by
   // `new Function` for the wrapper the engine compiles a body in.
@@ -429,44 +431,90 @@ describe('main-thread lifecycle runtime', () => {
 });
 
 describe('runtime events and diagnostics', () => {
-  it('reports engine listener errors through dispatchEvent and preserves the event walk', async () => {
+  it('reports an error of an engine listener and runs the listeners after it', async () => {
+    const mts = createRuntime();
     const engine = mts.lynx.getEngine();
-    const event = { type: 'engine-error-test', data: 1 };
     const order: string[] = [];
-    const first = rstest.fn((received: unknown) => {
-      expect(received).toBe(event);
+    const first = rstest.fn((_event: unknown) => {
       order.push('first');
       Promise.resolve().then(() => {
         order.push('job');
       });
       throw Error('engine listener failed');
     });
-    const second = rstest.fn((received: unknown) => {
-      expect(received).toBe(event);
+    const second = rstest.fn((_event: unknown) => {
       order.push('second');
     });
     reportedErrors.mockClear();
-    engine.addEventListener(event.type, first);
-    engine.addEventListener(event.type, second);
-    try {
-      engine.dispatchEvent(event);
-      expect(order).toEqual(['first', 'second']);
-      expect(reportedErrors).toHaveBeenCalledExactlyOnceWith(
-        'error',
-        expect.objectContaining({ message: 'engine listener failed' }),
-      );
-      engine.removeEventListener(event.type, first);
-      engine.removeEventListener(event.type, second);
-      engine.dispatchEvent(event);
-      expect(first).toHaveBeenCalledTimes(1);
-      expect(second).toHaveBeenCalledTimes(1);
-      await Promise.resolve();
-      expect(order).toEqual(['first', 'second', 'job']);
-    } finally {
-      engine.removeEventListener(event.type, first);
-      engine.removeEventListener(event.type, second);
-      reportedErrors.mockClear();
+    engine.addEventListener('__RenderPage', first);
+    engine.addEventListener('__RenderPage', second);
+    mts.__WebCoreWasmRenderPage({ seed: 1 });
+    expect(order).toEqual(['first', 'second']);
+    const event = {
+      type: '__RenderPage',
+      data: [{ seed: 1 }],
+      origin: 'ENGINECONTEXT',
+    };
+    expect(first).toHaveBeenCalledExactlyOnceWith(event);
+    expect(second).toHaveBeenCalledExactlyOnceWith(event);
+    expect(reportedErrors).toHaveBeenCalledExactlyOnceWith(
+      'error',
+      expect.objectContaining({ message: 'engine listener failed' }),
+    );
+    engine.removeEventListener('__RenderPage', first);
+    engine.removeEventListener('__RenderPage', second);
+    mts.__WebCoreWasmRenderPage({ seed: 2 });
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
+    expect(order).toEqual(['first', 'second', 'job']);
+    reportedErrors.mockClear();
+  });
+
+  it('gives a card the listener methods of the engine and native contexts alone', () => {
+    const { lynx } = createRuntime();
+    for (const context of [lynx.getEngine(), lynx.getNative()]) {
+      expect(Object.keys(context))
+        .toEqual(['addEventListener', 'removeEventListener']);
     }
+    expect(lynx.getEngine()).toBe(lynx.getEngine());
+    expect(lynx.getNative()).toBe(lynx.getNative());
+    expect(lynx.getNative()).not.toBe(lynx.getEngine());
+  });
+
+  it('runs the listeners of the core context for what the card dispatches on it', () => {
+    const mts = createRuntime();
+    const core = mts.lynx.getCoreContext();
+    const custom = rstest.fn();
+    const message = rstest.fn();
+    core.addEventListener('custom', custom);
+    core.addEventListener('message', message);
+    expect(core.dispatchEvent({ type: 'custom', data: { a: 1 } })).toBe(0);
+    expect(custom).toHaveBeenCalledExactlyOnceWith({
+      type: 'custom',
+      data: { a: 1 },
+      origin: 'CoreContext',
+    });
+    expect(core.postMessage('hello')).toBeUndefined();
+    expect(message).toHaveBeenCalledExactlyOnceWith({
+      type: 'message',
+      data: 'hello',
+      origin: 'CoreContext',
+    });
+    expect(sent).toEqual([]);
+
+    mts.__WebCoreWasmDispose();
+    expect(core.dispatchEvent({ type: 'custom' })).toBe(0);
+    expect(custom).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers the content of a custom section, undefined for none', () => {
+    const content = { theme: 'dark' };
+    const { lynx } = createRuntime({ customSections: { config: { content } } });
+    expect(lynx.getCustomSectionSync('config')).toBe(content);
+    expect(lynx.getCustomSectionSync('other')).toBeUndefined();
+    expect(createRuntime().lynx.getCustomSectionSync('config'))
+      .toBeUndefined();
   });
 
   it('uses merged host props, current MTS hooks and native engine-event precedence', () => {
@@ -483,6 +531,7 @@ describe('runtime events and diagnostics', () => {
       expect(event).toEqual({
         type: '__UpdateGlobalProps',
         data: [mts.lynx.__globalProps],
+        origin: 'ENGINECONTEXT',
       });
       expect(sent).toEqual([]);
       throw Error('global props hook failed');
@@ -544,6 +593,7 @@ describe('runtime events and diagnostics', () => {
       expect(update).toHaveBeenLastCalledWith({
         type: '__UpdatePage',
         data: [processed, { processorName: '' }],
+        origin: 'ENGINECONTEXT',
       });
       expect(sent.splice(0)).toEqual([['updateData', processed, '']]);
       engine.removeEventListener('__UpdatePage', update);
@@ -603,6 +653,7 @@ describe('runtime events and diagnostics', () => {
         expect(render).toHaveBeenLastCalledWith({
           type: '__RenderPage',
           data: [data],
+          origin: 'ENGINECONTEXT',
         });
         void mts.__WebCoreWasmUpdateData(
           { raw: 5 },
@@ -704,6 +755,36 @@ it('tells the background thread nothing once the card is being disposed of', () 
   expect(mts.__WebCoreWasmUpdateData({}, '')).toBeUndefined();
   mts.__WebCoreWasmUpdateGlobalProps({ late: true });
   expect(sent).toEqual([]);
+});
+
+it('dispatches __DestroyLifetime on the native context, whose listener can still tell the background thread', () => {
+  const mts = createRuntime();
+  const onEngine = rstest.fn();
+  const frame = rstest.fn();
+  const onNative = rstest.fn(() => {
+    mts.lynx.getJSContext().dispatchEvent({ type: 'bye' });
+    mts.lynx.requestAnimationFrame(frame);
+    throw Error('cleanup failed');
+  });
+  mts.lynx.getEngine().addEventListener('__DestroyLifetime', onEngine);
+  mts.lynx.getNative().addEventListener('__DestroyLifetime', onNative);
+  reportedErrors.mockClear();
+  requestScriptFrame.mockClear();
+  mts.__WebCoreWasmDispose();
+  expect(onNative).toHaveBeenCalledExactlyOnceWith({
+    type: '__DestroyLifetime',
+    data: undefined,
+    origin: 'NATIVECONTEXT',
+  });
+  expect(onEngine).not.toHaveBeenCalled();
+  expect(reportedErrors).toHaveBeenCalledTimes(1);
+  expect(sent).toEqual([
+    ['dispatchContextEvent', { type: 'bye', data: undefined }],
+  ]);
+  // The frame the listener asked for is given up.
+  expect(requestScriptFrame.mock.calls).toEqual([[true], [false]]);
+  mts.lynx.getJSContext().dispatchEvent({ type: 'late' });
+  expect(sent).toHaveLength(1);
 });
 
 describe('the names a card reads', () => {
