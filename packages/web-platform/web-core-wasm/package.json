@@ -41,7 +41,6 @@
     "check:engine-worker": "node scripts/engine-worker-check.ts",
     "check:exported-animations": "node scripts/exported-animations-check.ts",
     "check:picture": "node scripts/picture-check.ts",
-    "check:pointer-state": "node scripts/pointer-state-check.ts",
     "check:progress-animations": "node scripts/progress-animations-check.ts",
     "check:runtime": "node scripts/runtime-check.ts",
     "check:web-view": "node scripts/web-view-check.ts",

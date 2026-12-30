@@ -10,7 +10,8 @@
 // belongs to, which only the page can say: a card is a number in every message,
 // and its view is the one whose size is observed next after its `open`, which the
 // view's instance does in the same call. It can also keep what the page posts to
-// the Worker, for a test of what the page does before the engine has answered.
+// the Worker, for a test of what the page does before the engine has answered, and
+// `cardMessages` of the page has the messages it posted.
 //
 // `workerTap` runs in the engine's Worker. The Worker's script is served with an
 // import of it in front, and a module evaluates its imports in their order, so it
@@ -51,6 +52,9 @@ declare global {
   /** The cards of the page, in the order they were opened. */
   // eslint-disable-next-line no-var
   var engineCards: CardRecord[];
+  /** The messages the page has posted for its cards. */
+  // eslint-disable-next-line no-var
+  var cardMessages: { type: string }[];
   /** What the page has posted to the engine's Worker since `hold`, each as the call that posts it. */
   // eslint-disable-next-line no-var
   var heldPosts: (() => void)[] | undefined;
@@ -64,6 +68,7 @@ declare global {
 
 function pageTap(): void {
   globalThis.engineCards = [];
+  globalThis.cardMessages = [];
   let opened: CardRecord | undefined;
   const { observe } = ResizeObserver.prototype;
   ResizeObserver.prototype.observe = function(target, options) {
@@ -82,6 +87,7 @@ function pageTap(): void {
         opened = { card: data.card, view: undefined };
         engineCards.push(opened);
       }
+      if (data?.message !== undefined) cardMessages.push(data.message);
       const post = () => {
         super.postMessage(data, options as StructuredSerializeOptions);
       };
