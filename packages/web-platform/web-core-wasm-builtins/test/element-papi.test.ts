@@ -911,20 +911,14 @@ describe('__ReplaceElements', () => {
     for (const child of [a, b, c, next]) {
       __AppendElement(page, child);
     }
-    const owner = (element: object | undefined) => {
-      const symbol = Object.getOwnPropertySymbols(element!)
-        .find((candidate) => candidate.description === 'owner');
-      return (element as Record<symbol, unknown>)[symbol!];
-    };
-    expect(owner(a)).toBe(2);
-
     __ReplaceElements(page, [c, b, a], [a, b, c]);
     expect(__GetChildren(page)).toEqual([c, b, a, next]);
-    expect([a, b, c].map(owner)).toEqual([2, 2, 2]);
+    expect([a, b, c].map(__GetParent)).toEqual([page, page, page]);
 
     __ReplaceElements(page, [c, added], [c, b, a]);
     expect(__GetChildren(page)).toEqual([c, added, next]);
-    expect([c, added, b, a].map(owner)).toEqual([2, 2, undefined, undefined]);
+    expect([c, added, b, a].map(__GetParent))
+      .toEqual([page, page, null, null]);
   });
 
   it('does nothing when the first old child is detached, like replaceWith', () => {
@@ -1027,11 +1021,7 @@ describe('__SwapElement', () => {
     mock.calls.length = 0;
 
     __SwapElement(a, b);
-    expect(mock.calls).toEqual([
-      ['parentNode', 3],
-      ['parentNode', 4],
-      ['swapElement', 3, 4],
-    ]);
+    expect(mock.calls).toEqual([['swapElement', 3, 4]]);
   });
 
   it('composes the degenerate patterns over the simple members', () => {
@@ -1046,28 +1036,17 @@ describe('__SwapElement', () => {
     expect(mock.calls).toEqual([]);
 
     __SwapElement(attached, detachedA);
-    expect(mock.calls).toEqual([
-      ['parentNode', 3],
-      ['parentNode', 4],
-      ['replaceElement', 4, 3],
-    ]);
+    expect(mock.calls).toEqual([['replaceElement', 4, 3]]);
     mock.calls.length = 0;
 
     // The first swap left detachedA attached and `attached` detached, so
     // the roles flip: the attached operand is replaced again.
     __SwapElement(detachedA, attached);
-    expect(mock.calls).toEqual([
-      ['parentNode', 4],
-      ['parentNode', 3],
-      ['replaceElement', 3, 4],
-    ]);
+    expect(mock.calls).toEqual([['replaceElement', 3, 4]]);
     mock.calls.length = 0;
 
     __SwapElement(detachedA, detachedB);
-    expect(mock.calls).toEqual([
-      ['parentNode', 4],
-      ['parentNode', 5],
-    ]);
+    expect(mock.calls).toEqual([]);
   });
 
   it('leaves both operands naming the parent the swap gave them', () => {
@@ -1092,11 +1071,7 @@ describe('__SwapElement', () => {
 
     // And `a`, detached by that replace, is the operand that moves.
     __SwapElement(a, inner);
-    expect(mock.calls).toEqual([
-      ['parentNode', 4],
-      ['parentNode', 5],
-      ['replaceElement', 4, 5],
-    ]);
+    expect(mock.calls).toEqual([['replaceElement', 4, 5]]);
   });
 });
 
