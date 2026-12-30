@@ -681,6 +681,8 @@ describe('installation', () => {
       '__SetEvents',
       '__AddEventListener',
       '__RemoveEventListener',
+      '__SetGestureDetector',
+      '__RemoveGestureDetector',
       '__GetPageElement',
       '__QuerySelector',
       '__QuerySelectorAll',
@@ -4182,6 +4184,18 @@ describe('touch events', () => {
         changedTouches: [point],
       }],
     ]);
+  });
+});
+
+describe('__SetGestureDetector and __RemoveGestureDetector', () => {
+  it('does nothing, so a card with a gesture still renders', () => {
+    const { inner } = tree();
+    mock.calls.length = 0;
+
+    expect(__SetGestureDetector(inner, 1, 0, { callbacks: [] }, {}))
+      .toBeUndefined();
+    expect(__RemoveGestureDetector(inner, 1)).toBeUndefined();
+    expect(mock.calls).toEqual([]);
   });
 });
 
