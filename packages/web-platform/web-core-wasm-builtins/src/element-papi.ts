@@ -198,8 +198,6 @@ interface ListCallbacks {
  */
 const datasetSymbol = Symbol('dataset');
 const idSymbol = Symbol('id');
-/** The text of the attributes [`keepsAttribute`] names. */
-const attributeValuesSymbol = Symbol('attributeValues');
 
 /**
  * The handles of a handle's children: an unordered strong set, which is what
@@ -255,7 +253,6 @@ interface Handle {
   [listCallbacksSymbol]?: ListCallbacks;
   [datasetSymbol]?: Map<string, unknown>;
   [idSymbol]: string | null;
-  [attributeValuesSymbol]?: Map<string, string>;
   [ownedChildrenSymbol]?: OwnedChildren;
   [parentSymbol]?: Handle | undefined;
   [parentComponentSymbol]?: number;
@@ -495,15 +492,6 @@ const STRUCTURED_PROPERTIES: ReadonlyMap<string, ReadonlyMap<string, string>> =
 const STRUCTURED_PROPERTY_NAMES: ReadonlySet<string> = new Set(
   STRUCTURED_PROPERTIES.values().flatMap(properties => properties.keys()),
 );
-
-/**
- * Whether `__SetAttribute` keeps the text it writes under `name`: a `data-*`
- * attribute, which an event's `dataset` is built from without asking the host
- * ([`datasetOf`]).
- */
-function keepsAttribute(name: string): boolean {
-  return name.startsWith('data-');
-}
 
 /** One UI method's answer: the status shape every `invoke` path reports. */
 interface InvokeResult {
@@ -2775,7 +2763,6 @@ export function createElementPapi(scope: object, host: ElementHost) {
     let written: string | null = null;
     if (value === null || value === undefined) {
       removeAttribute(nodeId, key);
-      (element as Handle)[attributeValuesSymbol]?.delete(key);
     } else {
       let text: string | undefined;
       if (
@@ -2791,10 +2778,6 @@ export function createElementPapi(scope: object, host: ElementHost) {
       }
       written = text ?? String(value);
       setAttribute(nodeId, key, written);
-      if (keepsAttribute(key)) {
-        ((element as Handle)[attributeValuesSymbol] ??= new Map())
-          .set(key, written);
-      }
     }
     if (key === 'id') (element as Handle)[idSymbol] = written;
     return undefined;
@@ -3371,7 +3354,9 @@ export function createElementPapi(scope: object, host: ElementHost) {
    * An event's `target`/`currentTarget`: web-core's descriptor shape,
    * `{ dataset, id, uid }` plus the live handle.
    *
-   * An empty `id` is reported as none. `dataset` is [`datasetOf`]'s answer. Every worklet and every
+   * An empty `id` is reported as none. `dataset` is what
+   * `__SetDataset` and `__AddDataset` filed, as in web-core: a `data-*`
+   * attribute `__SetAttribute` wrote is not in it. Every worklet and every
    * `__AddEventListener` closure sees it, which is what web-core's
    * `generateTargetObject` gives them; publishing to the background thread
    * reads the same object.
@@ -3397,64 +3382,10 @@ export function createElementPapi(scope: object, host: ElementHost) {
     handle: Handle,
   ): TargetInfo {
     return {
-      dataset: datasetOf(handle),
+      dataset: __GetDataset(handle),
       id: handle[idSymbol] || null,
       uid: nodeId,
       elementRefptr: handle,
-    };
-  }
-
-  /**
-   * One element's dataset as an event descriptor reports it: every `data-*`
-   * attribute `__SetAttribute` wrote, under DOMStringMap's camelCased name,
-   * with the typed values `__SetDataset`/`__AddDataset` filed merged over them
-   * — native keeps those apart from the DOM strings, and the typed value wins
-   * where both name the same key.
-   *
-   * A typed key is on the node as well, as the `data-<key>` attribute
-   * [`setDatasetValue`] reflects it under. That attribute is the typed value's
-   * own text and is left out here: the key answers once, typed, under the
-   * spelling it was filed with, and never a second time as a string under the
-   * camelCased spelling of its attribute (`fooBar` is not also `foobar`, and
-   * `foo-bar` is not also `fooBar`).
-   *
-   * Read from the handle rather than the host. `__SetAttribute` is the one
-   * writer of a `data-*` attribute that is not such a reflection — no engine
-   * component writes one on an element script created — and it keeps every
-   * `data-*` value it writes ([`keepsAttribute`]) in the order the
-   * element acquired the attributes.
-   *
-   * Built at each use and not kept, because web-core rebuilds the whole
-   * descriptor per listener invocation and a listener that writes a `data-*`
-   * attribute (or mutates `event.target.dataset`) must not leak into steps
-   * after it.
-   */
-  function datasetOf(handle: Handle): Record<string, unknown> {
-    const attributes = handle[attributeValuesSymbol];
-    // Most elements have no such attribute.
-    if (attributes === undefined) return __GetDataset(handle);
-    const reflected = new Set(
-      handle[datasetSymbol]?.keys().map(datasetAttributeName),
-    );
-    const attributeDataset: [string, unknown][] = [];
-    for (const [name, kept] of attributes) {
-      if (
-        !name.startsWith('data-') || /[A-Z]/.test(name)
-        || reflected.has(name)
-      ) {
-        continue;
-      }
-      attributeDataset.push([
-        name.slice(5).replace(
-          /-([a-z])/g,
-          (_, letter: string) => letter.toUpperCase(),
-        ),
-        kept,
-      ]);
-    }
-    return {
-      ...Object.fromEntries(attributeDataset),
-      ...__GetDataset(handle),
     };
   }
 
@@ -3704,7 +3635,7 @@ export function createElementPapi(scope: object, host: ElementHost) {
       event.currentTarget = targetInfoForHandle(node, nodeHandle);
       if (target === session.targetNodeId) {
         if (session.delivered) {
-          event.target.dataset = datasetOf(session.targetHandle);
+          event.target.dataset = __GetDataset(session.targetHandle);
         }
       } else {
         session.targetNodeId = target;
