@@ -1615,7 +1615,13 @@ export function createElementPapi(scope: object, host: ElementHost) {
   /**
    * The handle of `nodeId`, an element child of `parentNodeId`. The parent's
    * handle holds that of every child but a list's placeholder script was not given
-   * yet, which gets its handle here and is as any other child from then on.
+   * yet, which gets its handle here and is as any other child from then on. No
+   * element child is without both: the only elements the engine inserts itself
+   * outside a shadow tree are those placeholders
+   * (`web-core-engine/src/lynx/page/element.rs:516`), and what its components make
+   * is in their shadow trees (`lynx/overlay.rs:162`, `lynx/refresh_view.rs:368`,
+   * `lynx/swiper.rs:497`, `lynx/text_field.rs:419`), which neither
+   * `childElementIds` nor `queryElementIds` enters.
    */
   function handleIn(parentNodeId: number, nodeId: number): Handle | undefined {
     const known = handleOf(nodeId);
