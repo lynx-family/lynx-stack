@@ -17,6 +17,7 @@
 // card outside its program: its containers, the hot update of its styles and the
 // page's modules.
 
+import type { BackgroundCalls } from '@lynx-js/web-core-wasm-builtins';
 import type { Engine } from '../engine/web_core_wasm.js';
 import type {
   BundleSections,
@@ -26,7 +27,6 @@ import type {
   MainThreadModulesMessage,
   PageAnswerMessage,
 } from '../runtime/protocol.js';
-import type { BackgroundCalls } from '../shared/background-calls.js';
 
 /** The functions of the Worker a card's program schedules with; none of what they were given runs once the card is closed. */
 export interface Natives {

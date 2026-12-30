@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 //
 // The diagnostics of the main-thread script realm. The `console` of
-// `ts/builtins/diagnostics.ts` joins its arguments into one string because its
+// `web-core-wasm-builtins/src/diagnostics.ts` joins its arguments into one string because its
 // host member takes text. The card's `console` is that of the Worker its script
 // runs in, so an argument reaches it as the value the card passed.
 //
@@ -12,8 +12,8 @@
 import {
   createDiagnostics,
   type Diagnostics,
-} from '../builtins/diagnostics.js';
-import type { WebCoreWasmNative } from '../builtins/native.js';
+  type WebCoreWasmNative,
+} from '@lynx-js/web-core-wasm-builtins';
 
 /** `console` is the Worker's, which the built-ins and every card body read at the call. */
 export function createWorkerDiagnostics(

@@ -3,8 +3,8 @@
 // LICENSE file in the root directory of this source tree.
 //
 // The main-thread script realm: the card's scope
-// (`ts/engine-worker/scope.ts`), which the built-ins of `ts/builtins` write
-// their names on.
+// (`ts/engine-worker/scope.ts`), which the built-ins of
+// `@lynx-js/web-core-wasm-builtins` write their names on.
 //
 // The program makes the realm once the card's startup values are in the
 // host's context, since the runtime reads them as it is made. The built-ins
@@ -30,18 +30,18 @@
 // the entry is answered as soon as boot asks, and `__WebCoreWasmInitEntry`
 // names the card right after boot starts.
 
-import { createAbort } from '../builtins/abort.js';
-import { createAnimationFrames } from '../builtins/animation-frame.js';
-import { createCrossThreadContexts } from '../builtins/cross-thread-context.js';
-import { createElementPapi } from '../builtins/element-papi.js';
-import { createEventTargets } from '../builtins/event-target.js';
-import { createFrameBoot } from '../builtins/frame-boot.js';
-import { createRealmFutures } from '../builtins/future.js';
 import {
+  createAbort,
+  createAnimationFrames,
+  createCrossThreadContexts,
+  createElementPapi,
+  createEventTargets,
+  createFrameBoot,
   createMainThreadRuntime,
+  createRealmFutures,
+  createRealmTimers,
   type MainThreadRuntime,
-} from '../builtins/main-thread-runtime.js';
-import { createRealmTimers } from '../builtins/timers.js';
+} from '@lynx-js/web-core-wasm-builtins';
 import { createWorkerDiagnostics } from '../shared/diagnostics.js';
 import type { CardCalls, CardHost } from './card-host.js';
 import { compileAsyncFunction } from './compile.js';

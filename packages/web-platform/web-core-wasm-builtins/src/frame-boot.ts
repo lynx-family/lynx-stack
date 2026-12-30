@@ -42,7 +42,8 @@
 // which is why `__DestroyLifetime` runs before `done` and what the BTS says
 // meanwhile is ignored.
 //
-// `ts/engine-realm/realm.ts` makes the element PAPI and the runtime before this.
+// The runtime that uses this package makes the element PAPI and the
+// main-thread runtime before this.
 
 import type { ElementPapi } from './element-papi.js';
 import type { MainThreadRuntime } from './main-thread-runtime.js';

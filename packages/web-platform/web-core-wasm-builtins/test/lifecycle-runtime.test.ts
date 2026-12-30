@@ -10,21 +10,18 @@ import {
   it,
   rstest,
 } from '@rstest/core';
-import { createAnimationFrames } from '../../ts/builtins/animation-frame.ts';
-import { createCrossThreadContexts } from '../../ts/builtins/cross-thread-context.ts';
-import {
-  createDiagnostics,
-  type Diagnostics,
-} from '../../ts/builtins/diagnostics.ts';
-import type { ElementPapi } from '../../ts/builtins/element-papi.ts';
-import { createEventTargets } from '../../ts/builtins/event-target.ts';
-import { createRealmFutures } from '../../ts/builtins/future.ts';
+import { createAnimationFrames } from '../src/animation-frame.ts';
+import { createCrossThreadContexts } from '../src/cross-thread-context.ts';
+import { createDiagnostics, type Diagnostics } from '../src/diagnostics.ts';
+import type { ElementPapi } from '../src/element-papi.ts';
+import { createEventTargets } from '../src/event-target.ts';
+import { createRealmFutures } from '../src/future.ts';
 import {
   createMainThreadRuntime,
   type MainThreadRuntime,
-} from '../../ts/builtins/main-thread-runtime.ts';
-import type { WebCoreWasmNative } from '../../ts/builtins/native.ts';
-import type { BackgroundCalls } from '../../ts/shared/background-calls.ts';
+} from '../src/main-thread-runtime.ts';
+import type { WebCoreWasmNative } from '../src/native.ts';
+import type { BackgroundCalls } from '../src/background-calls.ts';
 
 // The realm's exposure switch, which lists the elements `element-papi.ts`
 // registered to the host; this suite pins what each thread's `lynx` hands it.

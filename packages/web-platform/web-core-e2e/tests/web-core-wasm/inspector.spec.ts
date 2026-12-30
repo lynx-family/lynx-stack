@@ -73,6 +73,17 @@ class Inspected {
 
   async openSession(): Promise<void> {
     await this.page.evaluate(async (dist) => {
+      // The modules are loaded without a bundler, so the page is told where the
+      // package is that one of them imports by its name.
+      const imports = document.createElement('script');
+      imports.type = 'importmap';
+      imports.textContent = JSON.stringify({
+        imports: {
+          '@lynx-js/web-core-wasm-builtins/record':
+            `${dist}/../node_modules/@lynx-js/web-core-wasm-builtins/dist/record.js`,
+        },
+      });
+      document.head.append(imports);
       const { getCDPSession }: typeof Cdp = await import(
         `${dist}/cdp/index.js`
       );

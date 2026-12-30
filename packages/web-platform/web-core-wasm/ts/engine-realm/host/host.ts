@@ -2,9 +2,9 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The host of the main-thread script realm: every member `ts/builtins/native.ts`
-// declares, for the built-ins, and the entries the program makes into the
-// realm.
+// The host of the main-thread script realm: every member that
+// `web-core-wasm-builtins/src/native.ts` declares, for the built-ins, and the
+// entries the program makes into the realm.
 //
 // A member that reads or changes the tree calls the wasm `Engine`'s export of
 // the same name (`src/binding/members.rs`), which runs it over the engine's
@@ -34,6 +34,11 @@
 // `CardCalls`, a routed event) is followed by one commit; a commit that changed
 // nothing sends nothing. It runs in a later task (`Natives.queueTask`).
 
+import type {
+  BackgroundCalls,
+  LoadedModuleSource,
+  WebCoreWasmNative,
+} from '@lynx-js/web-core-wasm-builtins';
 import {
   createFrameDemand,
   createFutures,
@@ -54,13 +59,8 @@ import type {
   MethodAnswer,
   MethodAnsweredMessage,
 } from '../../runtime/protocol.js';
-import type { BackgroundCalls } from '../../shared/background-calls.js';
 import { messageOf } from '../../shared/describe.js';
 import { isMainThreadMethod } from '../../runtime/main-thread-methods.js';
-import type {
-  LoadedModuleSource,
-  WebCoreWasmNative,
-} from '../../builtins/native.js';
 import type { CardHost } from '../card-host.js';
 import { createCompileFunction } from '../compile.js';
 import { engineTime, type RealmContext } from './context.js';

@@ -7,11 +7,11 @@
 //
 // `NativeModules` is `undefined` here, as it is on native's main thread and in
 // web-core. `lynx.module(name)`, which native's main thread has off by default
-// and which reads the element's `mainThreadModules`, is not here: the host adds
-// it to `lynx` (`ts/engine-realm/realm.ts`).
+// and which reads the element's `mainThreadModules`, is not here: the runtime that
+// uses this package adds it to `lynx`.
 //
 // What this realm tells the background script are calls of the host's functions
-// (`ts/shared/background-calls.ts`), behind the host member `background()`.
+// (`background-calls.ts`), behind the host member `background()`.
 //
 // Card code has the names as globals of its realm, as in web-core
 // (`mainThreadGlobals`): each is assigned once, before any card code runs. A
@@ -29,7 +29,7 @@
 // `EventTarget` is given rather than defined here, because other built-ins
 // (`abort.ts`, `cross-thread-context.ts`) need the same class.
 
-import type { BackgroundCalls } from '../shared/background-calls.js';
+import type { BackgroundCalls } from './background-calls.js';
 import type { AnimationFrames } from './animation-frame.js';
 import { type BundleHandle, createBundleFetches } from './bundle-fetch.js';
 import type { CrossThreadContexts } from './cross-thread-context.js';
@@ -200,9 +200,8 @@ export function createMainThreadRuntime(
 
   /**
    * The resource URL one named stylesheet of that container lives at, which is
-   * the string `named_style_url` writes in
-   * `src/bundle/section_url.rs`. `__Card__` names this page's own
-   * container.
+   * the string `named_style_url` of the runtime's engine writes. `__Card__`
+   * names this page's own container.
    */
   function styleSheetURL(key: string, bundleName: string): string {
     return sectionStyleSheetURL(key, cardURL(bundleName));
@@ -210,8 +209,8 @@ export function createMainThreadRuntime(
 
   /**
    * The resource URL one named Lepus chunk or custom section of that container
-   * lives at, which is the string `named_chunk_url` writes in
-   * `src/bundle/section_url.rs`.
+   * lives at, which is the string `named_chunk_url` of the runtime's
+   * engine writes.
    */
   function chunkURL(name: string, bundleName: string): string {
     return sectionURL(name, cardURL(bundleName));
@@ -310,10 +309,10 @@ export function createMainThreadRuntime(
   let hostGlobalProps: Record<string, unknown> = {};
   const hostInitialProcessor = getInitialProcessor() ?? '';
   // The record of the `lynx:<name>` MTS ES modules the view flagged to be
-  // imported before an entry, which is empty in this runtime (`host.ts`). The
-  // page's boot never reads it; `frame.ts` hands it to a frame's card, whose
-  // boot imports them before its `root`, and a frame's realm is handed it by
-  // `__WebCoreWasmInitializeMTS` as it is handed the table.
+  // imported before an entry, which the runtime that uses this package
+  // leaves empty. The page's boot never reads it; `frame.ts` hands it to a
+  // frame's card, whose boot imports them before its `root`, and a frame's realm
+  // is handed it by `__WebCoreWasmInitializeMTS` as it is handed the table.
   let hostNativeModuleEsmsBeforeEntry = nativeModuleEsmsBeforeEntry() ?? '';
 
   let initialProcessor = hostInitialProcessor;
@@ -818,7 +817,7 @@ export function createMainThreadRuntime(
    *
    * `SystemInfo` and `__globalProps` are assigned by `__WebCoreWasmInitializeMTS`
    * and `__Card__` by `__WebCoreWasmInitEntry`, both before the entry runs, and
-   * `_I18nResourceTranslation` by the host (`ts/engine-realm/i18n.ts`). `console`
+   * `_I18nResourceTranslation` by the runtime that uses this package. `console`
    * is the realm's own.
    */
   function mainThreadGlobals(): Record<string, unknown> {

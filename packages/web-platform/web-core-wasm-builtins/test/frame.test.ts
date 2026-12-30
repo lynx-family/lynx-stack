@@ -11,8 +11,8 @@
 // needs a collector this suite cannot drive.
 
 import { beforeEach, describe, expect, it } from '@rstest/core';
-import { createFrames } from '../../ts/builtins/frame.ts';
-import { createRealmFutures } from '../../ts/builtins/future.ts';
+import { createFrames } from '../src/frame.ts';
+import { createRealmFutures } from '../src/future.ts';
 
 /** Everything the stand-ins were asked, in order. */
 const calls: unknown[][] = [];

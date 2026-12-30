@@ -13,7 +13,7 @@
 
 import { beforeEach, describe, expect, it } from '@rstest/core';
 
-import { createRealmFutures, TimeoutError } from '../../ts/builtins/future.ts';
+import { createRealmFutures, TimeoutError } from '../src/future.ts';
 
 const { Future, __WebCoreWasmSettleFuture } = createRealmFutures({
   waitFuture: (id: number, timeoutMs: number): boolean =>

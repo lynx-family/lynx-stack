@@ -3,10 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { describe, expect, it, rstest } from '@rstest/core';
-import {
-  createPipelineHooks,
-  pipelineNumber,
-} from '../../ts/builtins/performance.ts';
+import { createPipelineHooks, pipelineNumber } from '../src/performance.ts';
 
 describe('pipeline hooks', () => {
   it('unpack ReactLynx\'s options into primitive host arguments', () => {

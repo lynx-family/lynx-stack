@@ -2,9 +2,9 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The host of a card's realm, as the built-ins call it and
-// `ts/engine-realm/host/host.ts` makes it. Its error texts and the boot text
-// name it `web-core-wasm-internal:host`.
+// The host of a card's realm, as the built-ins call it. The runtime that uses
+// this package (`@lynx-js/web-core-wasm`) makes it. Its error texts and the
+// boot text name it `web-core-wasm-internal:host`.
 
 /**
  * The members of the host. They speak DOM vocabulary over numeric `NodeId`s and
@@ -630,8 +630,8 @@ export interface WebCoreWasmNative {
     bundle: string,
     entry: string | undefined,
   ): void;
-  /** The card's background thread, as functions of the host (`ts/shared/background-calls.ts`). */
-  background(): import('../shared/background-calls.js').BackgroundCalls;
+  /** The card's background thread, as functions of the host (`background-calls.ts`). */
+  background(): import('./background-calls.js').BackgroundCalls;
   /**
    * The `NodeId` of the nested page (`page[part=page]`) the `frame` element
    * `frame` holds in its shadow root now, which belongs to the card rendered

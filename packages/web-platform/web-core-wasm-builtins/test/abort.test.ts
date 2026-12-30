@@ -7,13 +7,13 @@
 // tasks the test runs by hand.
 
 import { afterAll, afterEach, describe, expect, it } from '@rstest/core';
-import { createAbort } from '../../ts/builtins/abort.ts';
+import { createAbort } from '../src/abort.ts';
 import {
   abortState,
   createEventTargets,
   type Event,
   hasEventListener,
-} from '../../ts/builtins/event-target.ts';
+} from '../src/event-target.ts';
 
 const eventTarget = createEventTargets();
 

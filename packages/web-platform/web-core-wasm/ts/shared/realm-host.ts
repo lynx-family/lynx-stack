@@ -2,10 +2,10 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The members of a card's host (`ts/builtins/native.ts`) that need no engine:
-// timers, the frame demand, URL resolution and the synchronous load of a
-// function body. `ts/engine-realm/host/host.ts` makes its members of them, one
-// set per card.
+// The members of a card's host (`WebCoreWasmNative` of
+// `@lynx-js/web-core-wasm-builtins`) that need no engine: timers, the
+// frame demand, URL resolution and the synchronous load of a function body.
+// `ts/engine-realm/host/host.ts` makes its members of them, one set per card.
 //
 // The timers, the frames, the queued tasks and the console are what the Worker
 // gave the card (`ts/engine-realm/card-host.ts`), and not the functions of the
@@ -19,7 +19,7 @@
 // a body is compiled over the parameter list the realm names (`compile`), named
 // by its URL through `sourceURL` so a stack frame shows it.
 
-import type { LoadedModuleSource } from '../builtins/native.js';
+import type { LoadedModuleSource } from '@lynx-js/web-core-wasm-builtins';
 import type { Natives } from '../engine-realm/card-host.js';
 
 export interface Timers {
@@ -145,10 +145,10 @@ export interface Futures {
 }
 
 /**
- * The realm's table of futures, over the contract of `ts/builtins/future.ts`: a
- * future is waited on or converted, an id is taken once, and a delivery is a
- * later task of its own (`Natives.queueTask`) that calls
- * `settle` (`__WebCoreWasmSettleFuture`).
+ * The realm's table of futures, over the contract of
+ * `web-core-wasm-builtins/src/future.ts`: a future is waited on or converted, an
+ * id is taken once, and a delivery is a later task of its own
+ * (`Natives.queueTask`) that calls `settle` (`__WebCoreWasmSettleFuture`).
  *
  * The one difference: `waitFuture` answers at once, `true` for a settled
  * future and `false`, the contract's timeout, for a pending one. Its answer

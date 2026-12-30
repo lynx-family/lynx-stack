@@ -32,8 +32,7 @@
   "files": [
     "dist",
     "binary",
-    "!dist/**/*.map",
-    "!dist/builtins/globals"
+    "!dist/**/*.map"
   ],
   "scripts": {
     "build": "rsbuild build",
@@ -42,7 +41,8 @@
     "test:type": "tsc -b tsconfig.json tests"
   },
   "dependencies": {
-    "@lynx-js/web-core": "workspace:*"
+    "@lynx-js/web-core": "workspace:*",
+    "@lynx-js/web-core-wasm-builtins": "workspace:*"
   },
   "devDependencies": {
     "@lynx-js/web-core-wasm-fixtures": "workspace:*",

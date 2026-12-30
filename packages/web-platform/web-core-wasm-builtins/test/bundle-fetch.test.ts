@@ -10,11 +10,8 @@
 
 import { beforeEach, describe, expect, it } from '@rstest/core';
 
-import {
-  type BundleInfo,
-  createBundleFetches,
-} from '../../ts/builtins/bundle-fetch.ts';
-import { createRealmFutures } from '../../ts/builtins/future.ts';
+import { type BundleInfo, createBundleFetches } from '../src/bundle-fetch.ts';
+import { createRealmFutures } from '../src/future.ts';
 
 /** The host members both functions are given. */
 const native = {

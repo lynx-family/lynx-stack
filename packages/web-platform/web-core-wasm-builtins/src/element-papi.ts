@@ -2795,9 +2795,8 @@ export function createElementPapi(
   /**
    * Marks each element with the css id whose scoped rules it matches: a
    * non-zero id becomes the `l-css-id` attribute, which the selectors of the scoped
-   * rules ask for (`src/bundle/lower_style.rs`), and 0 — or a nullish id,
-   * which web-core turns into 0 — removes it, leaving the element to the
-   * unscoped rules alone. web-core's `set_css_id`
+   * rules ask for, and 0 — or a nullish id, which web-core turns into 0 —
+   * removes it, leaving the element to the unscoped rules alone. web-core's `set_css_id`
    * (`web-core/src/main_thread/client/element_apis/style_apis.rs:16-52`); the
    * id is an `i32` there, so it goes through the same `ToInt32` here.
    *

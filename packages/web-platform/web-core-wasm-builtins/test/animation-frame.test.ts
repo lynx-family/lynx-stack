@@ -11,8 +11,8 @@
 // to is the host's.
 
 import { afterEach, describe, expect, it, rstest } from '@rstest/core';
-import { createAnimationFrames } from '../../ts/builtins/animation-frame.ts';
-import { createEventTargets } from '../../ts/builtins/event-target.ts';
+import { createAnimationFrames } from '../src/animation-frame.ts';
+import { createEventTargets } from '../src/event-target.ts';
 
 const eventTarget = createEventTargets();
 const {

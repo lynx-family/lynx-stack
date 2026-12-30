@@ -7,7 +7,7 @@
 // the host's.
 
 import { describe, expect, it } from '@rstest/core';
-import { createSystemInfo } from '../../ts/builtins/system-info.ts';
+import { createSystemInfo } from '../src/system-info.ts';
 
 describe('createSystemInfo', () => {
   it('answers the two runtime constants without a screen', () => {

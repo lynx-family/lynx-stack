@@ -5,8 +5,8 @@
 // The one URL rule a container's sections are named by.
 //
 // Every section URL lies under the container URL's path with its `?#` suffix
-// kept. The engine registers exactly these strings
-// (`src/bundle/section_url.rs`).
+// kept. The engine of the runtime that uses this package registers exactly
+// these strings.
 
 /**
  * One section name as the engine percent-encodes it: `form_urlencoded`'s

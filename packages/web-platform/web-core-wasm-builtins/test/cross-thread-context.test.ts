@@ -6,11 +6,8 @@ import { describe, expect, it } from '@rstest/core';
 import {
   type ContextEvent,
   createCrossThreadContexts,
-} from '../../ts/builtins/cross-thread-context.ts';
-import {
-  createEventTargets,
-  type Event,
-} from '../../ts/builtins/event-target.ts';
+} from '../src/cross-thread-context.ts';
+import { createEventTargets, type Event } from '../src/event-target.ts';
 
 const eventTarget = createEventTargets();
 const { createCrossThreadContext } = createCrossThreadContexts(eventTarget);

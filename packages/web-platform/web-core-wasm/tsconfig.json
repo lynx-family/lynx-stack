@@ -15,7 +15,6 @@
   },
   "files": [],
   "references": [
-    { "path": "./ts/builtins/tsconfig.json" },
     { "path": "./tsconfig.page.json" },
     { "path": "./tsconfig.worker.json" },
   ],

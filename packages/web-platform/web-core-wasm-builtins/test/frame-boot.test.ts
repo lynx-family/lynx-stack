@@ -17,13 +17,10 @@
 // facts and a listener of the card's own are the runtime's.
 
 import { beforeEach, describe, expect, it, rstest } from '@rstest/core';
-import {
-  createElementPapi,
-  type ElementPapi,
-} from '../../ts/builtins/element-papi.ts';
-import { createFrameBoot } from '../../ts/builtins/frame-boot.ts';
-import type { MainThreadRuntime } from '../../ts/builtins/main-thread-runtime.ts';
-import type { WebCoreWasmNative } from '../../ts/builtins/native.ts';
+import { createElementPapi, type ElementPapi } from '../src/element-papi.ts';
+import { createFrameBoot } from '../src/frame-boot.ts';
+import type { MainThreadRuntime } from '../src/main-thread-runtime.ts';
+import type { WebCoreWasmNative } from '../src/native.ts';
 
 /** Everything the stand-ins were asked, in order. */
 const calls: unknown[][] = [];

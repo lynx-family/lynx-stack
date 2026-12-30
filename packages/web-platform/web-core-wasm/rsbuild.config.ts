@@ -53,8 +53,8 @@ export default defineConfig({
       jsOptions: {
         minimizerOptions: {
           // A card can read the name of a function or a class it is given, and
-          // `ts/builtins/abort.ts` defines two globals of a card by the names of
-          // their classes.
+          // `abort.ts` of `@lynx-js/web-core-wasm-builtins` defines two globals
+          // of a card by the names of their classes.
           compress: { keep_classnames: true, keep_fnames: true },
           mangle: { keep_classnames: true, keep_fnames: true },
         },

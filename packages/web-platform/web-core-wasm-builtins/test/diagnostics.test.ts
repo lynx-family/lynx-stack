@@ -12,7 +12,7 @@
 
 import { beforeEach, describe, expect, it } from '@rstest/core';
 
-import { createDiagnostics, printable } from '../../ts/builtins/diagnostics.ts';
+import { createDiagnostics, printable } from '../src/diagnostics.ts';
 
 const { console, reportError } = createDiagnostics({
   reportScriptError: (level: string, error: unknown): undefined => {
