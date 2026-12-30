@@ -359,31 +359,6 @@ function runLength(span: number, size: number): number {
   return Math.ceil((span - size) / size);
 }
 
-/**
- * The attribute a value that is no string, number or boolean is written to as
- * its JSON text, or undefined where it is stringified as any other value.
- *
- * web-core assigns such a value to the property of that name when the element
- * has one (`setElementPropertyOrAttribute.ts:15-24`), and two of its elements
- * do: `x-markdown`, whose setters write the JSON text to `markdown-style`
- * (`XMarkdown.ts:220-243`), and the nested view of a `frame`, which takes the
- * object or its JSON text (`LynxView.ts:333-379`). `markdown` is native's tag
- * for the first.
- */
-function structuredAttribute(tag: string, name: string): string | undefined {
-  switch (tag) {
-    case 'x-markdown':
-    case 'markdown':
-      return name === 'markdown-style' || name === 'markdownStyle'
-        ? 'markdown-style'
-        : undefined;
-    case 'frame':
-      return name === 'data' || name === 'global-props' ? name : undefined;
-    default:
-      return undefined;
-  }
-}
-
 /** One UI method's answer: the status shape every `invoke` path reports. */
 interface InvokeResult {
   code: number;
@@ -2286,6 +2261,37 @@ export function createElementPapi(scope: object, host: ElementHost) {
   }
 
   /**
+   * The attribute of `nodeId` a value that is no string, number or boolean is
+   * written to as its JSON text, or undefined where it is stringified as any other
+   * value. The name decides first; the tag is asked of the host only for one of the
+   * four names below.
+   *
+   * web-core assigns such a value to the property of that name when the element
+   * has one (`setElementPropertyOrAttribute.ts:15-24`), and two of its elements
+   * do: `x-markdown`, whose setters write the JSON text to `markdown-style`
+   * (`XMarkdown.ts:220-243`), and the nested view of a `frame`, which takes the
+   * object or its JSON text (`LynxView.ts:333-379`). `markdown` is native's tag
+   * for the first.
+   */
+  function structuredAttribute(
+    nodeId: number,
+    name: string,
+  ): string | undefined {
+    switch (name) {
+      case 'markdown-style':
+      case 'markdownStyle':
+        return ['x-markdown', 'markdown'].includes(tagName(nodeId))
+          ? 'markdown-style'
+          : undefined;
+      case 'data':
+      case 'global-props':
+        return tagName(nodeId) === 'frame' ? name : undefined;
+      default:
+        return undefined;
+    }
+  }
+
+  /**
    * `null`/`undefined` removes; anything else is stringified, which is what
    * web-core's `setElementPropertyOrAttribute` does for every name that is not
    * a live property of its HTML stand-in element. `id`, `class`, and `style`
@@ -2318,9 +2324,10 @@ export function createElementPapi(scope: object, host: ElementHost) {
     if (value === null || value === undefined) {
       removeAttribute(nodeId, key);
     } else {
-      const structured = ['string', 'number', 'boolean'].includes(typeof value)
+      const structured = typeof value === 'string'
+          || typeof value === 'number' || typeof value === 'boolean'
         ? undefined
-        : structuredAttribute(tagName(nodeId), key);
+        : structuredAttribute(nodeId, key);
       if (structured !== undefined) key = structured;
       text = String(structured === undefined ? value : JSON.stringify(value));
       setAttribute(nodeId, key, text);
