@@ -448,9 +448,9 @@ clip` of a `text`, `content-visibility: auto` of a list's cell) is stated on
 each such node.
 
 `tests/data/forwarded-base.json` is the base as the engine has it, one flat
-object, written by a Rust test. `scripts/applier-check.ts` compares it in
-Chrome with what an element of every kind has under the sheet, with the
-sheet's `user-select` of the kind in the place of `auto`.
+object, written by a Rust test. `web-core-e2e/tests/web-core-wasm/applier.spec.ts`
+compares it in Chrome with what an element of every kind has under the sheet,
+with the sheet's `user-select` of the kind in the place of `auto`.
 
 The snapping of a pager and a swiper is a rule of the engine's UA sheet and
 reaches the browser as any other computed value. A declaration that

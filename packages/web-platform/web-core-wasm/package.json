@@ -33,7 +33,6 @@
     "build": "node scripts/build.ts",
     "build:wasm": "node scripts/build-wasm.ts",
     "check": "node scripts/check.ts",
-    "check:applier": "node scripts/applier-check.ts",
     "check:audio": "node scripts/audio-check.ts",
     "check:bundle": "node scripts/bundle-check.ts",
     "check:card": "node scripts/card-check.ts",

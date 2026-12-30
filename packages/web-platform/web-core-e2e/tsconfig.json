@@ -4,6 +4,9 @@
     "composite": true,
     "lib": ["DOM", "ESNext"],
     "isolatedDeclarations": false,
+    // `web-core-wasm` names its modules by their `.ts` files.
+    "allowImportingTsExtensions": true,
+    "emitDeclarationOnly": true,
   },
   "include": [
     "./tests/**/*.ts",
@@ -11,8 +14,11 @@
     "./accepted-differences.ts",
     "./fixtures.ts",
     "./web-core-wasm-pending.ts",
+    // The writer of UI ops, for the specs of the applier.
+    "../web-core-wasm/tests/support/encoder.ts",
   ],
   "references": [
     { "path": "../web-core" },
+    { "path": "../web-core-wasm/ts" },
   ],
 }
