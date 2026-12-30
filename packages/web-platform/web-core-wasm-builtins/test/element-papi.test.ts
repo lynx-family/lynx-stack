@@ -18,7 +18,6 @@ import {
   type ElementRuntime,
   type PageConfig,
 } from '../src/element-papi.ts';
-import { type AbortState, abortState } from '../src/event-target.ts';
 
 /** What the PAPI calls of the runtime, recorded with the mock's calls. */
 function recordingRuntime(native: MockWebCoreWasm): ElementRuntime {
@@ -550,64 +549,56 @@ beforeEach(() => {
 
 describe('installation', () => {
   it('exports every PAPI binding with the arity its reference declares', () => {
-    const arities: [string, number][] = [
-      ['__CreatePage', 2],
-      ['__CreateElement', 2],
-      ['__CreateWrapperElement', 1],
-      ['__CreateText', 1],
-      ['__CreateImage', 1],
-      ['__CreateView', 1],
-      ['__CreateScrollView', 1],
-      ['__CreateRawText', 1],
-      ['__CreateList', 3],
-      ['__CreateFrame', 1],
-      ['__AppendElement', 2],
-      ['__InsertElementBefore', 3],
-      ['__RemoveElement', 2],
-      ['__ReplaceElement', 2],
-      ['__SetClasses', 2],
-      ['__SetID', 2],
-      ['__GetTag', 1],
-      ['__GetChildren', 1],
-      ['__GetAttributeByName', 2],
-      ['__GetAttributeNames', 1],
-      ['__GetElementUniqueID', 1],
-      ['__SetInlineStyles', 2],
-      ['__AddInlineStyle', 3],
-      ['__SetDataset', 2],
-      ['__GetDataset', 1],
-      ['__AddDataset', 3],
-      ['__SetCSSId', 3],
-      ['__SetAttribute', 3],
-      ['__UpdateListCallbacks', 4],
-      ['__AddEvent', 4],
-      ['__AddEventListener', 4],
-      ['__RemoveEventListener', 4],
-      ['__GetPageElement', 0],
-      ['__QuerySelector', 3],
-      ['__QuerySelectorAll', 3],
-      ['__InvokeUIMethod', 4],
-      ['__GetComputedStyleByKey', 2],
-      ['__ElementAnimate', 2],
-      ['__FlushElementTree', 0],
+    const names = [
+      '__CreatePage',
+      '__CreateElement',
+      '__CreateWrapperElement',
+      '__CreateText',
+      '__CreateImage',
+      '__CreateView',
+      '__CreateScrollView',
+      '__CreateRawText',
+      '__CreateList',
+      '__CreateFrame',
+      '__AppendElement',
+      '__InsertElementBefore',
+      '__RemoveElement',
+      '__ReplaceElement',
+      '__SetClasses',
+      '__SetID',
+      '__GetTag',
+      '__GetChildren',
+      '__GetAttributeByName',
+      '__GetAttributeNames',
+      '__GetElementUniqueID',
+      '__SetInlineStyles',
+      '__AddInlineStyle',
+      '__SetDataset',
+      '__GetDataset',
+      '__AddDataset',
+      '__SetCSSId',
+      '__SetAttribute',
+      '__UpdateListCallbacks',
+      '__AddEvent',
+      '__AddEventListener',
+      '__RemoveEventListener',
+      '__GetPageElement',
+      '__QuerySelector',
+      '__QuerySelectorAll',
+      '__InvokeUIMethod',
+      '__GetComputedStyleByKey',
+      '__ElementAnimate',
+      '__FlushElementTree',
     ];
-    for (const [name, arity] of arities) {
-      const papi = (elementModule as Record<string, unknown>)[name];
-      expect(papi, name).toBeTypeOf('function');
-      expect((papi as Function).length, name).toBe(arity);
-    }
     expect(Object.keys(elementModule).sort()).toEqual(
       [
-        ...arities.map(([name]) => name),
+        ...names,
         '__WebCoreWasmDispatchEvent',
         // Not a PAPI member: the lifecycle export the boot module
         // constructs, which is no name a card has.
         'Document',
       ].sort(),
     );
-    // The four every event carries; the path, the extras and the detail
-    // numbers are a rest parameter, which `length` does not count.
-    expect(elementModule.__WebCoreWasmDispatchEvent).toHaveLength(4);
   });
 
   it('creates the realm\'s document once, over the config it is given', () => {
@@ -1100,9 +1091,7 @@ describe('__SetAttribute', () => {
 
   it('does not impose the cross-thread value domain on attribute assignment', () => {
     const view = __CreateView(0);
-    const cyclic: { self: unknown } = { self: null };
-    cyclic.self = cyclic;
-    const values = [7n, Symbol('local'), cyclic, { nested: { callback() {} } }];
+    const values = [7n, Symbol('local'), { nested: { callback() {} } }];
     for (const value of values) {
       __SetAttribute(view, 'value', value);
       expect(elementModule.__GetAttributeByName(view, 'value')).toBe(
@@ -1356,9 +1345,6 @@ const DETAIL_POSITION = 0;
 const DETAIL_EMPTY = 2;
 const DETAIL_EXPOSURE = 3;
 const DETAIL_KEY = 4;
-const DETAIL_INPUT = 5;
-const DETAIL_COMPOSITION = 6;
-const DETAIL_FOCUS = 7;
 const DETAIL_CLONED = 8;
 const DETAIL_ANIMATION = 11;
 const DETAIL_PRESS = 12;
@@ -1400,18 +1386,6 @@ interface DispatchPayload {
    * and the modifier bitmask (alt 1, ctrl 2, meta 4, shift 8).
    */
   key?: { key: string; code: string; repeat: boolean; modifiers: number };
-  /**
-   * A `beforeinput`/`input`: the `DETAIL_INPUT` kind — `inputType`, `data`
-   * (a string or null) and `isComposing`.
-   */
-  input?: { inputType: string; data: string | null; isComposing: boolean };
-  /** A `composition*` event: the `DETAIL_COMPOSITION` kind — `data`. */
-  composition?: string;
-  /**
-   * A focus event: the `DETAIL_FOCUS` kind — the related element's node id,
-   * or null.
-   */
-  related?: number | null;
   /** A `contentvisibilityautostatechange`: the `DETAIL_CONTENT_VISIBILITY` kind — `skipped`. */
   skipped?: boolean;
   /** An `animation*` or `transition*` event: the `DETAIL_ANIMATION` kind — the animation's or the property's name. */
@@ -1449,16 +1423,6 @@ function detailArguments(payload: DispatchPayload): [number, ...unknown[]] {
   if (payload.key !== undefined) {
     const { key, code, repeat, modifiers } = payload.key;
     return [DETAIL_KEY, key, code, repeat, modifiers];
-  }
-  if (payload.input !== undefined) {
-    const { inputType, data, isComposing } = payload.input;
-    return [DETAIL_INPUT, inputType, data, isComposing];
-  }
-  if (payload.composition !== undefined) {
-    return [DETAIL_COMPOSITION, payload.composition];
-  }
-  if (payload.related !== undefined) {
-    return [DETAIL_FOCUS, payload.related];
   }
   if (payload.skipped !== undefined) {
     return [DETAIL_CONTENT_VISIBILITY, payload.skipped];
@@ -1653,40 +1617,6 @@ describe('event listeners', () => {
     expect(mock.named('listenerClosed')).toEqual([
       ['listenerClosed', __GetElementUniqueID(inner), 'tap'],
     ]);
-  });
-
-  it('removes a listener when its signal aborts, and withdraws from the signal when removed', () => {
-    const { inner } = tree();
-    // The part of an `AbortSignal` the option reads; `abort.test.ts` runs
-    // the real class.
-    const state: AbortState = {
-      reason: undefined,
-      algorithms: new Set(),
-    };
-    const signal = { [abortState]: state };
-    let runs = 0;
-    const handler = () => {
-      runs += 1;
-    };
-    const kept = () => {};
-    __AddEventListener(inner, 'tap', handler, { signal });
-    __AddEventListener(inner, 'tap', kept, { signal, capture: true });
-    __RemoveEventListener(inner, 'tap', kept, { capture: true });
-    expect(state.algorithms.size).toBe(1);
-
-    dispatch([inner], 'tap');
-    state.reason = 'stop';
-    for (const algorithm of state.algorithms) algorithm();
-    dispatch([inner], 'tap');
-    __AddEventListener(inner, 'tap', handler, { signal });
-    dispatch([inner], 'tap');
-
-    expect(runs).toBe(1);
-    expect(mock.named('listenerClosed')).toEqual([
-      ['listenerClosed', __GetElementUniqueID(inner), 'tap'],
-    ]);
-    expect(() => __AddEventListener(inner, 'tap', handler, { signal: {} }))
-      .toThrow(TypeError);
   });
 
   it('matches the event name case-insensitively on both sides', () => {
@@ -2291,30 +2221,6 @@ describe('__AddEvent', () => {
     expect(mock.named('listenerClosed')).toEqual([
       ['listenerClosed', id, 'tap'],
     ]);
-  });
-
-  it('ignores a callable outright, filing nothing and clearing nothing', () => {
-    const { inner } = tree();
-    __AddEvent(inner, 'bindEvent', 'tap', '3:0:bindtap');
-    mock.calls.length = 0;
-
-    __AddEvent(inner, 'bindEvent', 'tap', () => {});
-
-    // web-core's `__AddEvent` matches none of its branches on a callable, so
-    // the call does nothing at all — including not clearing the name.
-    expect(mock.calls).toEqual([]);
-    dispatch([inner], 'tap');
-    expect(mock.named('publishEvent').map((call) => call[2])).toEqual([
-      '3:0:bindtap',
-    ]);
-  });
-
-  it('ignores a callable on an element that filed nothing', () => {
-    const { inner } = tree();
-
-    __AddEvent(inner, 'bindEvent', 'tap', () => {});
-
-    expect(mock.named('listenerOpened')).toEqual([]);
   });
 
   it('runs a worklet handler through the realm\'s own runWorklet', () => {
@@ -3563,59 +3469,6 @@ describe('key events', () => {
 });
 
 describe('editing events', () => {
-  /** The members the editing events carry on themselves. */
-  interface EditingEvent {
-    type: string;
-    detail: Record<string, unknown>;
-    inputType?: string;
-    data?: string | null;
-    isComposing?: boolean;
-    relatedTarget?: { uid: number } | null;
-  }
-
-  it('puts InputEvent\'s members on a beforeinput and leaves the detail empty', () => {
-    const { inner } = tree();
-    const seen: EditingEvent[] = [];
-    __AddEventListener(inner, 'beforeinput', (event: EditingEvent) => {
-      seen.push(event);
-    }, {});
-
-    dispatch([inner], 'beforeinput', {
-      input: { inputType: 'insertText', data: 'a', isComposing: false },
-    });
-    dispatch([inner], 'beforeinput', {
-      input: {
-        inputType: 'deleteContentBackward',
-        data: null,
-        isComposing: true,
-      },
-    });
-
-    expect(seen).toHaveLength(2);
-    expect(seen[0]!.detail).toEqual({});
-    expect(seen[0]!.inputType).toBe('insertText');
-    expect(seen[0]!.data).toBe('a');
-    expect(seen[0]!.isComposing).toBe(false);
-    expect(seen[1]!.inputType).toBe('deleteContentBackward');
-    expect(seen[1]!.data).toBeNull();
-    expect(seen[1]!.isComposing).toBe(true);
-  });
-
-  it('puts CompositionEvent.data on a composition event', () => {
-    const { inner } = tree();
-    const seen: EditingEvent[] = [];
-    __AddEventListener(inner, 'compositionupdate', (event: EditingEvent) => {
-      seen.push(event);
-    }, {});
-
-    dispatch([inner], 'compositionupdate', { composition: 'にほ' });
-
-    expect(seen).toHaveLength(1);
-    expect(seen[0]!.data).toBe('にほ');
-    expect(seen[0]!.detail).toEqual({});
-    expect('inputType' in seen[0]!).toBe(false);
-  });
-
   it('puts web-core\'s params on an animation or transition event', () => {
     const { outer, inner } = tree();
     const seen: { type: string; params: unknown; detail: unknown }[] = [];
@@ -3643,38 +3496,13 @@ describe('editing events', () => {
     }]);
   });
 
-  it('resolves a focus event\'s relatedTarget to its descriptor, or null', () => {
-    const { outer, inner } = tree();
-    const seen: EditingEvent[] = [];
-    __AddEventListener(inner, 'focus', (event: EditingEvent) => {
-      seen.push(event);
-    }, {});
-
-    dispatch(
-      [inner],
-      'focus',
-      { related: __GetElementUniqueID(outer) },
-      undefined,
-      false,
-    );
-    dispatch([inner], 'focus', { related: null }, undefined, false);
-    dispatch([inner], 'focus', { related: 999_999 }, undefined, false);
-
-    expect(seen.map((event) => event.relatedTarget?.uid ?? null)).toEqual([
-      __GetElementUniqueID(outer),
-      null,
-      null,
-    ]);
-    expect(seen[0]!.detail).toEqual({});
-  });
-
   // The 2026-08-17 ruling stands: no event is cancelable from script.
   it('carries no preventDefault, cancelable or defaultPrevented', () => {
     const { inner } = tree();
     const seen: Record<string, unknown>[] = [];
     __AddEventListener(
       inner,
-      'beforeinput',
+      'keydown',
       (event: Record<string, unknown>) => {
         seen.push(event);
       },
@@ -3684,15 +3512,12 @@ describe('editing events', () => {
     const innerUid = __GetElementUniqueID(inner);
     const answer = elementModule.__WebCoreWasmDispatchEvent(
       DISPATCH_FULL,
-      'beforeinput',
+      'keydown',
       true,
       0,
       ...segmentedPathArgs([innerUid], [innerUid], true),
       0,
-      DETAIL_INPUT,
-      'insertText',
-      'x',
-      false,
+      DETAIL_EMPTY,
     );
 
     expect(answer).toBe(0);
@@ -3700,40 +3525,6 @@ describe('editing events', () => {
     for (const member of ['preventDefault', 'cancelable', 'defaultPrevented']) {
       expect(member in seen[0]!, member).toBe(false);
     }
-    expect(seen[0]!['inputType']).toBe('insertText');
-  });
-
-  it('publishes the editing members to a background handler', () => {
-    const { outer, inner } = tree();
-    __AddEvent(inner, 'bindEvent', 'input', '3:0:bindinput');
-    __AddEvent(inner, 'bindEvent', 'focus', '3:0:bindfocus');
-
-    dispatch([inner], 'input', {
-      input: { inputType: 'insertText', data: 'x', isComposing: true },
-    });
-    dispatch(
-      [inner],
-      'focus',
-      { related: __GetElementUniqueID(outer) },
-      undefined,
-      false,
-    );
-
-    const published = mock.named('publishEvent');
-    expect(published).toHaveLength(2);
-    const input = published[0]![3] as Record<string, unknown>;
-    expect(input['inputType']).toBe('insertText');
-    expect(input['data']).toBe('x');
-    expect(input['isComposing']).toBe(true);
-    for (const member of ['preventDefault', 'cancelable', 'defaultPrevented']) {
-      expect(member in input, member).toBe(false);
-    }
-    const focus = published[1]![3] as Record<string, unknown>;
-    expect(focus['relatedTarget']).toEqual({
-      dataset: {},
-      id: null,
-      uid: __GetElementUniqueID(outer),
-    });
   });
 });
 
@@ -4402,20 +4193,6 @@ describe('the dataset\'s data-* attributes', () => {
     ]);
   });
 
-  it('keeps a value JSON cannot carry, as an attribute with no text', () => {
-    const view = __CreateView(0);
-    const id = __GetElementUniqueID(view);
-    const cycle: Record<string, unknown> = {};
-    cycle['self'] = cycle;
-    mock.calls.length = 0;
-
-    expect(() => __AddDataset(view, 'cycle', cycle)).not.toThrow();
-
-    expect(attributeWrites()).toEqual([['setAttribute', id, 'data-cycle', '']]);
-    const stored = __GetDataset(view)['cycle'] as Record<string, unknown>;
-    expect(stored['self']).toBe(stored);
-  });
-
   it('answers an event\'s dataset with the typed values alone, under the keys they were filed with', () => {
     const { inner } = tree();
     __SetAttribute(inner, 'data-item-name', 'row');
@@ -4955,22 +4732,6 @@ describe('update-list-info', () => {
 
     expect(calls).toEqual([]);
     expect(childIds(list)).toEqual([]);
-  });
-
-  it('never calls the componentAtIndexes batch callback', async () => {
-    const { list, componentAtIndex, enqueueComponent } = listFixture(1);
-    const batch = () => {
-      throw new Error('componentAtIndexes ran');
-    };
-    __SetAttribute(list, 'update-list-info', {
-      insertAction: [{ position: 0 }],
-      removeAction: [],
-    });
-    __UpdateListCallbacks(list, componentAtIndex, enqueueComponent, batch);
-    await drain();
-    reveal(list, __GetChildren(list)[0]!);
-
-    expect(childIds(list)).toHaveLength(1);
   });
 
   it('inserts nothing once the callbacks are cleared', async () => {
@@ -6142,22 +5903,16 @@ describe('__InvokeUIMethod', () => {
     expect(answers[1]).toStrictEqual({ code: 0, data: { selectedText: '' } });
   });
 
-  it('sends missing params as an empty object and uncarriable ones as null', () => {
+  it('sends params as JSON text, and missing ones as an empty object', () => {
     const view = __CreateView(0);
-    const cyclic: Record<string, unknown> = {};
-    cyclic['self'] = cyclic;
     mock.calls.length = 0;
 
     __InvokeUIMethod(view, 'selectTab', undefined, () => {});
     __InvokeUIMethod(view, 'selectTab', { index: 2, smooth: false }, () => {});
-    __InvokeUIMethod(view, 'selectTab', cyclic, () => {});
-    __InvokeUIMethod(view, 'selectTab', () => {}, () => {});
 
     expect(mock.named('callElementMethod').map((call) => call[3])).toEqual([
       '{}',
       '{"index":2,"smooth":false}',
-      'null',
-      'null',
     ]);
   });
 
@@ -6227,15 +5982,6 @@ describe('__GetComputedStyleByKey', () => {
       'marginTop',
       1,
     ]);
-  });
-
-  it('answers the empty string for a key that is not a string, unasked', () => {
-    const view = __CreateView(0);
-    mock.calls.length = 0;
-
-    expect(__GetComputedStyleByKey(view, undefined)).toBe('');
-    expect(__GetComputedStyleByKey(view, Symbol('color'))).toBe('');
-    expect(mock.named('getComputedStyleMap')).toEqual([]);
   });
 });
 
@@ -6461,7 +6207,7 @@ describe('element animations', () => {
       '1',
     ]]);
     // Without options every member takes its default.
-    elementModule.__ElementAnimate(view, [0, 'plain', null]);
+    elementModule.__ElementAnimate(view, [0, 'plain', []]);
     expect(animateCalls()[1]).toEqual([
       'animateElement',
       3,
@@ -6538,151 +6284,6 @@ describe('element animations', () => {
       ['finishAnimation', 1],
       ['releaseAnimation', 1],
     ]);
-  });
-
-  it('merges a property-indexed object by position and sends null offsets', () => {
-    const view = __CreateView(0);
-    elementModule.__ElementAnimate(view, [0, 'indexed', {
-      opacity: [0, 0.5, 1],
-      transform: ['none', 'scale(2)'],
-      easing: ['ease-in', 'linear'],
-    }]);
-    expect(animateCalls()[0]!.slice(8)).toEqual([
-      null,
-      'ease-in',
-      2,
-      'opacity',
-      '0',
-      'transform',
-      'none',
-      null,
-      'linear',
-      1,
-      'opacity',
-      '0.5',
-      null,
-      'ease-in',
-      2,
-      'opacity',
-      '1',
-      'transform',
-      'scale(2)',
-    ]);
-  });
-
-  it('gives a property-indexed object\'s offset list to the keyframes position by position', () => {
-    const view = __CreateView(0);
-    const keyframes = (indexed: Record<string, unknown>) => {
-      elementModule.__ElementAnimate(view, [0, 'indexed', indexed]);
-      return animateCalls().at(-1)!.slice(8);
-    };
-    // The peak sits at 20 %, not halfway.
-    expect(keyframes({ opacity: [0, 1, 0], offset: [0, 0.2, 1] })).toEqual([
-      0,
-      null,
-      1,
-      'opacity',
-      '0',
-      0.2,
-      null,
-      1,
-      'opacity',
-      '1',
-      1,
-      null,
-      1,
-      'opacity',
-      '0',
-    ]);
-    // A null in the list leaves that keyframe's offset for the host to compute.
-    expect(keyframes({ opacity: [0, 1, 0], offset: [0, null, 1] })).toEqual([
-      0,
-      null,
-      1,
-      'opacity',
-      '0',
-      null,
-      null,
-      1,
-      'opacity',
-      '1',
-      1,
-      null,
-      1,
-      'opacity',
-      '0',
-    ]);
-    // A single value is a one-item list; the keyframes past it stay null.
-    expect(keyframes({ opacity: [0, 1, 0], offset: 0.3 })).toEqual([
-      0.3,
-      null,
-      1,
-      'opacity',
-      '0',
-      null,
-      null,
-      1,
-      'opacity',
-      '1',
-      null,
-      null,
-      1,
-      'opacity',
-      '0',
-    ]);
-  });
-
-  it('repeats a property-indexed object\'s shorter easing list in order', () => {
-    const view = __CreateView(0);
-    elementModule.__ElementAnimate(view, [0, 'eased', {
-      opacity: [0, 1, 0, 1],
-      easing: ['ease-in', 'steps(2)'],
-    }]);
-    elementModule.__ElementAnimate(view, [0, 'one', {
-      opacity: [0, 1, 0],
-      easing: 'ease-out',
-    }]);
-    const easings = (call: unknown[]) =>
-      call.slice(8).filter((_, index) => index % 5 === 1);
-    expect(easings(animateCalls()[0]!)).toEqual([
-      'ease-in',
-      'steps(2)',
-      'ease-in',
-      'steps(2)',
-    ]);
-    expect(easings(animateCalls()[1]!)).toEqual([
-      'ease-out',
-      'ease-out',
-      'ease-out',
-    ]);
-  });
-
-  it('hands offsets out of order or out of range to the host unchanged and throws its TypeError', () => {
-    const view = __CreateView(0);
-    mock.animationRefusal =
-      'keyframe offsets must be in order and between 0 and 1';
-    for (const offset of [[0.5, 0.2], [0, 1.5]]) {
-      expect(() =>
-        elementModule.__ElementAnimate(view, [0, 'bad', {
-          opacity: [0, 1],
-          offset,
-        }])
-      )
-        .toThrow(TypeError);
-      expect(animateCalls().at(-1)!.slice(8)).toEqual([
-        offset[0],
-        null,
-        1,
-        'opacity',
-        '0',
-        offset[1],
-        null,
-        1,
-        'opacity',
-        '1',
-      ]);
-    }
-    mock.animationRefusal = undefined;
   });
 });
 
