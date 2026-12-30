@@ -28,7 +28,7 @@ export function validate(input: unknown, configPath?: string): Config {
 
     return [
       `Invalid config on \`${color.red(path)}\`.`,
-      `  - Expect to be ${color.green(expected)}`,
+      `  - Expect to be ${color.green(formatExpectedType(expected))}`,
       `  - Got: ${color.red(whatIs(value))}`,
       '',
     ]
@@ -44,6 +44,15 @@ export function validate(input: unknown, configPath?: string): Config {
     ]
       .concat(messages)
       .join('\n'),
+  )
+}
+
+function formatExpectedType(expected: string): string {
+  // Keep literal values intact while hiding Typia's internal object names.
+  return expected.replace(
+    /("(?:[^"\\]|\\.)*")|\b__(?:type|object)\b|\.o\d+(?=[\s,|)>\]]|$)/g,
+    (part, literal: string | undefined) =>
+      literal ?? (part.startsWith('.') ? '' : 'object'),
   )
 }
 
