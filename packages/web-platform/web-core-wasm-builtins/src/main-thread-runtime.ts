@@ -232,26 +232,18 @@ export function createMainThreadRuntime(
 
   let SystemInfo: Readonly<Record<string, unknown>> = Object.freeze({});
 
-  const { structuredClone } = scope as unknown as {
-    structuredClone: <T>(value: T) => T;
-  };
-
-  // The host's props, separate from the copy the script may mutate.
-  let hostGlobalProps = startup.globalProps;
-  let __globalProps: Record<string, unknown> = {};
+  /** One object for the host, `lynx` and the scope, as in web-core. */
+  let { globalProps: __globalProps } = startup;
   let jsDataProcessor = false;
 
   function __WebCoreWasmInitializeMTS(options: {
     systemInfo: Record<string, unknown>;
     enableJSDataProcessor: boolean;
   }) {
-    lynx.__initData = startup.initData;
-    __globalProps = structuredClone(hostGlobalProps);
-    lynx.__globalProps = __globalProps;
     SystemInfo = createSystemInfo(options.systemInfo);
     lynx.SystemInfo = SystemInfo;
     jsDataProcessor = options.enableJSDataProcessor;
-    Object.assign(scope, { SystemInfo, __globalProps });
+    scope['SystemInfo'] = SystemInfo;
   }
 
   function __WebCoreWasmProcessInitData(data: unknown) {
@@ -347,12 +339,11 @@ export function createMainThreadRuntime(
   function __WebCoreWasmUpdateGlobalProps(
     data: Record<string, unknown>,
   ): void {
-    hostGlobalProps = { ...hostGlobalProps, ...data };
-    __globalProps = structuredClone(hostGlobalProps);
+    __globalProps = { ...__globalProps, ...data };
     lynx.__globalProps = __globalProps;
     scope['__globalProps'] = __globalProps;
     tellCard('__UpdateGlobalProps', 'updateGlobalProps', [__globalProps]);
-    toBackground()?.updateGlobalProps(hostGlobalProps);
+    toBackground()?.updateGlobalProps(__globalProps);
   }
 
   function _AddEventListener() {
@@ -507,7 +498,7 @@ export function createMainThreadRuntime(
     requestAnimationFrame,
     cancelAnimationFrame,
     SystemInfo,
-    __initData: {} as unknown,
+    __initData: startup.initData,
     __globalProps,
     performance: runtimePerformance,
     getCoreContext: function() {
@@ -558,9 +549,9 @@ export function createMainThreadRuntime(
    * The names a card has as globals of its realm from the start: every Element
    * PAPI member and the Lynx names, as in web-core and on native.
    *
-   * `SystemInfo` and `__globalProps` are assigned by `__WebCoreWasmInitializeMTS`
-   * before the entry runs, and `_I18nResourceTranslation` by the runtime that
-   * uses this package. `console` is the realm's own.
+   * `SystemInfo` is assigned by `__WebCoreWasmInitializeMTS` before the entry
+   * runs, and `_I18nResourceTranslation` by the runtime that uses this package.
+   * `console` is the realm's own.
    */
   for (const [name, member] of Object.entries(papi)) {
     if (isElementPAPIName(name)) scope[name] = member;
@@ -568,6 +559,7 @@ export function createMainThreadRuntime(
   Object.assign(scope, {
     lynx,
     __Card__,
+    __globalProps,
     NativeModules: undefined,
     _AddEventListener,
     _ReportError,

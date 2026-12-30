@@ -512,8 +512,8 @@ describe('runtime events and diagnostics', () => {
         'error',
         expect.objectContaining({ message: 'global props hook failed' }),
       );
-      expect((mts.lynx.__globalProps['nested'] as { value: number }).value)
-        .toBe(2);
+      // What the card changed stays, as in web-core.
+      expect(mts.lynx.__globalProps['nested']).toEqual({ value: 99 });
       expect(before).toEqual({ keep: 1, nested: { value: 99 } });
       expect(Object.hasOwn(mts.lynx.__globalProps, '__proto__')).toBe(true);
       expect(Object.getPrototypeOf(mts.lynx.__globalProps)).toBe(
