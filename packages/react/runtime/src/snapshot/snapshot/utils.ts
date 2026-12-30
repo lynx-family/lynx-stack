@@ -16,17 +16,20 @@ export function entryUniqID(uniqID: string, entryName?: string): string {
 }
 
 /**
- * Traverses a snapshot instance tree and calls the callback for each node.
+ * Traverses a snapshot instance tree. Returning false skips the current
+ * node's descendants and continues with its siblings.
  */
 export function traverseSnapshotInstance<I extends WithChildren>(
   si: I,
-  callback: (si: I) => void,
+  callback: (si: I) => boolean | void,
 ): void {
   // Walk the sibling chain instead of materializing a `childNodes` array per
   // node. The callback may detach the visited node, so the first child and each
   // next sibling are captured before the corresponding callback runs.
   let child = (si as unknown as { __firstChild: I | null }).__firstChild;
-  callback(si);
+  if (callback(si) === false) {
+    return;
+  }
   while (child) {
     const next = (child as unknown as { __nextSibling: I | null }).__nextSibling;
     traverseSnapshotInstance(child, callback);
