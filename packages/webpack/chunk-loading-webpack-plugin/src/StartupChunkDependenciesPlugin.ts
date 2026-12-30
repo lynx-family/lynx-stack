@@ -20,9 +20,10 @@ interface StartupChunkDependenciesPluginOptions {
   /**
    * Whether to enable async chunk loading
    * @defaultValue true
-   * @remarks Currently only async loading mode is supported
+   * @remarks Initial common chunks must load synchronously on the main thread.
    */
   asyncChunkLoading: boolean;
+  commonChunkRuntimes: WeakSet<Chunk>;
 }
 
 const PLUGIN_NAME = 'StartupChunkDependenciesPlugin';
@@ -74,7 +75,12 @@ export class StartupChunkDependenciesPlugin {
             set.add(RuntimeGlobals.ensureChunkIncludeEntries);
             compilation.addRuntimeModule(
               chunk,
-              new StartupChunkDependenciesRuntimeModule(this.asyncChunkLoading),
+              new StartupChunkDependenciesRuntimeModule(
+                () =>
+                  this.asyncChunkLoading
+                  && !(chunk.name?.endsWith('__main-thread')
+                    && this.options.commonChunkRuntimes.has(chunk)),
+              ),
             );
           }
         },

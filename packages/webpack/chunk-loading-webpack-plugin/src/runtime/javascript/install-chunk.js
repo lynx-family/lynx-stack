@@ -16,6 +16,7 @@ export default function() {
     var moreModules = chunk.modules,
       chunkIds = chunk.ids,
       runtime = chunk.runtime;
+    $PREPARE_DEPENDENCIES$();
     for (var moduleId in moreModules) {
       if ($RuntimeGlobals_hasOwnProperty$(moreModules, moduleId)) {
         $RuntimeGlobals_moduleFactories$[moduleId] = moreModules[moduleId];

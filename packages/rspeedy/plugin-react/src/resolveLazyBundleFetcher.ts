@@ -17,7 +17,7 @@ export function resolveLazyBundleFetcher(
       `[pluginReactLynx] REACT_LAZY_BUNDLE_FETCHER=FetchBundle `
         + `requires engineVersion >= ${FETCH_BUNDLE_MIN_ENGINE_VERSION}, `
         + `but got ${engineVersion ? `'${engineVersion}'` : '<unset>'}. `
-        + `Older hosts do not expose 'lynx.fetchBundle' / 'lynx.loadScript'. `
+        + `Older hosts do not support this lazy bundle loader. `
         + `Either bump 'engineVersion' to `
         + `'${FETCH_BUNDLE_MIN_ENGINE_VERSION}' or higher, or unset `
         + `REACT_LAZY_BUNDLE_FETCHER (the default falls back to `
@@ -30,7 +30,7 @@ export function resolveLazyBundleFetcher(
   return meets ? 'FetchBundle' : 'QueryComponent'
 }
 
-function meetsMinEngineVersion(
+export function meetsMinEngineVersion(
   actual: string | undefined,
   min: string,
 ): boolean {

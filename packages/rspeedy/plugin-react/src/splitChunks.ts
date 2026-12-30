@@ -3,6 +3,11 @@
 // LICENSE file in the root directory of this source tree.
 import type { RsbuildConfig, RsbuildPluginAPI, Rspack } from '@rsbuild/core'
 
+import { LAYERS } from '@lynx-js/react-webpack-plugin'
+
+import type { PluginReactLynxOptions } from './pluginReactLynx.js'
+import { meetsMinEngineVersion } from './resolveLazyBundleFetcher.js'
+
 type CacheGroups = Rspack.Configuration extends {
   optimization?: {
     splitChunks?:
@@ -44,9 +49,47 @@ export function getUserSplitChunks(
   }
 }
 
-export const applySplitChunksRule: (
+function separateThreadNames(config: Rspack.Configuration): void {
+  const splitChunks = config.optimization?.splitChunks
+  if (!splitChunks) return
+
+  // Unnamed groups are already separated by their disjoint sets of chunks.
+  // An explicit name merges modules across layers, even though the two
+  // runtimes need different wrappers. Mirror the entry naming convention
+  // so e.g. name: 'main' still merges modules into the respective entries.
+  for (
+    const group of [
+      splitChunks,
+      ...Object.values(splitChunks.cacheGroups ?? {}),
+    ]
+  ) {
+    if (!group) continue
+    const { name } = group
+    if (name === false || name === undefined) continue
+    group.name = (module, chunks, key) => {
+      const resolved = typeof name === 'function'
+        ? name(module, chunks, key)
+        : name
+      return resolved !== undefined && module?.layer === LAYERS.MAIN_THREAD
+        ? `${resolved}__main-thread`
+        : resolved
+    }
+  }
+}
+
+export function applySplitChunksRule(
   api: RsbuildPluginAPI,
-) => void = (api): void => {
+  options: PluginReactLynxOptions,
+): void {
+  // Common chunks only need fetchBundle and loadScript. The React lazy bundle
+  // loader has its own version gate and can still use QueryComponent here.
+  const supportsBothThreads = (name: string) =>
+    (name === 'lynx' || name.startsWith('lynx-'))
+    && api.context.callerName !== 'rslib'
+    && api.context.callerName !== 'rstest'
+    && !options.experimental_isLazyBundle
+    && meetsMinEngineVersion(options.targetSdkVersion, '3.6')
+
   // Defaults to `all-in-one`.
   api.modifyEnvironmentConfig((config, { name, mergeEnvironmentConfig }) => {
     const { splitChunks, chunkSplitStrategy } = getUserSplitChunks(
@@ -57,8 +100,15 @@ export const applySplitChunksRule: (
       splitChunks === undefined
       && (chunkSplitStrategy === 'all-in-one' || !chunkSplitStrategy)
     ) {
-      return mergeEnvironmentConfig(config, {
+      config = mergeEnvironmentConfig(config, {
         splitChunks: false,
+      })
+    }
+    if (supportsBothThreads(name)) {
+      // tools.rspack runs after modifyRspackConfig. Include any groups the
+      // application adds there as well as Rsbuild presets.
+      return mergeEnvironmentConfig(config, {
+        tools: { rspack: separateThreadNames },
       })
     }
     return config
@@ -105,7 +155,8 @@ export const applySplitChunksRule: (
     })
   })
 
-  api.modifyRspackConfig((rspackConfig) => {
+  api.modifyRspackConfig((rspackConfig, { environment }) => {
+    if (supportsBothThreads(environment.name)) return rspackConfig
     if (!rspackConfig.optimization) {
       return rspackConfig
     }

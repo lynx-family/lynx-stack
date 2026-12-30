@@ -10,6 +10,7 @@ export const RuntimeGlobals: {
     readonly lynxHMRLoad: "__webpack_require__.lynxHMRLoad";
     readonly lynxAsyncChunkIds: "__webpack_require__.lynx_aci";
     readonly lynxAsyncChunkMode: "__webpack_require__.lynx_acm";
+    readonly lynxCommonChunks: "__webpack_require__.lynx_cc";
     readonly lynxChunkEntries: "lynx.__chunk_entries__";
     readonly lynxRuntimeConfig: "lynx.__runtime_configs__";
     readonly lynxProcessEvalResult: "globalThis.processEvalResult";

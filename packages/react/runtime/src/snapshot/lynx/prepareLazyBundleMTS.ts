@@ -53,7 +53,14 @@ function prepareLazyBundleMTS(payload: { url: string; host?: string }): void {
         }
       ).processEvalResultByHost?.[host];
     if (typeof processEvalResult === 'function') {
-      processEvalResult(() => loaded, url);
+      try {
+        processEvalResult(() => loaded, url);
+      } catch (error) {
+        // The page can be cached natively while a shared dependency still
+        // needs to be fetched. A failed install must allow another prepare.
+        cache.delete(url);
+        throw error;
+      }
     }
     const styleSheet = __LoadStyleSheet(SECTION_CSS, response.url);
     if (styleSheet !== null) __AdoptStyleSheet(styleSheet);

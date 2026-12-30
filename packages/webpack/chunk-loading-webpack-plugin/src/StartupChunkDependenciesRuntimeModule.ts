@@ -5,7 +5,7 @@
 import type { RuntimeModule } from '@rspack/core';
 
 type StartupChunkDependenciesRuntimeModule = new(
-  asyncChunkLoading: boolean,
+  asyncChunkLoading: () => boolean,
 ) => RuntimeModule;
 
 const runtimeTemplateBasicFunction = (args: string, body: string[]) => {
@@ -17,9 +17,9 @@ export function createStartupChunkDependenciesRuntimeModule(
 ): StartupChunkDependenciesRuntimeModule {
   const { RuntimeGlobals, RuntimeModule, Template } = webpack;
   return class StartupChunkDependenciesRuntimeModule extends RuntimeModule {
-    asyncChunkLoading: boolean;
+    asyncChunkLoading: () => boolean;
 
-    constructor(asyncChunkLoading: boolean) {
+    constructor(asyncChunkLoading: () => boolean) {
       super(
         'webpack/runtime/lynx startup chunk dependencies',
         RuntimeModule.STAGE_ATTACH,
@@ -35,7 +35,7 @@ export function createStartupChunkDependenciesRuntimeModule(
       ).map(chunk => chunk.id);
       let startupCode: string[];
 
-      if (this.asyncChunkLoading === false) {
+      if (!this.asyncChunkLoading()) {
         startupCode = chunkIds
           .map(id => `${RuntimeGlobals.ensureChunk}(${JSON.stringify(id)});`)
           .concat('return next();');

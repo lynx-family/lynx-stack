@@ -347,13 +347,13 @@ export interface Output {
    *
    * There are two points that need to be especially noted:
    *
-   * 1. Only background thread scripts can remain non-inlined, whereas the main thread script is always inlined.
+   * 1. Entry scripts always stay in the card. In native ReactLynx apps targeting engine 3.6 or later, this option controls initial common chunks on both threads. On earlier targets it applies only to background scripts.
    *
    * 2. Currently, when `experimental_isLazyBundle` is enabled, `inlineScripts` will always be `true`.
    *
    * @example
    *
-   * Disable inlining background thread scripts.
+   * Disable inlining initial common chunks.
    * ```js
    * import { defineConfig } from '@lynx-js/rspeedy'
    *

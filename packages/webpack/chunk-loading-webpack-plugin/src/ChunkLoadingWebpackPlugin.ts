@@ -36,15 +36,25 @@ export class ChunkLoadingWebpackPluginImpl {
       return;
     }
 
+    // Rspack can request this runtime in multiple passes. A custom
+    // requirement is visible only in the JS pass that introduced it.
+    const commonChunkRuntimes = new WeakSet<Chunk>();
     new StartupChunkDependenciesPlugin({
+      commonChunkRuntimes,
       chunkLoading: ChunkLoadingWebpackPluginImpl.chunkLoadingValue,
       asyncChunkLoading: this._asyncChunkLoading,
     }).apply(compiler);
 
     // javascript chunk loading
     compiler.hooks.thisCompilation.tap(this.name, (compilation) => {
+      compilation.hooks.runtimeRequirementInTree.for(
+        LynxRuntimeGlobals.lynxCommonChunks,
+      ).tap(this.name, chunk => {
+        commonChunkRuntimes.add(chunk);
+      });
       const ChunkLoadingRuntimeModule = createChunkLoadingRuntimeModule(
         compiler.webpack,
+        commonChunkRuntimes,
       );
       // TODO(colinaaa): enable this after https://github.com/web-infra-dev/rspack/issues/9849 is fixed.
       // const onceForChunkSet = new WeakSet<Chunk>();

@@ -31,6 +31,11 @@ export const RuntimeGlobals = {
   lynxAsyncChunkMode: '__webpack_require__.lynx_acm',
 
   /**
+   * The current card's shared JavaScript sections and their lazy bundle dependencies.
+   */
+  lynxCommonChunks: '__webpack_require__.lynx_cc',
+
+  /**
    * A map from `chunk.id` to entryName of the chunk.
    */
   lynxChunkEntries: 'lynx.__chunk_entries__',

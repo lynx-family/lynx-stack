@@ -629,6 +629,16 @@ class ReactWebpackPlugin {
         },
       );
 
+      const initialMainThreadChunks = new Set<Chunk>();
+      compilation.hooks.runtimeRequirementInTree.for(
+        RuntimeGlobals.lynxCommonChunks,
+      ).tap('ReactWebpackPlugin', runtime => {
+        if (!runtime.name?.endsWith('__main-thread')) return;
+        for (const chunk of runtime.getAllInitialChunks()) {
+          if (!chunk.hasRuntime()) initialMainThreadChunks.add(chunk);
+        }
+      });
+
       compilation.hooks.runtimeRequirementInTree.for(
         compiler.webpack.RuntimeGlobals.ensureChunkHandlers,
       ).tap('ReactWebpackPlugin', (_, runtimeRequirements) => {
@@ -666,6 +676,16 @@ class ReactWebpackPlugin {
         () => {
           for (const name of options.mainThreadChunks ?? []) {
             this.#updateMainThreadInfo(compilation, name);
+          }
+
+          // Tag the initial main-thread dependencies before the background
+          // wrapper runs. An entry merged into a lazy group must stay executable.
+          for (const chunk of initialMainThreadChunks) {
+            for (const file of chunk.files) {
+              if (file.endsWith('.js')) {
+                this.#updateMainThreadInfo(compilation, file);
+              }
+            }
           }
 
           compilation.chunkGroups
@@ -789,6 +809,7 @@ class ReactWebpackPlugin {
                   // configured main-thread file, even though it is initial.
                   const shouldInjectWrapper =
                     (isDynamicImport && !chunk.canBeInitial())
+                    || initialMainThreadChunks.has(chunk)
                     || (options.experimental_isLazyBundle
                       && options.mainThreadChunks?.includes(file));
                   if (!shouldInjectWrapper) {

@@ -490,7 +490,7 @@ export function pluginReactLynx(
           applyLoaders(api, resolvedOptions)
         }
         applyRefresh(api)
-        applySplitChunksRule(api)
+        applySplitChunksRule(api, resolvedOptions)
         applySWC(api)
         applyUseSyncExternalStore(api)
         if (isRslib) {
