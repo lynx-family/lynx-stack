@@ -59,9 +59,9 @@ instance module (`LynxView.ts:23-27`), so the definition does not wait for it.
 | `./encode`                                                                 | not provided                  | Not built yet; reserved.                                                                                                                                                                                             |
 | `./animax`                                                                 | not provided                  | Not decided; reserved.                                                                                                                                                                                               |
 | `./plugins/scroll-view-mouse-drag`                                         | not provided                  | web-core's module loads a plugin of web-elements that attaches to its `scroll-view` element. There is no such element here ("Elements" below); the element's `mouseDragScroll` does that for every scroll container. |
-| `./client.prod.js`, `./client.prod.css`                                    | not provided                  | This package has no bundler build; reserved.                                                                                                                                                                         |
+| `./client.prod.js`, `./client.prod.css`                                    | `./client.prod.js`            | The page's module of the production bundle `dist/client_prod`, with the exports of `./client`. There is no `./client.prod.css`: the package has no style sheet.                                                      |
 | `./cdp`                                                                    | same                          | The session, its 19 methods and its event; an implementation of its own, which reads the engine ("The `./cdp` entry" below).                                                                                         |
-| `./background`, `./decode-worker`, `./decode-worker/client`, `./endpoints` | not provided                  | What this package takes from web-core for its Workers; their built copies are files of `dist/`, not subpaths.                                                                                                        |
+| `./background`, `./decode-worker`, `./decode-worker/client`, `./endpoints` | not provided                  | What this package takes from web-core for its Workers; no subpath of its own.                                                                                                                                        |
 | `./package.json`                                                           | same                          |                                                                                                                                                                                                                      |
 | —                                                                          | `./ui-ops`, `./ui-op-applier` | This package's own modules; web-core has no equivalent.                                                                                                                                                              |
 
@@ -72,6 +72,7 @@ instance module (`LynxView.ts:23-27`), so the definition does not wait for it.
 | `LynxViewElement` (type)                                                                                                                                             | same         | Type-only export, as in web-core.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `LynxFetchEvent`, `LynxFetchEventInit` (types)                                                                                                                       | same         |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `LynxGroupScope`, `MainThreadModule`, `NativeModuleContext`, `NativeModuleEventHandler`, `NativeModuleInitData`, `NativeModulesInitData`, `NativeModulesMap` (types) | same         | Same shapes, in `ts/client/types.ts`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `addEngineFont`                                                                                                                                                      | only here    | Registers a font of the page with the engine ("Fonts" below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `export * from '@lynx-js/web-elements'`                                                                                                                              | not provided | The package does not depend on `@lynx-js/web-elements` and defines no element but `<lynx-view-exp>` ("Elements" below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `css/index.css` side effect                                                                                                                                          | differs      | web-core's client entry imports the file and the application's bundler places the sheet. Here lines 7-56 (host rules, `[transform-vh]`, `[ssr]`, `[width="auto"]`, `[height="auto"]`/`[auto-height]`, `::part(page)`) are one `<style data-lynx-view-document-style>` element, inserted as the first child of `document.head` once per document (a second copy of the module finds it by the attribute), and each view adopts the same text in its shadow root, as web-core's `in_shadow.css` imports `index.css`. The `@property` registrations after line 56 are left out: they serve web-elements' flex and linear emulation, which the engine's layout replaces. Placement and CSP: see "Document-level rules" below. |
 
@@ -373,7 +374,7 @@ page has only what the engine draws, so the card is read from the engine
 (`docs/host-members.md`, "What an inspector asks"), in its Worker. The page answers
 what only it knows: which element is at a point, where an element is, the
 highlight and the screenshot. The Worker loads its half of the inspector
-(`dist/engine-worker/inspector.js`) with the first question a session asks. Each
+(`ts/engine-worker/inspector.ts`) with the first question a session asks. Each
 method asks the engine at most once, so its answer, and that of an edit with all
 edits of the call, is of one moment. The answers are the card's:
 
@@ -623,10 +624,12 @@ edits of the call, is of one moment. The answers are the card's:
 - **Fonts.** The engine breaks the lines and the browser measures and draws the
   text, so the system fonts and the generic families are there as in web-core.
   - The engine's Worker does not see a font of the page's own CSS. A page
-    registers such a font with `addEngineFont`, by its URL and descriptors, and
-    needs no rule for it then:
+    registers such a font with `addEngineFont` of `./client`, by its URL and
+    descriptors, and needs no rule for it then:
 
     ```js
+    import { addEngineFont } from '@lynx-js/web-core-wasm/client';
+
     await addEngineFont('Noto Sans SC', '/fonts/noto.woff2', {
       weight: '100 900',
     });
@@ -1048,31 +1051,42 @@ edits of the call, is of one moment. The answers are the card's:
     or a style sheet by URL, or has several scripts of one thread, fails with an
     error that says it is not supported yet.
   - A loaded card is not kept: each view loads its own.
-  - `dist/decode-worker/` is a built copy of the worker. It leaves out web-core's
+  - The production bundle has a copy of the worker. It leaves out web-core's
     client WebAssembly module, which decodes styles into browser CSS. The compiler
     of Lynx XML and its `.wasm` are files of their own there, requested when such a
-    card comes. A server must answer the `.wasm` as `application/wasm`.
-- **How the files are served.** Beside the decode Worker, three files are loaded by
-  URL: the engine's Worker `dist/engine-worker/index.js`, and by it
-  `dist/engine/web_core_wasm_bg.wasm` and its glue
-  `dist/engine/web_core_wasm.js`. Serve them so that the browser may store them:
-  `Cache-Control: public, max-age=…`, not `no-store`. The three are of one
-  build, so their URLs must change together with a new version.
+    card comes. A server must answer the `.wasm` as `application/wasm`. The worker
+    an application's bundler makes from `./client` has the client module, unless
+    the bundler replaces it as `rsbuild.config.ts` does.
+- **How the files are served.** `dist/client_prod` (`./client.prod.js`) is a bundle
+  a server gives out as it is. A page loads `static/js/client.js` of it as a module,
+  and every other file is found by its place beside that one, so the directory must
+  be served whole. `./client` is the same program with one module per source file,
+  for an application's own bundler, which then makes these files.
+  Beside the decode Worker, three files are loaded by URL: the engine's Worker
+  (`static/js/async/web-core-wasm-engine-worker.js`), and by it the engine's module
+  (in `static/wasm/`) and its glue (`static/assets/web_core_wasm.<hash>.js`). Serve
+  them so that the browser may store them: `Cache-Control: public, max-age=…`, not
+  `no-store`. The three are of one build. The module and the glue have a hash of
+  their content in their names and the scripts have none, so the URL of the directory
+  must change with a new version.
   - The glue is an ES module the Worker imports with
     `import(url)`, with the number of the instance in the query
-    (`web_core_wasm.js?instance=1`; a page that lost an instance to a panic asks
+    (`web_core_wasm.<hash>.js?instance=1`; a page that lost an instance to a panic asks
     for `?instance=2`). The browser evaluates a module once per URL, and one
     evaluation of the glue holds one instance. So the server must answer the
     file whatever its query, as a JavaScript type, and from another origin with
     CORS headers.
-  - A bundler must copy the file as it is, under a URL of its own, and leave the
-    import to the browser. webpack, rspack and Vite do: the file is named by
+  - A bundler must copy the file under a URL of its own and leave the import to the
+    browser. webpack, rspack and Vite do: the file is named by
     `new URL('…', import.meta.url)`, which they treat as an asset, and the
     import carries `webpackIgnore` and `@vite-ignore` (built with webpack 5.113,
     rspack 2.3.7 and Vite 7.3.6, 2026-12-24). One that merged the glue into a
     chunk would give every instance the variables of the first.
-  - The Worker's half of the inspector, `dist/engine-worker/inspector.js`, is a
-    plain dynamic import of the Worker's file, made for a page that uses the
+  - A bundler that minifies must keep the names of functions and classes, as
+    `rsbuild.config.ts` does: `ts/builtins/abort.ts` defines `AbortController` and
+    `AbortSignal` of a card by the names of their classes.
+  - The Worker's half of the inspector (`web-core-wasm-inspector.js` beside the
+    Worker) is a dynamic import of the Worker's file, made for a page that uses the
     `./cdp` entry alone.
   - A page's Content Security Policy must allow the Worker (`worker-src`). What the
     Worker does is governed by the policy its own file is served with: that one

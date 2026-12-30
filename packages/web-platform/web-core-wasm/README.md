@@ -48,7 +48,17 @@ From the repository root:
 pnpm turbo build --filter @lynx-js/web-core-wasm
 ```
 
-`build:wasm` writes `binary/engine`, `build` writes `dist`.
+- `build:wasm` writes the engine's module and its glue to `binary/engine`.
+- The TypeScript build of the repository (`tsconfig.json` here, from
+  `packages/web-platform/tsconfig.json`) writes one module per source file and the
+  declarations to `dist`.
+- `build` (`rsbuild.config.ts`) writes the production bundle of the client to
+  `dist/client_prod`. A page needs one file of it:
+
+  ```html
+  <script type="module" src="…/dist/client_prod/static/js/client.js"></script>
+  ```
+
 When a change of the module's exports makes `build:wasm` fail, copy
 `binary/engine/web_core_wasm.d.ts` to `ts/engine/`.
 
@@ -84,8 +94,9 @@ where Playwright's own browsers are not installed.
   asserts what a card shows and does (a computed style, a box, a text, an event),
   not how a runtime builds it, so the assertion is the same for all projects.
   Where this runtime behaves in a way of its own, the steps or expectations are
-  under `isWebCoreWasm(test.info())`, with the reason. The dev server's part is
-  `shell-project/webCoreWasmMiddleware.ts`.
+  under `isWebCoreWasm(test.info())`, with the reason. The dev server has a page
+  for each runtime (`rsbuild.config.ts`), and
+  `shell-project/webCoreWasmMiddleware.ts` chooses between them.
 - **This runtime alone.** Its specs are in `tests/web-core-wasm/`, which only this
   project runs. They assert values and no images. `support/card.ts` shows a card
   written in the spec, `support/card-view.ts` a compiled one, and
