@@ -4780,15 +4780,6 @@ describe('__QuerySelector and __QuerySelectorAll', () => {
     expect(() => __QuerySelector(page, '!', {})).toThrow(refusal);
     expect(() => __QuerySelectorAll(page, '!', {})).toThrow(refusal);
   });
-
-  it('refuses a match no live handle names', () => {
-    const { page } = tree();
-    mock.answerQuery = () => [4242];
-
-    expect(() => __QuerySelectorAll(page, '.row', {})).toThrow(
-      'a queried live node has no handle',
-    );
-  });
 });
 
 describe('list callbacks', () => {
@@ -5028,7 +5019,6 @@ describe('update-list-info', () => {
     __AppendElement(list, cells[2]!);
     // ReactLynx's reuse path answers a cell from its pool without appending
     // it.
-    __SetAttribute(cells[1]!, 'l-list-placeholder', '');
     const componentAtIndex = () => __GetElementUniqueID(cells[1]!);
     __SetAttribute(list, 'update-list-info', {
       insertAction: [{ position: 1 }],
@@ -5039,7 +5029,6 @@ describe('update-list-info', () => {
     reveal(list, __GetChildren(list)[1]!);
 
     expect(childIds(list)).toEqual(cells.map(__GetElementUniqueID));
-    expect(__GetAttributeByName(cells[1]!, 'l-list-placeholder')).toBe(null);
   });
 
   it('leaves a nested list\'s placeholder to that list', async () => {
@@ -5244,11 +5233,8 @@ describe('update-list-info', () => {
     expect(childIds(list)).toEqual([]);
   });
 
-  it('refuses a sign no live handle names, and keeps the placeholder', async () => {
+  it('skips a sign that names no element, as web-core does', async () => {
     const { list, enqueueComponent } = listFixture(1);
-    // 4242 is no element of this document: the ownership graph and the tree
-    // would disagree about a cell this very call built. web-core skips such
-    // a sign; this throws, which is the recorded deviation.
     __SetAttribute(list, 'update-list-info', {
       insertAction: [{ position: 0 }],
       removeAction: [],
@@ -5258,9 +5244,7 @@ describe('update-list-info', () => {
     const [placeholder] = __GetChildren(list);
 
     reveal(list, placeholder!);
-    expect(String(mock.named('reportScriptError')[0]![2])).toContain(
-      'no live handle names',
-    );
+    expect(mock.named('reportScriptError')).toEqual([]);
     expect(__GetChildren(list)).toEqual([placeholder]);
   });
 });
@@ -5764,52 +5748,58 @@ describe('update-list-info placeholders without handles', () => {
     ).toHaveLength(1);
   });
 
-  it('hands the host the placeholders without a handle when the list\'s handle is collected', async () => {
-    // The registry is replaced before the PAPI is made, as the
-    // collection test above does: no test can schedule a collection.
-    const registered: unknown[] = [];
-    let cleanup!: (held: never) => void;
-    const real = globalThis.FinalizationRegistry;
-    globalThis.FinalizationRegistry = class {
-      constructor(callback: (held: never) => void) {
-        cleanup = callback;
+  it.each([true, false])(
+    'hands the host the placeholders without a handle when the list\'s handle is collected (list first: %s)',
+    async (listFirst) => {
+      // The registry is replaced before the PAPI is made, as the
+      // collection test above does: no test can schedule a collection.
+      const registered: unknown[] = [];
+      let cleanup!: (held: never) => void;
+      const real = globalThis.FinalizationRegistry;
+      globalThis.FinalizationRegistry = class {
+        constructor(callback: (held: never) => void) {
+          cleanup = callback;
+        }
+        register(_target: object, held: unknown) {
+          registered.push(held);
+        }
+        unregister() {}
+      } as unknown as typeof FinalizationRegistry;
+      let papi: ElementPapi;
+      try {
+        papi = createPapi();
+      } finally {
+        globalThis.FinalizationRegistry = real;
       }
-      register(_target: object, held: unknown) {
-        registered.push(held);
-      }
-      unregister() {}
-    } as unknown as typeof FinalizationRegistry;
-    let papi: ElementPapi;
-    try {
-      papi = createPapi();
-    } finally {
-      globalThis.FinalizationRegistry = real;
-    }
 
-    const list = papi.__CreateList(0, null, null);
-    const listId = papi.__GetElementUniqueID(list);
-    papi.__SetAttribute(list, 'update-list-info', {
-      insertAction: [{ position: 0 }, { position: 1 }, { position: 2 }],
-      removeAction: [],
-    });
-    papi.__UpdateListCallbacks(list, () => undefined, () => undefined, null);
-    await drain();
-    // No placeholder is registered for collection until script has one.
-    expect(registered).toEqual([listId]);
+      const list = papi.__CreateList(0, null, null);
+      const listId = papi.__GetElementUniqueID(list);
+      papi.__SetAttribute(list, 'update-list-info', {
+        insertAction: [{ position: 0 }, { position: 1 }, { position: 2 }],
+        removeAction: [],
+      });
+      papi.__UpdateListCallbacks(list, () => undefined, () => undefined, null);
+      await drain();
+      // No placeholder is registered for collection until script has one.
+      expect(registered).toEqual([listId]);
 
-    const [first, second, third] = Array.from(
-      new Float64Array(mock.childElementIds(listId)),
-    );
-    mock.answerQuery = () => [second!];
-    papi.__QuerySelector(list, 'list-item', {});
-    expect(registered).toEqual([listId, second]);
+      const [first, second, third] = Array.from(
+        new Float64Array(mock.childElementIds(listId)),
+      );
+      mock.answerQuery = () => [second!];
+      papi.__QuerySelector(list, 'list-item', {});
+      expect(registered).toEqual([listId, second]);
 
-    cleanup(listId as never);
-    expect(mock.named('dropElement')).toEqual([['dropElement', listId, [
-      first,
-      third,
-    ]]]);
-  });
+      // The order of the two cleanups is the collector's.
+      const drops = [
+        ['dropElement', listId, [first, third]],
+        ['dropElement', second],
+      ];
+      if (!listFirst) drops.reverse();
+      for (const [, id] of drops) cleanup(id as never);
+      expect(mock.named('dropElement')).toEqual(drops);
+    },
+  );
 });
 
 /**
