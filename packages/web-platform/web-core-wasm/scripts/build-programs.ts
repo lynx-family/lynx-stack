@@ -74,7 +74,8 @@ function resolver(program: Program): Plugin {
         );
       }
       setup.onLoad(
-        { filter: /web-core\/dist\/client\/wasm\.js$/ },
+        // Either separator: the path is the platform's.
+        { filter: /web-core[\\/]dist[\\/]client[\\/]wasm\.js$/ },
         () => ({ contents: 'export const wasmInstance = undefined;' }),
       );
       setup.onLoad({ filter: /\.wasm$/ }, ({ path: file }) => {
