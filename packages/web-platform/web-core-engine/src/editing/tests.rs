@@ -11,7 +11,7 @@
 
 #![allow(clippy::float_cmp)] // Em squares have exact metrics.
 
-use crate::layout_engine::text::measured::EmSquares;
+use crate::layout_engine::text::measured::{Arriving, EmSquares, TextMeasurer};
 use euclid::default::Point2D;
 
 use super::input_state::TextInputState;
@@ -50,9 +50,13 @@ impl Kind {
 }
 
 fn document() -> Document {
+  document_measured_by(Box::new(EmSquares))
+}
+
+fn document_measured_by(measurer: Box<dyn TextMeasurer>) -> Document {
   let mut doc = Document::new(crate::tree::document::tests::device(), "page");
   crate::test_common::define_lynx_text(&mut doc, "text");
-  doc.set_text_measurer(Box::new(EmSquares));
+  doc.set_text_measurer(measurer);
   doc.add_stylesheet(HOST_RULE, StylesheetOrigin::UserAgent);
   doc.add_stylesheet(FLOW_RULE, StylesheetOrigin::UserAgent);
   doc.add_stylesheet(
@@ -64,7 +68,10 @@ fn document() -> Document {
 }
 
 fn host_in(kind: Kind, texts: &[&str], width: f32) -> (Document, NodeId) {
-  let mut doc = document();
+  host_of(document(), kind, texts, width)
+}
+
+fn host_of(mut doc: Document, kind: Kind, texts: &[&str], width: f32) -> (Document, NodeId) {
   let host = kind.create(&mut doc);
   doc.set_attribute(host, "contenteditable", "");
   doc.set_inline_style(host, &format!("width: {width}px; padding: 3px 5px;"));
@@ -550,6 +557,70 @@ fn a_selection_is_kept_by_a_relayout_that_rebreaks_its_lines() {
     doc.layout();
     assert_eq!(selection(&doc), 7..7);
     assert_eq!(extend(&mut doc, Direction::Forward), (7, 8));
+  }
+}
+
+#[test]
+fn a_selection_survives_a_font_change_a_blur_and_a_focus_with_no_layout_between() {
+  for kind in KINDS {
+    let (mut doc, host) = host_in(kind, &["abcdef"], 200.0);
+    select(&mut doc, 2..4);
+    doc.layout();
+    doc.fonts_changed(&["Ahem"]);
+    assert!(doc.blur(), "{kind:?}");
+    assert!(doc.focus(host), "{kind:?}");
+    assert_eq!(doc.host_selection(host), Some(2..4), "{kind:?}");
+  }
+}
+
+#[test]
+fn committed_text_is_read_between_a_font_change_and_the_next_layout() {
+  for kind in KINDS {
+    let (mut doc, host) = host_in(kind, &["abcdef"], 200.0);
+    select(&mut doc, 2..4);
+    doc.layout();
+    let node = doc
+      .paragraph_node_of(host)
+      .expect("a paragraph holds the text");
+    let boxes = doc.text_range_boxes(node, 0, 1).expect("a laid-out range");
+    assert_eq!(boxes.len(), 1, "{kind:?}");
+    let anchor = anchor_focus(&doc);
+
+    doc.fonts_changed(&["Ahem"]);
+    assert_eq!(anchor_focus(&doc), anchor, "{kind:?}");
+    assert_eq!(doc.host_selection(host), Some(2..4), "{kind:?}");
+    assert_eq!(value(&doc), "abcdef", "{kind:?}");
+    assert_eq!(selection(&doc), 2..4, "{kind:?}");
+    assert_eq!(doc.text_range_boxes(node, 0, 1), Some(boxes), "{kind:?}");
+    select(&mut doc, 1..1);
+    assert_eq!(selection(&doc), 1..1, "{kind:?}");
+    assert_eq!(extend(&mut doc, Direction::Forward), (1, 2), "{kind:?}");
+    assert!(doc.blur(), "{kind:?}");
+    assert_eq!(doc.host_selection(host), Some(1..2), "{kind:?}");
+  }
+}
+
+#[test]
+fn the_layout_after_a_font_change_breaks_the_lines_with_the_new_widths() {
+  for kind in KINDS {
+    let (measurer, ems) = Arriving::new("Ahem");
+    let doc = document_measured_by(Box::new(measurer));
+    let (mut doc, host) = host_of(doc, kind, &["aaaa bbbb"], 50.0);
+    select(&mut doc, 7..7);
+    let height = |doc: &Document| paragraph_size(doc, host).1;
+    assert_eq!(height(&doc), 20.0, "{kind:?}");
+
+    ems.set(0.5);
+    doc.fonts_changed(&["Ahem"]);
+    assert_eq!(height(&doc), 20.0, "{kind:?}");
+    doc.layout();
+    assert_eq!(height(&doc), 10.0, "{kind:?}");
+    assert_eq!(selection(&doc), 7..7, "{kind:?}");
+
+    ems.set(1.0);
+    doc.fonts_changed(&["Ahem"]);
+    doc.layout();
+    assert_eq!(height(&doc), 20.0, "{kind:?}");
   }
 }
 

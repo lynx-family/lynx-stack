@@ -232,8 +232,8 @@ impl InlineFlow {
     let named = families.is_empty() || self.families().any(|family| names_any(family, families));
     if named {
       self.paragraph.forget_fonts();
+      self.memo.mark_stale();
       self.memo.forget();
-      self.result = None;
       self.intrinsic = None;
     }
     named
@@ -311,7 +311,7 @@ impl InlineFlow {
       for (slot, &(size, baseline)) in self.committed_atoms.iter().enumerate() {
         self.paragraph.set_atom_size(slot, size, baseline);
       }
-      self.memo.mark_boxes_dirty();
+      self.memo.mark_stale();
       self.memo.forget();
       self.intrinsic = None;
     }
@@ -383,7 +383,7 @@ impl InlineFlow {
       return;
     }
     self.paragraph.set_atom_size(slot, size, baseline);
-    self.memo.mark_boxes_dirty();
+    self.memo.mark_stale();
     self.memo.forget();
     self.intrinsic = None;
   }

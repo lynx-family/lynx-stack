@@ -247,8 +247,8 @@ impl TextBlock {
       if let Some(part) = &mut self.truncation {
         part.natural_width = None;
       }
+      self.memo.mark_stale();
       self.memo.forget();
-      self.result = None;
     }
     named
   }
@@ -361,7 +361,7 @@ impl TextBlock {
       spec.baseline = baseline;
       part.natural_width = None;
     }
-    self.memo.mark_boxes_dirty();
+    self.memo.mark_stale();
     self.memo.forget();
   }
 
