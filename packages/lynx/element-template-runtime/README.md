@@ -25,8 +25,11 @@ installElementTemplatePolyfill({
 Use the `elementTemplate` table from the JSON build data. When using the ReactLynx
 transform directly, construct the table with
 `Object.fromEntries(elementTemplates.map(({ templateId, compiledTemplate }) => [templateId, compiledTemplate]))`.
-For lazy bundles, add entries keyed by `${bundleUrl}:${templateKey}` to the same
-object before rendering the bundle. The package does not decode binary bundles.
+If lazy bundles arrive after installation, pass a mutable object and keep a
+reference to it. Parse any JSON string yourself first. The installer parses
+string inputs into a private table. Add entries keyed by
+`${bundleUrl}:${templateKey}` to the retained object before rendering each bundle.
+The package does not decode binary bundles.
 
 ## Scope
 

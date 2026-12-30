@@ -172,27 +172,37 @@ export function createRuntime(
   const insertBefore = api.__InsertElementBefore.bind(api);
   const detach = api.__RemoveElement.bind(api);
   const flush = api.__FlushElementTree.bind(api);
-  const overrides: Partial<ElementPAPI> = {};
-  for (
-    const key of [
-      '__AppendElement',
-      '__InsertElementBefore',
-      '__RemoveElement',
-      '__ReplaceElement',
-    ] as const
-  ) {
-    const original = api[key]?.bind(api);
-    if (!original) continue;
-    overrides[key] = (parent: Element, child: Element, before?: Element) => {
-      if (
-        owned.has(parent) || owned.has(child) || (before && owned.has(before))
-      ) {
-        throw new Error('Cannot mix elements and Element Templates');
+  function guard<Args extends (Element | null | undefined)[], Result>(
+    mutate: (...args: Args) => Result,
+  ): (...args: Args) => Result {
+    return (...args) => {
+      // Check the entire batch before letting the host change any nodes.
+      for (const arg of args) {
+        if (
+          Array.isArray(arg)
+            ? arg.some((child: Element) => owned.has(child))
+            : arg && owned.has(arg)
+        ) {
+          throw new Error('Cannot mix elements and Element Templates');
+        }
       }
-      return before === undefined
-        ? original(parent, child)
-        : original(parent, child, before);
+      return mutate(...args);
     };
+  }
+
+  const overrides: Partial<ElementPAPI> = {
+    __AppendElement: guard(append),
+    __InsertElementBefore: guard(insertBefore),
+    __RemoveElement: guard(detach),
+  };
+  if (api.__ReplaceElement) {
+    overrides.__ReplaceElement = guard(api.__ReplaceElement.bind(api));
+  }
+  if (api.__ReplaceElements) {
+    overrides.__ReplaceElements = guard(api.__ReplaceElements.bind(api));
+  }
+  if (api.__SwapElement) {
+    overrides.__SwapElement = guard(api.__SwapElement.bind(api));
   }
 
   function commitLists(): void {
@@ -224,7 +234,7 @@ export function createRuntime(
       }
       node.bindings[index] = binding;
     }
-    if (node.bundleUrl && !('css-id' in values)) {
+    if (node.bundleUrl && values['css-id'] === undefined) {
       api.__SetCSSId([element], 0, node.bundleUrl);
     }
     applyAttributes(api, element, previous, values, node.bundleUrl);
@@ -357,6 +367,13 @@ export function createRuntime(
 
   function finish(node: Instance, initial: [number, Instance][]): Element {
     for (const [index] of initial) getOrCreateSlot(node, index);
+    if (node.options && '__listItemPlatformInfo' in node.options) {
+      setPlatformInfo(
+        api,
+        node,
+        node.options['__listItemPlatformInfo'] as Attributes,
+      );
+    }
     for (const [index, child] of initial) insert(node, index, child);
     const handle = {};
     handles.set(handle, node);
@@ -383,7 +400,7 @@ export function createRuntime(
         rawText: definition.type === 'raw-text',
         uid,
         templateKey: key,
-        options: null,
+        options: options ?? null,
         slots: [],
         childSlots: initialSlots(children),
         parent: null,
@@ -395,16 +412,6 @@ export function createRuntime(
       // ReactLynx serializes an empty group for each declared child slot
       // when a compiled template is created without a child array.
       node.childSlots ??= node.slots.map(slot => slot.children);
-      if (options) {
-        node.options = options;
-        if ('__listItemPlatformInfo' in options) {
-          setPlatformInfo(
-            api,
-            node,
-            options['__listItemPlatformInfo'] as Attributes,
-          );
-        }
-      }
       return finish(node, initial);
     },
     __CreateTypedElementTemplate(tag, attributes, children, uid, options) {

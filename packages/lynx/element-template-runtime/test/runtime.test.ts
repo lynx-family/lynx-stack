@@ -96,6 +96,61 @@ it('renders JSON definitions, diffs spreads and resolves stable nested refs', ()
   expect(attrs[0]).toBe('a');
 });
 
+it('resolves class aliases in source order and restores the previous class', () => {
+  const { api } = setup({
+    view: {
+      kind: 'element',
+      type: 'view',
+      attributesArray: [
+        { kind: 'static', key: 'class', value: 'base' },
+        { kind: 'spread', attrSlotIndex: 0 },
+        { kind: 'spread', attrSlotIndex: 1 },
+      ],
+    },
+  });
+  const node = api.__CreateElementTemplate(
+    'view',
+    null,
+    [
+      { className: 'middle' },
+      { class: 'last' },
+    ],
+    [],
+    1,
+  );
+  const view = api.__GetElementByAttrSlot(node, 0) as LynxElement;
+  expect(view.className).toBe('last');
+  api.__SetAttributeOfElementTemplate(node, 1, {});
+  expect(view.className).toBe('middle');
+  api.__SetAttributeOfElementTemplate(node, 0, {});
+  expect(view.className).toBe('base');
+});
+
+it('replaces object styles and datasets when a spread loses keys', () => {
+  const { api } = setup();
+  const view = api.__CreateTypedElementTemplate(
+    'view',
+    {
+      style: { color: 'red' },
+      'data-extra': 'old',
+      'data-count': 1,
+    },
+    null,
+    1,
+  );
+  const root = api.__GetElementByAttrSlot(view, 0) as LynxElement;
+  expect(root.style.color).toBe('red');
+  expect(root.dataset['extra']).toBe('old');
+  api.__SetAttributeOfElementTemplate(view, 0, {
+    style: { width: '1px' },
+    'data-count': 2,
+  });
+  expect(root.style.color).toBe('');
+  expect(root.style.width).toBe('1px');
+  expect(root.dataset['extra']).toBeUndefined();
+  expect(root.dataset['count']).toBe('2');
+});
+
 it('serializes nested slots by input index and preserves the raw text UID on update', () => {
   const { api, text } = setup();
   const raw = text(-1, '1');
@@ -213,6 +268,23 @@ it('selects lazy bundle definitions and preserves CSS scope and identity', () =>
   });
 });
 
+it('uses the lazy bundle scope even if its CSS slot starts unset', () => {
+  const { api } = setup({
+    'lazy:item': {
+      kind: 'element',
+      type: 'view',
+      attributesArray: [{ kind: 'slot', key: 'css-id', attrSlotIndex: 0 }],
+    },
+  });
+  const item = api.__CreateElementTemplate('item', 'lazy', [], null, 1);
+  const root = api.__GetElementByAttrSlot(item, 0) as LynxElement;
+  expect(root.cssId).toBe('lazy:0');
+  api.__SetAttributeOfElementTemplate(item, 0, 5);
+  expect(root.cssId).toBe('lazy:5');
+  api.__SetAttributeOfElementTemplate(item, 0, undefined);
+  expect(root.cssId).toBe('lazy:0');
+});
+
 it('passes element arrays for explicit CSS scopes on creation and update', () => {
   const { api } = setup();
   const setCSSId = vi.spyOn(api, '__SetCSSId');
@@ -255,6 +327,30 @@ it('rejects mixing in both directions, including via a resolved ref', () => {
   expect(ordinary.firstChild).toBe(child);
 });
 
+it('guards batch replacements and swaps before the host mutates any node', () => {
+  vi.stubGlobal('lynxTestingEnv', { env: { window } });
+  const replace = vi.fn<NonNullable<ElementPAPI['__ReplaceElements']>>();
+  const swap = vi.fn<NonNullable<ElementPAPI['__SwapElement']>>();
+  const tree = Object.assign(initElementTree(), {
+    __ReplaceElements: replace,
+    __SwapElement: swap,
+  });
+  installElementTemplatePolyfill(templates, tree);
+  const api = tree as unknown as TemplateAPI;
+  const card = api.__CreateElementTemplate('card', null, [], [], 1);
+  const ref = api.__GetElementByAttrSlot(card, 3)!;
+  const parent = tree.__CreateView(0);
+  const child = tree.__CreateView(0);
+  expect(() => tree.__ReplaceElements(parent, [child, ref], [])).toThrow(/mix/);
+  expect(() => tree.__ReplaceElements(parent, child, [card])).toThrow(/mix/);
+  expect(() => tree.__ReplaceElements(ref, [child])).toThrow(/mix/);
+  expect(() => tree.__SwapElement(child, ref)).toThrow(/mix/);
+  expect(replace).not.toHaveBeenCalled();
+  expect(swap).not.toHaveBeenCalled();
+  tree.__ReplaceElements(parent, [child], []);
+  expect(replace).toHaveBeenCalledWith(parent, [child], []);
+});
+
 it('creates typed elements with their own tag and a single root slot', () => {
   const { api, text, page, tree } = setup();
   const a = text(1, 'A');
@@ -277,6 +373,18 @@ it('creates typed elements with their own tag and a single root slot', () => {
     attributes: { id: 'second' },
     childSlots: [[{ uid: 1 }]],
   });
+});
+
+it('applies and clears initial platform attributes on typed items', () => {
+  const { api } = setup();
+  const item = api.__CreateTypedElementTemplate('list-item', null, null, 1, {
+    __listItemPlatformInfo: { 'sticky-top': true, 'reuse-identifier': 'row' },
+  });
+  const el = api.__GetElementByAttrSlot(item, 0) as LynxElement;
+  expect(el.getAttribute('sticky-top')).toBe('true');
+  expect(el.hasAttribute('reuse-identifier')).toBe(false);
+  api.__SetListItemInfoOfTemplate(item, {});
+  expect(el.hasAttribute('sticky-top')).toBe(false);
 });
 
 it('keeps list metadata on raw text without writing element attributes', () => {
@@ -426,6 +534,51 @@ it('applies prepared main-thread event and gesture slots', () => {
   expect(view.gesture).toBeUndefined();
   expect(view.eventMap?.['bindEvent:tap']).toBeUndefined();
 });
+
+it('keeps flatten disabled until the last gesture is removed', () => {
+  const { api } = setup();
+  const gesture = {
+    type: 'gesture',
+    value: [{ id: 7, type: 2, callbacks: [], config: {}, relationMap: {} }],
+  };
+  const attrs = { 'main-thread:gesture': gesture, flatten: true };
+  const node = api.__CreateTypedElementTemplate('view', attrs, null, 1);
+  const el = api.__GetElementByAttrSlot(node, 0) as LynxElement;
+  expect(el.getAttribute('flatten')).toBe('false');
+  api.__SetAttributeOfElementTemplate(node, 0, {
+    'main-thread:gesture': gesture,
+  });
+  api.__SetAttributeOfElementTemplate(node, 0, attrs);
+  expect(el.getAttribute('flatten')).toBe('false');
+  api.__SetAttributeOfElementTemplate(node, 0, { flatten: true });
+  expect(el.getAttribute('flatten')).toBe('true');
+});
+
+it.each(['bindtap', 'main-thread:bindtap'] as const)(
+  'restores the surviving event handler when removing %s',
+  key => {
+    const { api } = setup();
+    const attrs = {
+      bindtap: 'cross-thread',
+      'main-thread:bindtap': { type: 'worklet', value: { _wkltId: 'tap' } },
+    };
+    const node = api.__CreateTypedElementTemplate('view', attrs, null, 1);
+    const root = api.__GetElementByAttrSlot(node, 0);
+    const add = vi.spyOn(api, '__AddEvent');
+    const other = key === 'bindtap' ? 'main-thread:bindtap' : 'bindtap';
+    api.__SetAttributeOfElementTemplate(node, 0, { [other]: attrs[other] });
+    expect(add.mock.calls).toEqual([
+      [root, 'bindEvent', 'tap', undefined],
+      [root, 'bindEvent', 'tap', attrs[other]],
+    ]);
+    add.mockClear();
+    api.__SetAttributeOfElementTemplate(node, 0, { [key]: attrs[key] });
+    expect(add.mock.calls).toEqual([
+      [root, 'bindEvent', 'tap', undefined],
+      [root, 'bindEvent', 'tap', attrs[key]],
+    ]);
+  },
+);
 
 it('keeps ordinary ref selector tokens separate from main-thread element lookup', () => {
   const { api } = setup();

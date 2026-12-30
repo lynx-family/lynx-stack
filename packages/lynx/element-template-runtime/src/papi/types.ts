@@ -20,6 +20,12 @@ export interface ElementPAPI {
   ): Element;
   __RemoveElement(parent: Element, child: Element): Element;
   __ReplaceElement(child: Element, previous: Element): Element;
+  __SwapElement?(a: Element, b: Element): void;
+  __ReplaceElements?(
+    parent: Element,
+    children: Element | Element[],
+    previous?: Element | Element[] | null,
+  ): void;
   __SetAttribute(element: Element, key: string, value: unknown): void;
   __SetID(element: Element, value: unknown): void;
   __SetClasses(element: Element, value: unknown): void;

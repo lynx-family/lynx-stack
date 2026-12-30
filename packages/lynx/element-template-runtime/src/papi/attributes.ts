@@ -9,6 +9,10 @@ export type Descriptor =
   | { kind: 'slot'; key: string; attrSlotIndex: number }
   | { kind: 'spread'; attrSlotIndex: number };
 
+function attributeKey(key: string): string {
+  return key === 'className' ? 'class' : key;
+}
+
 export function resolveAttributes(
   descriptors: Descriptor[],
   slots: unknown[],
@@ -19,17 +23,26 @@ export function resolveAttributes(
   for (const attr of descriptors) {
     switch (attr.kind) {
       case 'static':
-        values[attr.key] = attr.value;
+        values[attributeKey(attr.key)] = attr.value;
         break;
       case 'slot':
-        values[attr.key] = slots[attr.attrSlotIndex];
+        values[attributeKey(attr.key)] = slots[attr.attrSlotIndex];
         break;
       case 'spread':
-        Object.assign(values, slots[attr.attrSlotIndex]);
+        for (
+          const [key, value] of Object.entries(slots[attr.attrSlotIndex] ?? {})
+        ) {
+          values[attributeKey(key)] = value;
+        }
         break;
       default:
         throw new Error('Unsupported Element Template attribute descriptor');
     }
+  }
+  // Diff the effective value so removing the gesture restores the authored one.
+  const gesture = values['main-thread:gesture'];
+  if (gesture != null && gestures(gesture).length > 0) {
+    values['flatten'] = false;
   }
   return values;
 }
@@ -68,7 +81,6 @@ export function applyAttributes(
         api.__SetID(element, value ?? '');
         break;
       case 'class':
-      case 'className':
         api.__SetClasses(element, value ?? '');
         break;
       case 'style':
@@ -86,11 +98,6 @@ export function applyAttributes(
         }
         const detectors = gestures(value);
         api.__SetAttribute(element, 'has-react-gesture', detectors.length > 0);
-        api.__SetAttribute(
-          element,
-          'flatten',
-          detectors.length > 0 ? false : next['flatten'] ?? null,
-        );
         for (const { id, type, config, callbacks, relationMap } of detectors) {
           api.__SetGestureDetector(
             element,
@@ -113,7 +120,20 @@ export function applyAttributes(
           const type = prefix.startsWith('capture-')
             ? prefix
             : prefix + 'Event';
-          api.__AddEvent(element, type, match[2]!, value ?? undefined);
+          const other = key.startsWith('main-thread:')
+            ? key.slice('main-thread:'.length)
+            : 'main-thread:' + key;
+          // Web Core clears both channels on removal. Let the removal restore
+          // the surviving handler even when both keys changed in this update.
+          if (value == null) {
+            if (previous[key] == null) break;
+            api.__AddEvent(element, type, match[2]!, undefined);
+            if (next[other] != null) {
+              api.__AddEvent(element, type, match[2]!, next[other]);
+            }
+          } else if (previous[other] == null || next[other] != null) {
+            api.__AddEvent(element, type, match[2]!, value);
+          }
         } else {
           api.__SetAttribute(element, key, value ?? null);
         }
