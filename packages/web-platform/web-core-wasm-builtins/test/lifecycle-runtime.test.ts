@@ -13,7 +13,6 @@ import {
 import { createDiagnostics } from '../src/diagnostics.ts';
 import type { ElementPapi } from '../src/element-papi.ts';
 import { createEventTargets } from '../src/event-target.ts';
-import { createRealmFutures } from '../src/future.ts';
 import {
   createMainThreadRuntime,
   type MainThreadRuntime,
@@ -62,6 +61,7 @@ interface Startup {
   customSections?: Record<string, { content?: unknown }>;
 }
 let startup: Startup = {};
+const fetchResource = rstest.fn((_url: string): true | Promise<void> => true);
 const native = {
   requestAnimationFrame,
   cancelAnimationFrame,
@@ -84,16 +84,9 @@ const native = {
   // `new Function` for the wrapper the engine compiles a body in.
   loadModuleSync: (url: string, parameters: string) =>
     loadModuleSync(url, parameters),
-  settleFuture: () => undefined,
   // Every container is held: nothing here is fetched or waited for.
-  fetchResource: () => true,
+  fetchResource: (url: string) => fetchResource(url),
   resolveUrl: (url: string) => url,
-  waitFuture: () => {
-    throw new Error('no wait in this suite');
-  },
-  takeFuture: () => {
-    throw new Error('no wait in this suite');
-  },
   markLoadTiming: rstest.fn(() => false),
 } as unknown as WebCoreWasmNative;
 
@@ -104,7 +97,6 @@ const parts = {
   eventTargets,
   papi,
   diagnostics: createDiagnostics(native),
-  futures: createRealmFutures(native),
 };
 
 /** The names a runtime assigns on the scope. */
@@ -857,6 +849,34 @@ describe('the names a card reads', () => {
     delete global['sectionRuns'];
   });
 
+  it('fetchBundle answers a promise of a record, and wait what is known at the call', async () => {
+    const url = 'https://cdn.test/external.bundle';
+    const loaded = { url, code: 0, errorMsg: '' };
+    const { fetchBundle } = runtime.lynx;
+    const held = fetchBundle(url);
+    expect(held.wait(5)).toEqual(loaded);
+    await expect(held.then(({ code }) => code)).resolves.toBe(0);
+
+    const timeout = {
+      url,
+      code: -2,
+      errorMsg:
+        `ResponsePromise wait timeout after 0.5 seconds for url: ${url}`,
+    };
+    fetchResource.mockReturnValueOnce(Promise.resolve());
+    const pending = fetchBundle(url);
+    expect(pending.wait(0.5)).toEqual(timeout);
+    expect(await pending).toEqual(loaded);
+    expect(pending.wait(0.5)).toEqual(loaded);
+
+    fetchResource.mockReturnValueOnce(Promise.reject(new Error('gone')));
+    const failed = fetchBundle(url);
+    expect(failed.wait(0.5)).toEqual(timeout);
+    const record = { url, code: -1, errorMsg: 'gone' };
+    expect(await failed).toEqual(record);
+    expect(failed.wait(0.5)).toEqual(record);
+  });
+
   it('__QueryComponent answers null, and the component\'s value in a later job, evaluated once', async () => {
     const url = 'https://cdn.test/component.bundle';
     hostFiles.set(
@@ -888,6 +908,13 @@ describe('the names a card reads', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(callback).toHaveBeenCalledTimes(1);
       expect(reportedErrors).toHaveBeenCalledTimes(1);
+
+      const gone = new Error('gone');
+      fetchResource.mockReturnValueOnce(Promise.reject(gone));
+      card.__QueryComponent('https://cdn.test/gone.bundle', callback);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(callback).toHaveBeenCalledTimes(1);
+      expect(reportedErrors).toHaveBeenLastCalledWith('error', gone);
     } finally {
       delete global['processEvalResult'];
       delete global['componentRuns'];
