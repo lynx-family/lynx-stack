@@ -1,0 +1,11 @@
+{
+  "$schema": "https://www.schemastore.org/tsconfig",
+  // The Rstest program of the element, on Node with the DOM of jsdom
+  // (`../support/jsdom.ts`).
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2025", "dom", "dom.iterable"],
+    "types": ["node"],
+  },
+  "include": ["*.ts"],
+}

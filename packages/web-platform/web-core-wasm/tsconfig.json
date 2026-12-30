@@ -13,6 +13,7 @@
     { "path": "ts/builtins/globals" },
     { "path": "tests/builtins" },
     { "path": "tests/cdp" },
+    { "path": "tests/client" },
     { "path": "tests/engine" },
     { "path": "tests/engine-worker" },
     { "path": "tests/runtime" },
