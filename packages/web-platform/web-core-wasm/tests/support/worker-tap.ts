@@ -36,7 +36,7 @@ export interface WorkerTap {
   scopes: Map<number, object>;
   /** The value of `expression` in the scope of a card. */
   run: (card: number, expression: string) => unknown;
-  /** The exports of each WebAssembly instance. */
+  /** The exports of each instance of the engine's module. */
   instances: Exports[];
   /** Every engine that was made, in order. */
   engines: EngineRecord[];
@@ -151,7 +151,10 @@ export function workerTap(): void {
       imports?: WebAssembly.Imports,
     ) => {
       const made = await instantiate.call(WebAssembly, module, imports);
-      const exports = made.exports as unknown as Exports;
+      const exports = made.exports as unknown as Exports | undefined;
+      // Another module of the realm, such as the HTTP parser that the first
+      // `fetch` of Node 22 instantiates: it is given as it was made.
+      if (exports?.['engine_new'] === undefined) return made;
       instances.push(exports);
       return {
         module,
