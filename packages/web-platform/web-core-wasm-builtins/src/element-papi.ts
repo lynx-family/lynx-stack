@@ -240,6 +240,19 @@ const parentSymbol = Symbol('parent');
  */
 const kindsSymbol = Symbol('kinds');
 
+/** The unique id of the parent component of an element, unless that is the page. */
+const parentComponentSymbol = Symbol('parentComponent');
+
+/** What the component members and the config members keep of an element. */
+const componentSymbol = Symbol('component');
+interface ComponentRecord {
+  /** The component id an event's handler in the background is found by. */
+  id?: string | undefined;
+  /** The css id of the elements this component is the parent of. */
+  cssId?: number;
+  config?: Record<string, unknown>;
+}
+
 /**
  * A handle as this file sees it: the node id, plus whatever it has filed
  * on the handle under its own symbols.
@@ -255,28 +268,13 @@ interface Handle {
   [attributeValuesSymbol]?: Map<string, string>;
   [ownedChildrenSymbol]?: OwnedChildren;
   [parentSymbol]?: Handle | undefined;
+  [parentComponentSymbol]?: number;
+  [componentSymbol]?: ComponentRecord;
   [exposureSymbol]?: ExposureState;
   [placeholderSymbol]?: true | undefined;
   [placeholderCountSymbol]?: number;
   [lazyCellsSymbol]?: true | undefined;
   [unansweredSymbol]?: true | undefined;
-}
-
-/**
- * What the component members and the config members keep of an element.
- *
- * Only the page, a component, an element a component is the parent of and an
- * element with a config have one, so it is not on the handle, where every element
- * would have the property: a `WeakMap` files it by the handle, with which it goes.
- */
-interface ComponentRecord {
-  /** The component id an event's handler in the background is found by. */
-  id?: string | undefined;
-  /** The css id of the elements this component is the parent of. */
-  cssId?: number;
-  /** The unique id of the element's own parent component, unless that is the page. */
-  parent?: number;
-  config?: Record<string, unknown>;
 }
 
 /**
@@ -1539,20 +1537,9 @@ export function createElementPapi(
     return undefined;
   }
 
-  const componentRecords = new WeakMap<object, ComponentRecord>();
-  // The page's node id and its record in `componentRecords`, from the first
-  // `__CreatePage` on. No unique id equals NaN, so before it none is the page's.
-  let pageNodeId = NaN;
-  let pageRecord: ComponentRecord = {};
-
   /** The record of an element, made at the first call. */
   function componentRecordOf(element: unknown): ComponentRecord {
-    let record = componentRecords.get(element as Handle);
-    if (record === undefined) {
-      record = {};
-      componentRecords.set(element as Handle, record);
-    }
-    return record;
+    return (element as Handle)[componentSymbol] ??= {};
   }
 
   /** A css id as web-core reads one: an `i32`, 0 for a nullish value. */
@@ -1572,12 +1559,10 @@ export function createElementPapi(
   ): object {
     if (pageHandle === undefined) {
       pageHandle = createHandle(createPage());
-      pageNodeId = nodeIdOf(pageHandle);
-      pageRecord = {
+      pageHandle[componentSymbol] = {
         id: componentIdOf(componentID),
         cssId: cssIdOf(componentCSSID),
       };
-      componentRecords.set(pageHandle, pageRecord);
     }
     return pageHandle;
   }
@@ -1587,33 +1572,29 @@ export function createElementPapi(
    * `parentComponentUniqueID`, as web-core's `create_element_common`: the element
    * has that component's css id, as the attribute `l-css-id` when it is not 0, and
    * its background handlers are that component's ([`parentComponentIdOf`]). An id
-   * that names no element gives neither. The page is compared by its node id and
-   * no parent is recorded for it.
+   * that names no element gives neither.
    */
   function createHandleIn(
     parentComponentUniqueID: unknown,
     nodeId: number,
   ): Handle {
     const handle = createHandle(nodeId);
-    let record: ComponentRecord | undefined = pageRecord;
-    if (parentComponentUniqueID !== pageNodeId) {
-      const component = handleOf(parentComponentUniqueID as number);
-      if (component === undefined) return handle;
-      record = componentRecords.get(component);
-      componentRecordOf(handle).parent = nodeIdOf(component);
+    const component = handleOf(parentComponentUniqueID as number);
+    if (component === undefined) return handle;
+    if (component !== pageHandle) {
+      handle[parentComponentSymbol] = nodeIdOf(component);
     }
-    const cssId = record?.cssId ?? 0;
-    if (cssId !== 0) setAttribute(nodeId, 'l-css-id', String(cssId));
+    const cssId = component[componentSymbol]?.cssId;
+    if (cssId) setAttribute(nodeId, 'l-css-id', String(cssId));
     return handle;
   }
 
   /** The id of an element's parent component, none when that is the page. */
   function parentComponentIdOf(handle: Handle): string | undefined {
-    const parent = componentRecords.get(handle)?.parent;
-    const component = parent === undefined ? undefined : handleOf(parent);
-    return component === undefined
+    const parent = handle[parentComponentSymbol];
+    return parent === undefined
       ? undefined
-      : componentRecords.get(component)?.id;
+      : handleOf(parent)?.[componentSymbol]?.id;
   }
 
   /**
@@ -1682,7 +1663,7 @@ export function createElementPapi(
   }
 
   function __GetComponentID(element: unknown): string | undefined {
-    return componentRecords.get(element as Handle)?.id;
+    return (element as Handle)[componentSymbol]?.id;
   }
 
   function __UpdateComponentID(element: unknown, componentID: unknown): void {
@@ -1718,7 +1699,7 @@ export function createElementPapi(
   function __GetElementConfig(
     element: unknown,
   ): Record<string, unknown> | undefined {
-    return componentRecords.get(element as Handle)?.config;
+    return (element as Handle)[componentSymbol]?.config;
   }
 
   function __AddConfig(element: unknown, type: string, value: unknown): void {
