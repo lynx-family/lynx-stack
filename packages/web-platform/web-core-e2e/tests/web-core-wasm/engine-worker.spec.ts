@@ -223,6 +223,27 @@ test('an error event has the error and the release set before it', async ({ page
   });
 });
 
+test('a context of lynx gives a listener the event and a listener\'s error to its card', async ({ page, engine }) => {
+  await openRuntimePage(page);
+  const view = await show(page, 'view');
+  await show(page, 'beside');
+  await keepErrors(page);
+  const heard = await engine.run(
+    `(() => {
+      const heard = []
+      const core = lynx.getCoreContext()
+      core.addEventListener('x', ({ type, data, origin }) => heard.push([type, data, origin]))
+      core.addEventListener('x', () => { heard.push('last'); throw new TypeError('listener') })
+      core.dispatchEvent({ type: 'x', data: 1 })
+      return heard
+    })()`,
+    view,
+  );
+  expect(heard).toEqual([['x', 1, 'CoreContext'], 'last']);
+  await expectErrors(page, [['view', 'TypeError: listener', 'lepus.js']]);
+  await engine.end();
+});
+
 test('the engine of a view\'s first card is freed when the view shows another', async ({ page, engine }) => {
   await openRuntimePage(page);
   const view = await show(page, 'view');

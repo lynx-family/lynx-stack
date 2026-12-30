@@ -12,7 +12,6 @@ import {
 } from '@rstest/core';
 import { createDiagnostics } from '../src/diagnostics.ts';
 import type { ElementPapi } from '../src/element-papi.ts';
-import { createEventTargets } from '../src/event-target.ts';
 import {
   createMainThreadRuntime,
   type MainThreadRuntime,
@@ -90,11 +89,9 @@ const native = {
   markLoadTiming: rstest.fn(() => false),
 } as unknown as WebCoreWasmNative;
 
-const eventTargets = createEventTargets();
 /** What each runtime of this suite is made over. */
 const parts = {
   host: native,
-  eventTargets,
   papi,
   diagnostics: createDiagnostics(native),
 };

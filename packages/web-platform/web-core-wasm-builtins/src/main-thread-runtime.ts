@@ -23,17 +23,21 @@
 // `lynxCoreInject` do not belong in this realm.
 
 import type { BackgroundCalls } from './background-calls.js';
-import { createCrossThreadContext } from './cross-thread-context.js';
 import type { Diagnostics } from './diagnostics.js';
 import type { ElementPapi, ExposureRecord } from './element-papi.js';
-import type { EventTargets } from './event-target.js';
+import {
+  type ContextEvent,
+  createContext,
+  type EventGlobals,
+} from './event-target.js';
 import type { WebCoreWasmNative } from './native.js';
-import { createCoreContext, createHostContext } from './realm-contexts.js';
 import {
   sectionURL,
   styleSheetURL as sectionStyleSheetURL,
 } from './section-url.js';
 import { createSystemInfo } from './system-info.js';
+
+type Context = ReturnType<typeof createContext>;
 
 /** A function body of a container, as the host compiled it. */
 type Body = (...values: unknown[]) => unknown;
@@ -49,7 +53,6 @@ function isElementPAPIName(name: string): boolean {
 /** What the runtime of a card is made over: the card's host, and the built-ins made before it. */
 export interface MainThreadParts {
   host: WebCoreWasmNative;
-  eventTargets: Pick<EventTargets, 'EventTarget' | 'installExceptionReporter'>;
   papi: ElementPapi;
   diagnostics: Diagnostics;
 }
@@ -64,12 +67,10 @@ export function createMainThreadRuntime(
   scope: Record<string, unknown>,
   {
     host,
-    eventTargets,
     papi,
     diagnostics,
   }: MainThreadParts,
 ) {
-  const { installExceptionReporter } = eventTargets;
   const { reportError: _ReportError } = diagnostics;
   const {
     initialProcessor: getInitialProcessor,
@@ -94,19 +95,40 @@ export function createMainThreadRuntime(
     fetchResource,
   } = host;
 
-  // This realm reports a listener exception the way it reports any other script
-  // error: through `_ReportError`, over the host's `reportScriptError`.
-  // Installed first, before anything here can dispatch.
-  installExceptionReporter(_ReportError);
-
   function noop() {
     return undefined;
   }
 
-  const coreContext = createCoreContext(eventTargets);
-  const jsContext = createCrossThreadContext(eventTargets);
-  const nativeContext = createHostContext(eventTargets, 'NATIVECONTEXT');
-  const engineContext = createHostContext(eventTargets, 'ENGINECONTEXT');
+  const [core, js, native, engine] = Array.from(
+    { length: 4 },
+    () => createContext(scope as unknown as EventGlobals, _ReportError),
+  ) as [Context, Context, Context, Context];
+
+  /** `lynx.getCoreContext()`: what the card dispatches here, its own listeners receive, as on web-core's `LynxLocalContext`. */
+  const coreContext = {
+    ...core.source,
+    dispatchEvent({ type, data }: ContextEvent): number {
+      if (!disposed) core.dispatch({ type, data, origin: 'CoreContext' });
+      return 0;
+    },
+    postMessage(data: unknown): void {
+      coreContext.dispatchEvent({ type: 'message', data });
+    },
+  };
+
+  /** `lynx.getJSContext()`: this script's end of the events it and the background script send each other. */
+  const jsContext = {
+    ...js.source,
+    dispatchEvent({ type, data }: ContextEvent): number {
+      toBackground()?.dispatchContextEvent({ type, data });
+      return 0;
+    },
+    postMessage(data: unknown): void {
+      jsContext.dispatchEvent({ type: 'message', data });
+    },
+    /** Runs the listeners for an event the background script sent. */
+    receive: js.dispatch,
+  };
 
   /**
    * The card URL: the view's `ViewSources::card_url` — a container page's
@@ -162,19 +184,13 @@ export function createMainThreadRuntime(
     return sectionURL(name, cardURL(bundleName));
   }
 
-  // The card is disposed of: nothing is sent to the BTS any more.
+  // The card is disposed of: nothing is sent to the BTS any more, and no listener of the core context runs.
   let disposed = false;
 
   /** The card's background thread, `undefined` once the card is being let go of. */
   function toBackground(): BackgroundCalls | undefined {
     return disposed ? undefined : background();
   }
-
-  // What this realm sends before its BTS starts is held by the channel to it and
-  // arrives in order.
-  jsContext.connect(({ type, data }) => {
-    toBackground()?.dispatchContextEvent({ type, data });
-  });
 
   /**
    * Called by boot once the MTS entry has run and `data` has been through the
@@ -202,8 +218,11 @@ export function createMainThreadRuntime(
    * something, as in web-core.
    */
   function __WebCoreWasmDispose(): void {
-    nativeContext.dispatchEvent('__DestroyLifetime');
-    coreContext.dispose();
+    native.dispatch({
+      type: '__DestroyLifetime',
+      data: undefined,
+      origin: 'NATIVECONTEXT',
+    });
     disposed = true;
   }
 
@@ -279,9 +298,7 @@ export function createMainThreadRuntime(
   /** Gives the card one step of the page: the listener of its engine context, or else the function of its scope, as in web-core. */
   function tellCard(type: string, hook: string, data: unknown[]): void {
     try {
-      if (engineContext.hasEventListener(type)) {
-        engineContext.dispatchEvent(type, data);
-      } else {
+      if (!engine.dispatch({ type, data, origin: 'ENGINECONTEXT' })) {
         (scope[hook] as Function | undefined)?.call(scope, ...data);
       }
     } catch (error) {
@@ -561,10 +578,10 @@ export function createMainThreadRuntime(
       return jsContext;
     },
     getNative: function() {
-      return nativeContext.source;
+      return native.source;
     },
     getEngine: function() {
-      return engineContext.source;
+      return engine.source;
     },
     /** The content of a custom section of the card's own bundle. */
     getCustomSectionSync(key: string): unknown {

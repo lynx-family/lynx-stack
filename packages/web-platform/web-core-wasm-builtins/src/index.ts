@@ -11,7 +11,6 @@
 export type { BackgroundCalls } from './background-calls.js';
 export { createDiagnostics, type Diagnostics } from './diagnostics.js';
 export { createElementPapi } from './element-papi.js';
-export { createEventTargets } from './event-target.js';
 export {
   createMainThreadRuntime,
   type MainThreadRuntime,

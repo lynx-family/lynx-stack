@@ -31,7 +31,6 @@
 import {
   createDiagnostics,
   createElementPapi,
-  createEventTargets,
   createMainThreadRuntime,
   type MainThreadRuntime,
 } from '@lynx-js/web-core-wasm-builtins';
@@ -67,7 +66,6 @@ export function createRealm(
   { context }: RealmContext,
   host: RealmHost,
 ): Realm {
-  const eventTargets = createEventTargets();
   const diagnostics = createDiagnostics(host);
   const papi = createElementPapi(scope, host, {
     __WebCoreWasmPublishEvent: (...event) => {
@@ -81,7 +79,6 @@ export function createRealm(
     scope as Record<string, unknown>,
     {
       host,
-      eventTargets,
       papi,
       diagnostics,
     },
