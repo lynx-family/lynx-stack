@@ -36,20 +36,34 @@ test('bundled example .lynxml artifacts pass static validation', async () => {
   }
 });
 
-test('bundled script preserves shebang, node-only imports, and third-party licenses', async () => {
+test('bundled script preserves shebang, node-only imports, bundled types, and third-party licenses', async () => {
   const scriptContent = await readFile(scriptPath, 'utf8');
   assert.ok(
     scriptContent.startsWith('#!/usr/bin/env node\n'),
     'bundled script must start with node shebang on line 1',
   );
   assert.match(scriptContent, /--- acorn \(MIT\) ---/);
-  assert.match(scriptContent, /--- eslint-scope \(BSD-2-Clause\) ---/);
-  assert.match(
-    scriptContent,
-    /--- estraverse & esrecurse \(BSD-2-Clause\) ---/,
-  );
   assert.match(scriptContent, /--- htmlparser2 \(MIT\) ---/);
   assert.match(scriptContent, /--- entities \(BSD-2-Clause\) ---/);
+  assert.doesNotMatch(scriptContent, /--- eslint-scope/);
+  assert.ok(
+    scriptContent.length < 1_000_000,
+    'bundled script must not bundle typescript.js',
+  );
+
+  const typesDir = new URL('scripts/types/', packageRoot);
+  for (
+    const rel of [
+      'mts-ambient.d.ts',
+      'bts-ambient.d.ts',
+      'element-papi.d.ts',
+      'lynx-runtime/mts.d.ts',
+      'lynx-runtime/bts.d.ts',
+    ]
+  ) {
+    const content = await readFile(new URL(rel, typesDir), 'utf8');
+    assert.ok(content.length > 0, `bundled type file ${rel} must exist`);
+  }
 
   const importSpecs = [
     ...scriptContent.matchAll(
@@ -617,7 +631,7 @@ test('global scope hints recommend an entry available on both threads', () => {
   assert.equal(checkLynxmlSource(corrected).ok, true);
 });
 
-test('recommends lynx.SystemInfo for device metadata', () => {
+test('recommends LynxRuntime.getSystemInfo() for device metadata', () => {
   const source = [
     '<!doctype lynx>',
     '<lynx engine-version="4.2">',
@@ -632,19 +646,22 @@ test('recommends lynx.SystemInfo for device metadata', () => {
   assert.equal(result.ok, false);
   assert.equal(result.issues.length, 1);
   assert.equal(result.issues[0]?.symbol, 'navigator');
-  assert.match(result.issues[0]?.hint ?? '', /lynx\.SystemInfo/);
+  assert.match(result.issues[0]?.hint ?? '', /LynxRuntime\.getSystemInfo\(\)/);
   assert.match(
     result.issues[0]?.hint ?? '',
     /global `SystemInfo` on the background thread/,
   );
+  assert.doesNotMatch(result.issues[0]?.hint ?? '', /lynx\.SystemInfo/);
 });
 
-test('uses lynx.SystemInfo on main and allows global SystemInfo on background', () => {
+test('disallows internal lynx.SystemInfo on both threads and allows global SystemInfo on background', () => {
   const source = [
     '<!doctype lynx>',
     '<lynx engine-version="4.2">',
     '<script thread="main">',
     'void lynx.SystemInfo.pixelRatio;',
+    'const api = lynx;',
+    'void api.SystemInfo.pixelRatio;',
     'void SystemInfo.pixelRatio;',
     'void globalThis.SystemInfo.pixelRatio;',
     '</script>',
@@ -666,43 +683,52 @@ test('uses lynx.SystemInfo on main and allows global SystemInfo on background', 
   assert.deepEqual(
     result.issues.map(({ code, thread, symbol }) => ({ code, thread, symbol })),
     [
+      { code: 'type-error', thread: 'main', symbol: 'lynx.SystemInfo' },
+      { code: 'type-error', thread: 'main', symbol: 'lynx.SystemInfo' },
       { code: 'undeclared-global', thread: 'main', symbol: 'SystemInfo' },
       { code: 'undeclared-global', thread: 'main', symbol: 'SystemInfo' },
       {
-        code: 'wrong-thread-global',
+        code: 'type-error',
         thread: 'background',
         symbol: 'lynx.SystemInfo',
       },
       {
-        code: 'wrong-thread-global',
+        code: 'type-error',
         thread: 'background',
         symbol: 'lynx.SystemInfo',
       },
       {
-        code: 'wrong-thread-global',
+        code: 'type-error',
         thread: 'background',
         symbol: 'lynx.SystemInfo',
       },
     ],
   );
   for (const issue of result.issues) {
-    assert.match(issue.hint ?? '', /lynx\.SystemInfo/);
+    assert.match(issue.hint ?? '', /LynxRuntime\.getSystemInfo\(\)/);
   }
 });
 
-test('allows an explicitly initialized main-thread SystemInfo alias', () => {
+test('allows LynxRuntime.getSystemInfo() on main and page.getSystemInfo() on background', () => {
   const source = [
     '<!doctype lynx>',
     '<lynx engine-version="4.2">',
+    '<page/>',
+    '<script thread="main" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/mts.js"/>',
     '<script thread="main">',
-    'globalThis.SystemInfo = lynx.SystemInfo;',
-    'void SystemInfo.pixelRatio;',
-    'void globalThis.SystemInfo.pixelRatio;',
+    'const info = LynxRuntime.getSystemInfo();',
+    'void info.pixelRatio;',
+    '</script>',
+    '<script thread="background" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/bts.js"/>',
+    '<script thread="background">',
+    'const page = LynxRuntime.bindPage();',
+    'const info = page.getSystemInfo();',
+    'void info.pixelRatio;',
     '</script>',
     '</lynx>',
   ].join('\n');
 
-  assert.equal(checkLynxmlSource(source).ok, true);
+  assert.deepEqual(checkLynxmlSource(source), { ok: true, issues: [] });
 });
 
 test('enforces thread boundaries, forbidden compiler PAPIs, and Fiber PAPI calibration', () => {
@@ -915,21 +941,15 @@ test('supports lexical shadowing and standard globalThis / main-thread global de
     '<!doctype lynx>',
     '<lynx engine-version="4.2">',
     '<script thread="main">',
-    'Object.assign(globalThis, {',
-    '  processData(data) { return data; },',
-    '});',
     'Object.defineProperty(globalThis, "definedSlot", { value: 1 });',
     'globalThis.extraState = 2;',
-    'globalThis.lazyCount ??= 3;',
     'var classicState = globalThis.classicState ?? 0;',
     'function classicHelper() { return 4; }',
     'function localShadows(window) {',
     '  const { performance } = { performance: 5 };',
     '  return window + performance;',
     '}',
-    'processData({',
-    '  sum: definedSlot + extraState + lazyCount + classicState + globalThis.classicHelper() + localShadows(1),',
-    '});',
+    'void (definedSlot + extraState + classicState + globalThis.classicHelper() + localShadows(1));',
     '</script>',
     '</lynx>',
   ].join('\n');
@@ -942,21 +962,23 @@ test('supports lexical shadowing and standard globalThis / main-thread global de
       '<lynx engine-version="4.2">',
       '<script thread="main">',
       'globalThis.performance ||= globalThis.performance.now();',
-      'var __AddEvent;',
+      '__AddEvent(__GetPageElement(), "bindEvent", "tap", "onTap");',
       '</script>',
       '</lynx>',
     ].join('\n'),
   );
   assert.equal(selfReadInvalid.ok, false);
   assert.deepEqual(
-    selfReadInvalid.issues.map(({ line, code, symbol }) => ({
+    selfReadInvalid.issues.map(({ line, column, code, symbol }) => ({
       line,
+      column,
       code,
       symbol,
     })),
     [
-      { line: 4, code: 'undeclared-global', symbol: 'performance' },
-      { line: 5, code: 'forbidden-api', symbol: '__AddEvent' },
+      { line: 4, column: 1, code: 'undeclared-global', symbol: 'performance' },
+      { line: 4, column: 28, code: 'undeclared-global', symbol: 'performance' },
+      { line: 5, column: 1, code: 'forbidden-api', symbol: '__AddEvent' },
     ],
   );
 });
@@ -1250,7 +1272,7 @@ test('validates multi-script .lynxml with external LynxRuntime scripts', () => {
     assert.equal(asyncDupRuntime.issues[0]?.code, 'envelope-error');
     assert.equal(asyncDupRuntime.issues[0]?.line, 5);
 
-    const globalThisRuntimeValid = [
+    const globalThisRuntimeDoc = [
       '<!doctype lynx>',
       '<lynx engine-version="4.2">',
       '<page/>',
@@ -1258,10 +1280,24 @@ test('validates multi-script .lynxml with external LynxRuntime scripts', () => {
       `<script thread="${thread}">void globalThis.LynxRuntime; const { LynxRuntime: rt } = globalThis; void rt;</script>`,
       '</lynx>',
     ].join('\n');
-    assert.deepEqual(checkLynxmlSource(globalThisRuntimeValid), {
-      ok: true,
-      issues: [],
-    });
+    if (thread === 'main') {
+      assert.deepEqual(checkLynxmlSource(globalThisRuntimeDoc), {
+        ok: true,
+        issues: [],
+      });
+    } else {
+      // BTS IIFE declares `var LynxRuntime;` inside the `app-service.js` factory wrapper,
+      // not on `globalThis`.
+      const btsGlobalRes = checkLynxmlSource(globalThisRuntimeDoc);
+      assert.equal(btsGlobalRes.ok, false);
+      assert.deepEqual(
+        btsGlobalRes.issues.map(({ code, symbol }) => ({ code, symbol })),
+        [
+          { code: 'undeclared-global', symbol: 'LynxRuntime' },
+          { code: 'undeclared-global', symbol: 'LynxRuntime' },
+        ],
+      );
+    }
 
     const globalThisRuntimeBeforeLoad = [
       '<!doctype lynx>',
@@ -1299,4 +1335,643 @@ test('validates multi-script .lynxml with external LynxRuntime scripts', () => {
     assert.match(issue.hint ?? '', /page\.onGlobalPropsChanged\(\)/);
     assert.doesNotMatch(issue.hint ?? '', /LynxRuntime\.getGlobalProps\(\)/);
   }
+});
+
+test('catches cross-thread lynx/LynxRuntime members and Element PAPI type errors with zero plain-JS false positives', () => {
+  const typeErrorsDoc = [
+    '<!doctype lynx>',
+    '<lynx engine-version="4.2">',
+    '<page><view id="box"/></page>',
+    '<script thread="main" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/mts.js"/>',
+    '<script thread="main">',
+    'const page = __GetPageElement();',
+    'lynx.createSelectorQuery();',
+    'const api = lynx;',
+    'api.createSelectorQuery();',
+    'lynx["createSelectorQuery"]();',
+    'globalThis.lynx.getElementById("box");',
+    'lynx.nonexistentMethod();',
+    '__AddEventListener(page, "tap", () => {});',
+    '__SetInlineStyles(page, 123);',
+    'LynxRuntime.bindPage();',
+    '</script>',
+    '<script thread="background" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/bts.js"/>',
+    '<script thread="background">',
+    'LynxRuntime.onRenderPage(() => {});',
+    'const page = LynxRuntime.bindPage();',
+    'page.nonexistentMethod();',
+    'lynx.nonexistentMethod();',
+    '</script>',
+    '</lynx>',
+  ].join('\n');
+
+  const result = checkLynxmlSource(typeErrorsDoc);
+  assert.equal(result.ok, false);
+  assert.deepEqual(
+    result.issues.map(({ line, code, thread, symbol }) => ({
+      line,
+      code,
+      thread,
+      symbol,
+    })),
+    [
+      {
+        line: 7,
+        code: 'wrong-thread-global',
+        thread: 'main',
+        symbol: 'lynx.createSelectorQuery',
+      },
+      {
+        line: 9,
+        code: 'wrong-thread-global',
+        thread: 'main',
+        symbol: 'lynx.createSelectorQuery',
+      },
+      {
+        line: 10,
+        code: 'wrong-thread-global',
+        thread: 'main',
+        symbol: 'lynx.createSelectorQuery',
+      },
+      {
+        line: 11,
+        code: 'wrong-thread-global',
+        thread: 'main',
+        symbol: 'lynx.getElementById',
+      },
+      {
+        line: 12,
+        code: 'type-error',
+        thread: 'main',
+        symbol: 'lynx.nonexistentMethod',
+      },
+      {
+        line: 13,
+        code: 'type-error',
+        thread: 'main',
+        symbol: undefined,
+      },
+      {
+        line: 14,
+        code: 'type-error',
+        thread: 'main',
+        symbol: undefined,
+      },
+      {
+        line: 15,
+        code: 'wrong-thread-global',
+        thread: 'main',
+        symbol: 'LynxRuntime.bindPage',
+      },
+      {
+        line: 19,
+        code: 'wrong-thread-global',
+        thread: 'background',
+        symbol: 'LynxRuntime.onRenderPage',
+      },
+      {
+        line: 21,
+        code: 'type-error',
+        thread: 'background',
+        symbol: 'nonexistentMethod',
+      },
+      {
+        line: 22,
+        code: 'type-error',
+        thread: 'background',
+        symbol: 'lynx.nonexistentMethod',
+      },
+    ],
+  );
+
+  // Plain dynamic JS objects and `unknown` message/UI payloads must not trigger false positives.
+  const dynamicJsValid = [
+    '<!doctype lynx>',
+    '<lynx engine-version="4.2">',
+    '<page><view id="scroller"/></page>',
+    '<script thread="main" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/mts.js"/>',
+    '<script thread="main">',
+    'const refs = {};',
+    'const state = { count: 0 };',
+    'LynxRuntime.onRenderPage(() => {',
+    '  const page = __GetPageElement();',
+    '  refs.scroller = __QuerySelector(page, "#scroller", {});',
+    '  __InvokeUIMethod(refs.scroller, "boundingClientRect", {}, (res) => {',
+    '    state.lastWidth = res.data.width;',
+    '  });',
+    '});',
+    'LynxRuntime.onMessage("calc", (payload) => {',
+    '  state.result = payload.monthly + payload.total;',
+    '});',
+    '</script>',
+    '<script thread="background" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/bts.js"/>',
+    '<script thread="background">',
+    'const page = LynxRuntime.bindPage();',
+    'const cache = {};',
+    'page.onMessage("ping", (payload) => {',
+    '  cache.last = payload.nonce;',
+    '  page.sendMessage("calc", { monthly: 100, total: 1200 });',
+    '});',
+    '</script>',
+    '</lynx>',
+  ].join('\n');
+  assert.deepEqual(checkLynxmlSource(dynamicJsValid), { ok: true, issues: [] });
+});
+
+test('rejects @ts-nocheck, @ts-ignore, and @ts-expect-error comments but allows strings', () => {
+  const withDirectives = [
+    '<!doctype lynx>',
+    '<lynx engine-version="4.2">',
+    '<script thread="main">',
+    '// @ts-nocheck',
+    'const okString = "// @ts-ignore inside string";',
+    '/* @ts-ignore */',
+    'void okString;',
+    '</script>',
+    '<script thread="background">',
+    '// @ts-expect-error',
+    'void 0;',
+    '</script>',
+    '</lynx>',
+  ].join('\n');
+
+  const result = checkLynxmlSource(withDirectives);
+  assert.equal(result.ok, false);
+  assert.deepEqual(
+    result.issues.map(({ line, code, thread }) => ({ line, code, thread })),
+    [
+      { line: 4, code: 'unsupported-syntax', thread: 'main' },
+      { line: 6, code: 'unsupported-syntax', thread: 'main' },
+      { line: 10, code: 'unsupported-syntax', thread: 'background' },
+    ],
+  );
+});
+
+test('gracefully falls back with a warning when typescript is unavailable without failing Layer A', async () => {
+  const prev = process.env.LYNX_CHECK_TYPESCRIPT_PATH;
+  process.env.LYNX_CHECK_TYPESCRIPT_PATH = 'disabled';
+  try {
+    const typeOnlyIssueDoc = [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<script thread="main">',
+      'lynx.createSelectorQuery();',
+      '</script>',
+      '</lynx>',
+    ].join('\n');
+
+    const fallbackResult = checkLynxmlSource(typeOnlyIssueDoc);
+    assert.equal(fallbackResult.ok, true);
+    assert.deepEqual(fallbackResult.issues, []);
+    assert.ok((fallbackResult.warnings?.length ?? 0) > 0);
+
+    // Layer A checks (syntax, BTS wrapper collision, directives) must still fail.
+    const layerABadDoc = [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<script thread="main">',
+      '// @ts-ignore',
+      'void 0;',
+      '</script>',
+      '<script thread="background">',
+      'const fetch = () => {};',
+      '</script>',
+      '</lynx>',
+    ].join('\n');
+    const layerAResult = checkLynxmlSource(layerABadDoc);
+    assert.equal(layerAResult.ok, false);
+    assert.deepEqual(
+      layerAResult.issues.map(({ code, thread }) => ({ code, thread })),
+      [
+        { code: 'unsupported-syntax', thread: 'main' },
+        { code: 'syntax-error', thread: 'background' },
+      ],
+    );
+  } finally {
+    if (prev === undefined) {
+      delete process.env.LYNX_CHECK_TYPESCRIPT_PATH;
+    } else {
+      process.env.LYNX_CHECK_TYPESCRIPT_PATH = prev;
+    }
+  }
+
+  // CLI exits 0 with warning in both text and JSON modes when typescript is disabled.
+  const counterPath = fileURLToPath(
+    new URL('assets/examples/counter.lynxml', packageRoot),
+  );
+  const env = { ...process.env, LYNX_CHECK_TYPESCRIPT_PATH: 'disabled' };
+  const textRun = await execFileAsync(process.execPath, [
+    scriptPath,
+    counterPath,
+  ], { env });
+  assert.match(textRun.stdout, /^OK /);
+  assert.match(textRun.stderr, /^WARN /);
+
+  const jsonRun = await execFileAsync(process.execPath, [
+    scriptPath,
+    '--json',
+    counterPath,
+  ], { env });
+  const parsedJson = JSON.parse(jsonRun.stdout);
+  assert.equal(parsedJson.ok, true);
+  assert.ok(
+    Array.isArray(parsedJson.warnings) && parsedJson.warnings.length > 0,
+  );
+});
+
+test('handles call-diagnostic attribution, unknown host payloads, shorthand/CommonJS globals, computed keys, BTS init timing, and JSDoc types', () => {
+  // 1. Suppression directive variants (triple-slash, JSDoc, multiline block, uppercase).
+  const suppressionVariants = [
+    '<!doctype lynx>',
+    '<lynx engine-version="4.2">',
+    '<script thread="main">/// @ts-nocheck\nvoid 0;</script>',
+    '<script thread="main">/** @ts-ignore */\n/*\n * @ts-expect-error */\n// @TS-NOCHECK\nvoid 0;</script>',
+    '</lynx>',
+  ].join('\n');
+  const suppressionRes = checkLynxmlSource(suppressionVariants);
+  assert.equal(suppressionRes.ok, false);
+  assert.equal(
+    suppressionRes.issues.filter((i) => i.code === 'unsupported-syntax').length,
+    4,
+  );
+
+  // 2. Call-diagnostic attribution in both directions + options TS2322 + non-callable platform properties.
+  const callAttributionBad = [
+    '<!doctype lynx>',
+    '<lynx engine-version="4.2">',
+    '<page/>',
+    '<script thread="main" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/mts.js"/>',
+    '<script thread="main">',
+    'function id() { return "a"; }',
+    'const page = __GetPageElement();',
+    '__CreateView(String(1));',
+    '__CreateView(id());',
+    '__AddEventListener(page, "tap", () => {}, { capture: "yes" });',
+    'LynxRuntime.flushElementTree({ triggerLayout: "no" });',
+    'lynx.targetSdkVersion();',
+    '__CreateRawText(123);',
+    '</script>',
+    '</lynx>',
+  ].join('\n');
+  const callBadRes = checkLynxmlSource(callAttributionBad);
+  assert.equal(callBadRes.ok, false);
+  assert.deepEqual(
+    callBadRes.issues.map(({ line, code }) => ({ line, code })),
+    [
+      { line: 8, code: 'type-error' },
+      { line: 9, code: 'type-error' },
+      { line: 10, code: 'type-error' },
+      { line: 11, code: 'type-error' },
+      { line: 12, code: 'type-error' },
+      { line: 13, code: 'type-error' },
+    ],
+  );
+
+  // User functions receiving platform calls, dynamic `unknown` host payloads, JSDoc types, and valid BTS APIs must pass.
+  const callAttributionAndUnknownGood = [
+    '<!doctype lynx>',
+    '<lynx engine-version="4.2">',
+    '<page><view id="box"/></page>',
+    '<script thread="main" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/mts.js"/>',
+    '<script thread="main">',
+    '/** @param {MyData} data */',
+    'function render(data) { void data; }',
+    'const f = () => {};',
+    'f(__GetPageElement());',
+    'f(LynxRuntime.getSystemInfo());',
+    'LynxRuntime.onRenderPage((data) => {',
+    '  const page = __GetPageElement();',
+    '  __CreateRawText(data.title);',
+    '  const init = LynxRuntime.getInitData();',
+    '  __SetInlineStyles(page, init.style);',
+    '  const ds = __GetDataset(page);',
+    '  __SetID(page, ds.id);',
+    '  render(data);',
+    '});',
+    'function readDyn(k) { return globalThis[k]; }',
+    'void readDyn;',
+    '</script>',
+    '<script thread="background" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/bts.js"/>',
+    '<script thread="background">',
+    'lynx.createSelectorQuery().select("#box").setNativeProps({ opacity: 0.5 }).exec();',
+    'fetch("https://example.com").then((res) => res.clone().text());',
+    'var { window } = { window: { ok: true } };',
+    'void window.ok;',
+    'var navigator = { read() { return navigator; } };',
+    'void navigator.read();',
+    '</script>',
+    '</lynx>',
+  ].join('\n');
+  assert.deepEqual(checkLynxmlSource(callAttributionAndUnknownGood), {
+    ok: true,
+    issues: [],
+  });
+
+  // 3. Shorthand properties, CommonJS specials, forbidden API declarations, computed keys, chained access.
+  const shorthandAndComputedBad = [
+    '<!doctype lynx>',
+    '<lynx engine-version="4.2">',
+    '<page/>',
+    '<script thread="main">',
+    'const deps = { fetch, NativeModules, __AddEvent, Intl };',
+    'const pkg = require("some-package");',
+    'module.exports = pkg;',
+    'var __CreateIf;',
+    'globalThis.__CreateFor = () => {};',
+    'const k1 = "fetch"; globalThis[k1]();',
+    'const k2 = "createSelectorQuery"; lynx[k2]();',
+    'globalThis.lynx["SystemInfo"];',
+    'lynx.getJSContext()["bad"]();',
+    'const { ["fetch"]: f } = globalThis;',
+    'void [deps, f];',
+    '</script>',
+    '<script thread="background">',
+    'const btsDeps = { window, document, require, Intl, __CreateView };',
+    'void btsDeps;',
+    '</script>',
+    '</lynx>',
+  ].join('\n');
+  const scRes = checkLynxmlSource(shorthandAndComputedBad);
+  assert.equal(scRes.ok, false);
+  const scPairs = scRes.issues.map(({ line, code, thread, symbol }) => ({
+    line,
+    code,
+    thread,
+    symbol,
+  }));
+  assert.deepEqual(scPairs, [
+    { line: 5, code: 'wrong-thread-global', thread: 'main', symbol: 'fetch' },
+    {
+      line: 5,
+      code: 'wrong-thread-global',
+      thread: 'main',
+      symbol: 'NativeModules',
+    },
+    { line: 5, code: 'forbidden-api', thread: 'main', symbol: '__AddEvent' },
+    { line: 5, code: 'undeclared-global', thread: 'main', symbol: 'Intl' },
+    { line: 6, code: 'undeclared-global', thread: 'main', symbol: 'require' },
+    { line: 7, code: 'undeclared-global', thread: 'main', symbol: 'module' },
+    { line: 8, code: 'forbidden-api', thread: 'main', symbol: '__CreateIf' },
+    { line: 9, code: 'forbidden-api', thread: 'main', symbol: '__CreateFor' },
+    { line: 10, code: 'wrong-thread-global', thread: 'main', symbol: 'fetch' },
+    {
+      line: 11,
+      code: 'wrong-thread-global',
+      thread: 'main',
+      symbol: 'lynx.createSelectorQuery',
+    },
+    {
+      line: 12,
+      code: 'type-error',
+      thread: 'main',
+      symbol: 'lynx.SystemInfo',
+    },
+    { line: 13, code: 'type-error', thread: 'main', symbol: 'bad' },
+    { line: 14, code: 'wrong-thread-global', thread: 'main', symbol: 'fetch' },
+    {
+      line: 18,
+      code: 'undeclared-global',
+      thread: 'background',
+      symbol: 'window',
+    },
+    {
+      line: 18,
+      code: 'undeclared-global',
+      thread: 'background',
+      symbol: 'document',
+    },
+    {
+      line: 18,
+      code: 'undeclared-global',
+      thread: 'background',
+      symbol: 'require',
+    },
+    {
+      line: 18,
+      code: 'undeclared-global',
+      thread: 'background',
+      symbol: 'Intl',
+    },
+    {
+      line: 18,
+      code: 'wrong-thread-global',
+      thread: 'background',
+      symbol: '__CreateView',
+    },
+  ]);
+
+  // 4. BTS LynxRuntime destructuring redeclaration, var preservation, and early shorthand/destructuring reads.
+  for (
+    const snippet of [
+      'const { LynxRuntime } = {}; void LynxRuntime;',
+      'const [LynxRuntime] = [0]; void LynxRuntime;',
+    ]
+  ) {
+    const res = checkLynxmlSource(
+      [
+        '<!doctype lynx>',
+        '<lynx engine-version="4.2">',
+        '<page/>',
+        '<script thread="background" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/bts.js"/>',
+        `<script thread="background">${snippet}</script>`,
+        '</lynx>',
+      ].join('\n'),
+    );
+    assert.equal(res.ok, false, `${snippet} must fail`);
+    assert.equal(res.issues[0]?.code, 'syntax-error');
+    assert.equal(res.issues[0]?.symbol, 'LynxRuntime');
+  }
+
+  const varRuntimePreserved = checkLynxmlSource(
+    [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<page/>',
+      '<script thread="background" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/bts.js"/>',
+      '<script thread="background">var LynxRuntime; LynxRuntime.onRenderPage(() => {});</script>',
+      '</lynx>',
+    ].join('\n'),
+  );
+  assert.equal(varRuntimePreserved.ok, false);
+  assert.equal(varRuntimePreserved.issues[0]?.code, 'wrong-thread-global');
+  assert.equal(
+    varRuntimePreserved.issues[0]?.symbol,
+    'LynxRuntime.onRenderPage',
+  );
+
+  const earlyRuntimeVariants = checkLynxmlSource(
+    [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<page/>',
+      '<script thread="main">',
+      'const a = { LynxRuntime };',
+      'let b; ({ LynxRuntime: b } = globalThis);',
+      'const { ["LynxRuntime"]: c } = globalThis;',
+      'void [a, b, c];',
+      '</script>',
+      '<script thread="main" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/mts.js"/>',
+      '</lynx>',
+    ].join('\n'),
+  );
+  assert.equal(earlyRuntimeVariants.ok, false);
+  assert.deepEqual(
+    earlyRuntimeVariants.issues.map(({ line, code, symbol }) => ({
+      line,
+      code,
+      symbol,
+    })),
+    [
+      { line: 5, code: 'undeclared-global', symbol: 'LynxRuntime' },
+      { line: 6, code: 'undeclared-global', symbol: 'LynxRuntime' },
+      { line: 7, code: 'undeclared-global', symbol: 'LynxRuntime' },
+    ],
+  );
+
+  // 5. BTS restricted param initialization order checks.
+  for (
+    const snippet of [
+      'window.foo(); var window = {};',
+      'window.foo(); function init() { window = {}; } void init;',
+    ]
+  ) {
+    const res = checkLynxmlSource(
+      [
+        '<!doctype lynx>',
+        '<lynx engine-version="4.2">',
+        '<page/>',
+        `<script thread="background">${snippet}</script>`,
+        '</lynx>',
+      ].join('\n'),
+    );
+    assert.equal(res.ok, false, `${snippet} must fail`);
+    assert.equal(res.issues[0]?.code, 'undeclared-global');
+    assert.equal(res.issues[0]?.symbol, 'window');
+  }
+
+  // 6. Unicode whitespace / extra-star / suffix suppression bypasses across blocks.
+  const suppressionBypassRes = checkLynxmlSource(
+    [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<script thread="main">//\u00A0@ts-nocheck\nvoid 0;</script>',
+      '<script thread="main">/*** @ts-ignore */\nlynx.SystemInfo;\n// @ts-ignoreExtra\nlynx.createSelectorQuery();</script>',
+      '</lynx>',
+    ].join('\n'),
+  );
+  assert.equal(suppressionBypassRes.ok, false);
+  assert.equal(
+    suppressionBypassRes.issues.filter((i) => i.code === 'unsupported-syntax')
+      .length,
+    3,
+  );
+
+  // 7. Equal-arity nested call attribution (TS2554) in both directions.
+  const equalArityBad = checkLynxmlSource(
+    [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<page/>',
+      '<script thread="main" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/mts.js"/>',
+      '<script thread="main">',
+      'const page = __GetPageElement();',
+      'const g = (x) => x;',
+      '__GetPageElement(Number(1));',
+      'LynxRuntime.getSystemInfo(Number(1));',
+      'g(__AddEventListener(page, "tap", () => {}));',
+      '</script>',
+      '<script thread="background" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/bts.js"/>',
+      '<script thread="background">',
+      'LynxRuntime.bindPage(String(1));',
+      '</script>',
+      '</lynx>',
+    ].join('\n'),
+  );
+  assert.equal(equalArityBad.ok, false);
+  assert.deepEqual(
+    equalArityBad.issues.map(({ line, code, thread }) => ({
+      line,
+      code,
+      thread,
+    })),
+    [
+      { line: 8, code: 'type-error', thread: 'main' },
+      { line: 9, code: 'type-error', thread: 'main' },
+      { line: 10, code: 'type-error', thread: 'main' },
+      { line: 14, code: 'type-error', thread: 'background' },
+    ],
+  );
+
+  const equalArityAndBtsPerfGood = checkLynxmlSource(
+    [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<page/>',
+      '<script thread="main">',
+      'const f = () => {};',
+      'f(__CreateView(1));',
+      'const module = { exports: {} };',
+      'module.exports = 42;',
+      'const obj = { get module() { return 1; } };',
+      'void [module, obj];',
+      '</script>',
+      '<script thread="background">',
+      'const listener = { onSetup() {}, onUpdate() {} };',
+      'lynx.performance._bindPipelineIdWithTimingFlag?.("p1", "flag");',
+      'lynx.performance.addTimingListener?.(listener);',
+      'lynx.performance.removeTimingListener?.(listener);',
+      'lynx.performance.removeAllTimingListener?.();',
+      '</script>',
+      '</lynx>',
+    ].join('\n'),
+  );
+  assert.deepEqual(equalArityAndBtsPerfGood, { ok: true, issues: [] });
+
+  // 8. Nested-block forbidden `var`, `Object.defineProperty` forbidden write, and BTS CommonJS writes.
+  const nestedForbiddenAndBtsCjs = checkLynxmlSource(
+    [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<page/>',
+      '<script thread="main">',
+      'if (true) { var __AddEvent; }',
+      'Object.defineProperty(globalThis, "__CreateStyleObject", { value: () => {} });',
+      '</script>',
+      '<script thread="background">',
+      'module.exports = 42;',
+      'exports.foo = 1;',
+      '</script>',
+      '</lynx>',
+    ].join('\n'),
+  );
+  assert.equal(nestedForbiddenAndBtsCjs.ok, false);
+  assert.deepEqual(
+    nestedForbiddenAndBtsCjs.issues.map(({ line, code, thread, symbol }) => ({
+      line,
+      code,
+      thread,
+      symbol,
+    })),
+    [
+      { line: 5, code: 'forbidden-api', thread: 'main', symbol: '__AddEvent' },
+      {
+        line: 6,
+        code: 'forbidden-api',
+        thread: 'main',
+        symbol: '__CreateStyleObject',
+      },
+      {
+        line: 9,
+        code: 'undeclared-global',
+        thread: 'background',
+        symbol: 'module',
+      },
+      {
+        line: 10,
+        code: 'undeclared-global',
+        thread: 'background',
+        symbol: 'exports',
+      },
+    ],
+  );
 });

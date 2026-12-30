@@ -14,8 +14,8 @@ node operations, and incremental UI update patterns.
   either `Date.now()` or the `requestAnimationFrame` callback timestamp
   consistently without mixing the two; `lynx.performance` is for trace/timing
   observation and has no `.now()`.
-- Read system metadata from `lynx.SystemInfo` on the main thread (or
-  `LynxRuntime.getSystemInfo()`). Fields are read-only.
+- Read system metadata from `LynxRuntime.getSystemInfo()` on the main thread.
+  Fields are read-only.
 
 ## Element PAPI Surface
 

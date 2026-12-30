@@ -66,7 +66,10 @@ describe('buildLynxXmlSystemPrompt', () => {
     'keeps main-thread authoring rules without skill tooling in %s',
     (_mode, options) => {
       const prompt = buildLynxXmlSystemPrompt(options);
-      expect(prompt).toContain('`lynx.SystemInfo` on the main thread');
+      expect(prompt).toContain(
+        '`LynxRuntime.getSystemInfo()` on the main thread',
+      );
+      expect(prompt).not.toContain('lynx.SystemInfo');
       expect(prompt).toContain('`Intl` is not built in');
       expect(prompt).not.toMatch(
         /globalThis\.SystemInfo|NativeModules|thread="background"|getJSContext|cross-thread|Rspeedy|assets\/examples|SKILL_DIR|check-lynxml|--json/u,
