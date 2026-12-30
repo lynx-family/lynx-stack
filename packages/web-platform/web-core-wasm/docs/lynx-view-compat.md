@@ -463,9 +463,6 @@ edits of the call, is of one moment. The answers are the card's:
   - Three members of web-core's Element PAPI are not there, so a bare call of one is
     a `ReferenceError`: `__GetTemplateParts`, `__MarkPartElement` and
     `__MarkTemplateElement`.
-  - `__GetParent` and `__NextElement` answer `null` for an element that is not in
-    the page and whose parent the card has let go of, once the parent is collected.
-    In web-core an element keeps its parent.
   - `lynx` has web-core's members but `markPipelineTiming`. What
     `lynx.performance._markTiming` is given does not reach the background thread, and
     the `profile*` members of `lynx.performance` do nothing, where web-core's write to
