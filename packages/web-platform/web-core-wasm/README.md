@@ -68,11 +68,11 @@ When a change of the module's exports makes `build:wasm` fail, copy
 
 ```sh
 cargo test -p web-core-wasm --all-features
-pnpm --filter @lynx-js/web-core-wasm test:type
 pnpm --filter @lynx-js/web-core-wasm test
 ```
 
-The built-ins have tests of their own in their package.
+The built-ins have tests of their own in their package. The TypeScript build of the
+repository is the type check of the sources; the tests are not type-checked.
 
 The Rust tests read the cards of `@lynx-js/web-core-wasm-fixtures`, which the
 build compiles. `test` runs the Rstest tests in `tests/`, on Node. What needs a

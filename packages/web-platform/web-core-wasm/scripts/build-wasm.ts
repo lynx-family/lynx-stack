@@ -18,7 +18,7 @@
 //
 // The script fails when the generated declarations differ from
 // `ts/engine/web_core_wasm.d.ts`, the copy the programs are type-checked
-// against, so `pnpm test:type` needs no wasm build and still cannot drift
+// against, so the TypeScript build needs no wasm build and still cannot drift
 // from the module.
 
 import { execFileSync } from 'node:child_process';

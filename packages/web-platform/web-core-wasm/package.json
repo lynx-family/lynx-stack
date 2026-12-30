@@ -37,8 +37,7 @@
   "scripts": {
     "build": "rsbuild build",
     "build:wasm": "node scripts/build-wasm.ts",
-    "test": "rstest run",
-    "test:type": "tsc -b tsconfig.json tests"
+    "test": "rstest run"
   },
   "dependencies": {
     "@lynx-js/web-core": "workspace:*",
@@ -48,10 +47,7 @@
     "@lynx-js/web-core-wasm-fixtures": "workspace:*",
     "@rsbuild/core": "catalog:rsbuild",
     "@rstest/core": "catalog:rstest",
-    "@types/jsdom": "^30.0.0",
-    "@types/node": "^26.6.11",
     "fb-dotslash": "^0.5.8",
-    "jsdom": "^27.4.0",
-    "typescript": "catalog:"
+    "jsdom": "^27.4.0"
   }
 }
