@@ -52,7 +52,6 @@ export type {
 } from './common/host-types.js';
 
 declare const lynx: HostLynxObject | undefined;
-type Data = Record<string, unknown>;
 
 function deferToHost(): void {
   // The host submits after all scopes finish drawing.
@@ -78,11 +77,14 @@ export interface MainThreadScope {
    */
   runHostUpdate(draw: () => void): void;
   /** Process initial data and dispatch the first render. */
-  render(data: Data, options?: MTSRenderOptions): void;
+  render(data: Record<string, unknown>, options?: MTSRenderOptions): void;
   /** Process and deliver a data update. */
-  update(data: Data, options?: MTSUpdateOptions): void;
+  update(data: Record<string, unknown>, options?: MTSUpdateOptions): void;
   /** Replace GlobalProps and notify this scope's listeners. */
-  updateGlobalProps(props: Data, options?: MTSFlushContext): void;
+  updateGlobalProps(
+    props: Record<string, unknown>,
+    options?: MTSFlushContext,
+  ): void;
   /** Release this scope's listeners and pending flush once. */
   destroy(): void;
 }
@@ -158,7 +160,7 @@ export function createMainThreadScope(
   };
 
   function updateGlobalProps(
-    props: Data,
+    props: Record<string, unknown>,
     flushContext?: MTSFlushContext,
   ): void {
     if (state.destroyed) return;
@@ -176,7 +178,7 @@ export function createMainThreadScope(
     requestSharedFlush(page, state);
   }
 
-  function forwardProps(props: Data): void {
+  function forwardProps(props: Record<string, unknown>): void {
     runHostUpdate(() => updateGlobalProps(props), requestPropsFlush);
   }
 
@@ -188,8 +190,9 @@ export function createMainThreadScope(
     // Do not initialize page slots just to observe an older or foreign host.
     const engine = page.lynx?.getEngine?.();
     if (engine) {
-      const onProps = ({ data: [props = {}] }: HostMessageEvent<[Data]>) =>
-        forwardProps(props);
+      const onProps = (
+        { data: [props = {}] }: HostMessageEvent<[Record<string, unknown>]>,
+      ) => forwardProps(props);
       engine.addEventListener(NATIVE_EVENT_UPDATE_GLOBAL_PROPS, onProps);
       runtime.onDestroy(() =>
         engine.removeEventListener(NATIVE_EVENT_UPDATE_GLOBAL_PROPS, onProps)
@@ -202,14 +205,20 @@ export function createMainThreadScope(
     render(input, renderOptions) {
       if (state.destroyed) return;
       host.renderPage!(
-        host.processData!(input, renderOptions?.processorName) as Data,
+        host.processData!(
+          input,
+          renderOptions?.processorName,
+        ) as Record<string, unknown>,
         renderOptions,
       );
     },
     update(input, updateOptions) {
       if (state.destroyed) return;
       host.updatePage!(
-        host.processData!(input, updateOptions?.processorName) as Data,
+        host.processData!(
+          input,
+          updateOptions?.processorName,
+        ) as Record<string, unknown>,
         updateOptions,
       );
     },
@@ -250,7 +259,7 @@ function requestSharedFlush(
 /** Initial data and message transport for a background scope. @public */
 export interface BackgroundThreadScopeOptions extends ScopeOptions {
   /** Initial data copied when the scope is created. @defaultValue An empty record. */
-  initData?: Data | undefined;
+  initData?: Record<string, unknown> | undefined;
 }
 
 /** Controls for one isolated background runtime. @public */
@@ -258,9 +267,9 @@ export interface BackgroundThreadScope {
   /** Standard background API whose bindPage always resolves this scope. */
   readonly runtime: typeof BTS;
   /** Deliver a data update with the supplied reset and processor options. */
-  update(data: Data, options?: BTSUpdateOptions): void;
+  update(data: Record<string, unknown>, options?: BTSUpdateOptions): void;
   /** Replace GlobalProps and notify this scope's listeners. */
-  updateGlobalProps(props: Data): void;
+  updateGlobalProps(props: Record<string, unknown>): void;
   /** Release this scope's subscriptions and lifecycle callbacks once. */
   destroy(): void;
 }
