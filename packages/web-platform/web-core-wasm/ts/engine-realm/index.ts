@@ -272,14 +272,8 @@ export const createCard: CreateCard = (scope, cardHost) => {
       bundle.lepusCode,
       bundle.customSections,
     );
-    context.cardUrl = message.cardUrl;
     context.fetched.add(message.cardUrl);
     context.baseUrl = message.baseUrl;
-    context.startup = {
-      initData: message.initData ?? {},
-      globalProps: message.globalProps ?? {},
-      initialProcessor: message.processorName ?? '',
-    };
     context.customSections = bundle.customSections;
     installI18n(message.i18nResources);
     const text = created.bootText(
@@ -287,7 +281,12 @@ export const createCard: CreateCard = (scope, cardHost) => {
       message.screen.pixelWidth,
       message.screen.pixelHeight,
     );
-    const made = createRealm(scope, cardHost, realmContext, host);
+    const made = createRealm(scope, cardHost, realmContext, host, {
+      cardUrl: message.cardUrl,
+      initData: message.initData ?? {},
+      globalProps: (message.globalProps ?? {}) as Record<string, unknown>,
+      initialProcessor: message.processorName ?? '',
+    });
     await cardHost.modulesLoaded();
     if (ended) return;
     realm = made;

@@ -6,8 +6,7 @@
 // (`ts/engine-worker/scope.ts`), which the built-ins of
 // `@lynx-js/web-core-wasm-builtins` write their names on.
 //
-// The program makes the realm once the card's startup values are in the
-// host's context, since the runtime reads them as it is made. The built-ins
+// The built-ins
 // are made one after another, each from the host and those before it, and the
 // order is fixed: the runtime is made last because it takes the names of the Element PAPI from the PAPI. The PAPI calls the
 // runtime too, but only while the card runs, so it is given two functions that
@@ -33,6 +32,7 @@ import {
   createElementPapi,
   createMainThreadRuntime,
   type MainThreadRuntime,
+  type Startup,
 } from '@lynx-js/web-core-wasm-builtins';
 import type { CardCalls, CardHost } from './card-host.js';
 import { compileAsyncFunction } from './compile.js';
@@ -65,6 +65,7 @@ export function createRealm(
   cardHost: Pick<CardHost, 'mainThreadModule' | 'natives'>,
   { context }: RealmContext,
   host: RealmHost,
+  startup: Startup,
 ): Realm {
   const diagnostics = createDiagnostics(host);
   const papi = createElementPapi(scope, host, {
@@ -81,6 +82,7 @@ export function createRealm(
       host,
       papi,
       diagnostics,
+      startup,
     },
   );
 
@@ -119,7 +121,7 @@ export function createRealm(
         `${text}\n//# sourceURL=web-core-wasm:boot`,
       ) as AsyncBody;
       const done = body(requireModule, {});
-      runtime.__WebCoreWasmInitEntry(context.cardUrl);
+      runtime.__WebCoreWasmInitEntry(startup.cardUrl);
       await done;
     },
     updateData: (data, processorName) =>

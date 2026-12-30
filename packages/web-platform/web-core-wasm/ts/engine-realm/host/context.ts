@@ -3,14 +3,12 @@
 // LICENSE file in the root directory of this source tree.
 //
 // The state the engine realm's host modules read: the card's `Engine`, the
-// card's URL and the page's base URL, the URLs of the containers installed
-// so far, the startup values the realm reads once, the bytes of the bundle's
-// custom sections, and the realm's own entry
-// points the host calls (a future's settle, a dispatch segment).
+// page's base URL, the URLs of the containers installed so far, the bytes of the
+// bundle's custom sections, and the realm's own entry point the host calls (a
+// dispatch segment).
 //
 // The program (`../index.ts`) fills it before it makes the realm
-// (`../realm.ts`), because the built-ins read the startup values while
-// they are made; the realm hands over its entry points as it is made.
+// (`../realm.ts`), which hands over its entry point as it is made.
 // Nothing here runs JavaScript of a card.
 //
 // The engine's clock is the base of the times in messages
@@ -26,18 +24,10 @@ export interface RealmEntries {
   dispatchEvent(...args: unknown[]): number;
 }
 
-export interface Startup {
-  initData: unknown;
-  globalProps: unknown;
-  initialProcessor: string | undefined;
-}
-
 export interface EngineContext {
   engine: Engine | undefined;
-  cardUrl: string;
   baseUrl: string;
   fetched: Set<string>;
-  startup: Startup;
   /** The bundle's `CustomSections` section: UTF-16 JSON text. */
   customSections: Uint8Array | undefined;
   entries: RealmEntries | undefined;
@@ -71,14 +61,8 @@ export function createContext(
 ): RealmContext {
   const context: EngineContext = {
     engine: undefined,
-    cardUrl: '',
     baseUrl: '',
     fetched: new Set(),
-    startup: {
-      initData: undefined,
-      globalProps: undefined,
-      initialProcessor: undefined,
-    },
     customSections: undefined,
     entries: undefined,
     timeOrigin: performance.now(),

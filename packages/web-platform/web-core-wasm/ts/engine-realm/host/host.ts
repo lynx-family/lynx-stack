@@ -10,8 +10,8 @@
 // the same name (`src/binding/members.rs`), which runs it over the engine's
 // document and throws the member's own error text. The rest are written over
 // browser APIs (timers, frames, the console, URLs), are the Worker's (the card's
-// background thread, its containers) or are answered from what the engine holds (the startup
-// values, the containers' function bodies and named style sheets). `docs/host-members.md`
+// background thread, its containers) or are answered from what the engine holds (the
+// containers' function bodies and named style sheets). `docs/host-members.md`
 // lists every member with its status.
 //
 // A member this delivery does not build throws an `Error` naming it; one
@@ -372,18 +372,6 @@ export function createHost(
   /** `CardRequests.inspect`. */
   const inspect: CardRequests['inspect'] = (call, args) =>
     cardHost.inspect({ engine: engine(), flush: flushNow }, call, args);
-
-  function takeOnce<K extends keyof typeof context.startup>(
-    key: K,
-  ): (typeof context.startup)[K] | undefined {
-    const value = context.startup[key];
-    context.startup[key] = undefined;
-    return value;
-  }
-
-  function initialProcessor(): string | undefined {
-    return takeOnce('initialProcessor');
-  }
 
   function requestAnimationFrame(callback: (time: number) => void): number {
     // At the call, as the browser's.
@@ -821,14 +809,6 @@ export function createHost(
     natives.clearTimeout(Number(id));
   }
 
-  function initData(): unknown {
-    return takeOnce('initData');
-  }
-
-  function globalProps(): unknown {
-    return takeOnce('globalProps');
-  }
-
   let parsedSections: ReturnType<WebCoreWasmNative['customSections']>;
 
   function customSections(): typeof parsedSections {
@@ -904,10 +884,7 @@ export function createHost(
     flushElementTree,
     getAttribute,
     getComputedStyleMap,
-    globalProps,
     hasStyleSheet,
-    initData,
-    initialProcessor,
     insertBefore,
     inspect,
     installContainer,

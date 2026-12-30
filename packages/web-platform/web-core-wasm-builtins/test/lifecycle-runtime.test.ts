@@ -15,6 +15,7 @@ import type { ElementPapi } from '../src/element-papi.ts';
 import {
   createMainThreadRuntime,
   type MainThreadRuntime,
+  type Startup,
 } from '../src/main-thread-runtime.ts';
 import type { WebCoreWasmNative } from '../src/native.ts';
 import type { BackgroundCalls } from '../src/background-calls.ts';
@@ -53,13 +54,7 @@ const backgroundCalls: BackgroundCalls = {
   updateGlobalProps: recorded('updateGlobalProps'),
   dispatchI18nResource: recorded('dispatchI18nResource'),
 };
-/** The view's startup values, which the runtime reads as it is made. */
-interface Startup {
-  globalProps?: Record<string, unknown>;
-  initialProcessor?: string;
-  customSections?: Record<string, { content?: unknown }>;
-}
-let startup: Startup = {};
+let customSections: ReturnType<WebCoreWasmNative['customSections']>;
 const fetchResource = rstest.fn((_url: string): true | Promise<void> => true);
 const native = {
   requestAnimationFrame,
@@ -74,10 +69,7 @@ const native = {
   adoptStyleSheet,
   replaceStyleSheet,
   switchExposure,
-  initialProcessor: () => startup.initialProcessor,
-  initData: () => undefined,
-  globalProps: () => startup.globalProps,
-  customSections: () => startup.customSections,
+  customSections: () => customSections,
   background: () => backgroundCalls,
   // The member every synchronous load is written over, stood in for by
   // `new Function` for the wrapper the engine compiles a body in.
@@ -113,11 +105,19 @@ interface CardNames {
 /** The runtime made last writes its names here: Node's `globalThis`, the realm's global. */
 const card = globalThis as unknown as CardNames;
 
-function createRuntime(values: Startup = {}): MainThreadRuntime {
-  startup = values;
+function createRuntime(values: Partial<Startup> = {}): MainThreadRuntime {
   return createMainThreadRuntime(
     globalThis as unknown as Record<string, unknown>,
-    parts,
+    {
+      ...parts,
+      startup: {
+        cardUrl: 'https://example.test/page/main.js?version=2#entry',
+        initData: {},
+        globalProps: {},
+        initialProcessor: '',
+        ...values,
+      },
+    },
   );
 }
 
@@ -507,11 +507,11 @@ describe('runtime events and diagnostics', () => {
 
   it('answers the content of a custom section, undefined for none', () => {
     const content = { theme: 'dark' };
-    const { lynx } = createRuntime({ customSections: { config: { content } } });
+    const { lynx } = createRuntime();
+    expect(lynx.getCustomSectionSync('config')).toBeUndefined();
+    customSections = { config: { content } };
     expect(lynx.getCustomSectionSync('config')).toBe(content);
     expect(lynx.getCustomSectionSync('other')).toBeUndefined();
-    expect(createRuntime().lynx.getCustomSectionSync('config'))
-      .toBeUndefined();
   });
 
   it('uses merged host props, current MTS hooks and native engine-event precedence', () => {
