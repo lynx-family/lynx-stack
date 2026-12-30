@@ -770,7 +770,7 @@ edits of the call, is of one moment. The answers are the card's:
   where web-core's is the browser's; a call the engine accepts and the browser
   refuses is an `error` event. What a card sees differently from web-core:
   - `endDelay`, `iterationStart` and `composite` are not read
-    (`web-core-wasm:element` does not send them); web-core's background thread hands
+    (`ts/builtins/element-papi.ts` does not send them); web-core's background thread hands
     the card's options to the browser whole.
   - the animation belongs to the drawn element: on a node that is not drawn
     nothing runs, and a node that becomes `display: none` or leaves the page
