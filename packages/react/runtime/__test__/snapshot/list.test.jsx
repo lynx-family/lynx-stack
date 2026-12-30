@@ -3122,6 +3122,106 @@ describe('list-item with platform info attributes', () => {
       </list>
     `);
   });
+
+  function createListWithItems(...platformInfos) {
+    const list = new SnapshotInstance(s11);
+    list.ensureElements();
+    for (const info of platformInfos) {
+      const item = new SnapshotInstance(s3);
+      item.setAttribute(0, info);
+      list.insertBefore(item);
+    }
+    // Flush the initial list so the next batch produces incremental updates for existing items.
+    __pendingListUpdates.flush();
+    return list;
+  }
+
+  function flushListUpdate(list) {
+    __pendingListUpdates.flush();
+    return __GetAttributeByName(list.__element_root, 'update-list-info').at(-1);
+  }
+
+  it('skips the platform info update for an item removed in the same batch', () => {
+    const list = createListWithItems(
+      { 'item-key': 'A', 'full-span': false },
+      { 'item-key': 'B' },
+    );
+    const [a] = list.childNodes;
+
+    // [A, B] -> [B]. Change A's full-span attribute and then remove A in the same batch.
+    a.setAttribute(0, { 'item-key': 'A', 'full-span': true });
+    list.removeChild(a);
+
+    expect(flushListUpdate(list)).toEqual({
+      removeAction: [0],
+      insertAction: [],
+      // Before the fix, this update changed the item-key at index 0 from B back to A.
+      // updateAction: [{ from: 0, to: 0, flush: false, type: s3, 'item-key': 'A', 'full-span': true }]
+      updateAction: [],
+    });
+  });
+
+  it('uses the latest full-span value when reinserting an item at the end', () => {
+    const list = createListWithItems(
+      { 'item-key': 'A', 'full-span': false },
+      { 'item-key': 'B' },
+    );
+    const [a] = list.childNodes;
+
+    // [A, B] -> [B, A]. Move A first, then change full-span. The insertion should carry the latest value.
+    list.insertBefore(a);
+    a.setAttribute(0, { 'item-key': 'A', 'full-span': true });
+
+    expect(flushListUpdate(list)).toEqual({
+      removeAction: [0],
+      insertAction: [
+        { position: 1, type: s3, 'item-key': 'A', 'full-span': true },
+      ],
+      updateAction: [],
+    });
+  });
+
+  it('updates only the retained item when a reorder changes both estimated sizes', () => {
+    const taskInfo = (id, size) => ({
+      'item-key': `task:${id}`,
+      'estimated-main-axis-size-px': size,
+    });
+    const list = createListWithItems(
+      taskInfo('06', 82),
+      taskInfo('07', 96),
+      { 'item-key': 'feed:header' },
+    );
+    const oldKeys = list.childNodes.map(child => child.__listItemPlatformInfo['item-key']);
+    const [task06, task07] = list.childNodes;
+
+    // [06, 07, header] -> [07, 06, header]. Change 07's estimated height before moving it ahead of 06.
+    task07.setAttribute(0, taskInfo('07', 82));
+    list.insertBefore(task07, task06);
+    task06.setAttribute(0, taskInfo('06', 96));
+
+    // Replay the native operations in order. Removals use old indices. Inserts and updates use new indices.
+    const updateListInfo = flushListUpdate(list);
+    const finalKeys = oldKeys.filter((_, index) => !updateListInfo.removeAction.includes(index));
+    for (const { position, 'item-key': key } of updateListInfo.insertAction) {
+      finalKeys.splice(position, 0, key);
+    }
+    for (const { from, 'item-key': key } of updateListInfo.updateAction) {
+      finalKeys[from] = key;
+    }
+
+    // Before the fix, a redundant update overwrote feed:header at index 2 with task:07,
+    // resulting in a duplicate item-key in ['task:07', 'task:06', 'task:07'].
+    expect(finalKeys).toEqual(['task:07', 'task:06', 'feed:header']);
+
+    // The insertion carries 07's new estimated height. Only 06 needs a separate update.
+    expect(updateListInfo).toEqual({
+      removeAction: [1],
+      insertAction: [{ position: 0, type: s3, ...taskInfo('07', 82) }],
+      updateAction: [
+        { from: 1, to: 1, flush: false, type: s3, ...taskInfo('06', 96) },
+      ],
+    });
+  });
 });
 
 describe('list componentAtIndexes', () => {

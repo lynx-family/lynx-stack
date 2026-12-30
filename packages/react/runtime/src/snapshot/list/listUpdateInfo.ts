@@ -135,7 +135,7 @@ export class ListUpdateInfoRecording implements ListUpdateInfo {
     for (let i = 0; i < this.oldChildNodes.length; i++, j++) {
       const child = this.oldChildNodes[i]!;
       const insertedBefore = insertBefore.get(child)?.length ?? 0;
-      if (platformInfoUpdate.has(child)) {
+      if (platformInfoUpdate.has(child) && !removeChild.has(child)) {
         updates.push({
           ...platformInfoUpdate.get(child),
           from: +j + insertedBefore,
