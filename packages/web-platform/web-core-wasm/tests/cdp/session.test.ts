@@ -5,7 +5,7 @@
 // The `./cdp` entry over a fake card: the session and its errors, the node ids
 // across a reset, the tree by depth and pierce, the node at a location, matched
 // styles as CDP's objects, edits by range and the box rule. What needs a
-// browser is in `scripts/cdp-check.ts`.
+// browser is in `web-core-e2e/tests/web-core-wasm/inspector.spec.ts`.
 
 import { beforeEach, describe, expect, it, rstest } from '@rstest/core';
 
@@ -193,7 +193,7 @@ describe('node ids', () => {
     view.show(new FakeCard(nodes().page));
     expect(events).toEqual([]);
 
-    await session.send('DOM.enable');
+    expect(await session.send('DOM.enable')).toEqual({});
     view.show(new FakeCard(nodes().page));
     expect(events).toEqual([{}]);
     await rejects(
@@ -225,6 +225,7 @@ describe('node ids', () => {
       childNodeCount: 0,
       children: [],
     });
+    view.show(new FakeCard(nodes().page));
     expect(events).toEqual([]);
   });
 
@@ -493,7 +494,8 @@ describe('the CSS domain', () => {
     const { styleSheetId } = await session.send('CSS.createStyleSheet');
     expect(styleSheetId).toMatch(/^inspector-stylesheet-\d+$/);
     const text = '.a { width: 1px }\n.b { height: 2px }';
-    await session.send('CSS.setStyleSheetText', { styleSheetId, text });
+    expect(await session.send('CSS.setStyleSheetText', { styleSheetId, text }))
+      .toEqual({});
     const inline = `inline:${String(await idOf(session, 'view'))}`;
     const { styles } = await session.send('CSS.setStyleTexts', {
       edits: [

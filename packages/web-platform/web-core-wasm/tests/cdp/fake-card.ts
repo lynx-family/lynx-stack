@@ -6,8 +6,8 @@
 // engine that `ts/engine-worker/inspector.ts` calls, and a `LynxViewElement` that
 // is an event target with a place on the page. The inspector's half next to the
 // engine is the real one, and what it is asked and answers is cloned as a
-// message would, a task later. `scripts/cdp-check.ts` runs a session against the
-// real engine and view.
+// message would, a task later. A session against the real engine and view is in
+// `web-core-e2e/tests/web-core-wasm/inspector.spec.ts`.
 
 import type { InspectableView } from '../../ts/cdp/view.ts';
 import type { InspectorHost } from '../../ts/engine-realm/card-host.ts';
