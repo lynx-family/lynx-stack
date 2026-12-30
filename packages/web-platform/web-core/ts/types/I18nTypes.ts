@@ -26,5 +26,6 @@ export type InitI18nResources = Array<{
 
 export interface II18nResource {
   data?: Cloneable;
+  readonly json: string;
   setData(data: Cloneable): void;
 }

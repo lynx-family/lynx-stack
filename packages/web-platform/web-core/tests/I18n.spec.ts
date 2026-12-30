@@ -46,15 +46,20 @@ describe('I18nManager', () => {
     });
 
     expect(result).toBeUndefined();
-    expect(mockBackground.dispatchI18nResource).toHaveBeenCalledWith(undefined);
+    expect(mockBackground.dispatchI18nResource).not.toHaveBeenCalledWith(
+      undefined,
+    );
     expect(dispatchEventSpy).toHaveBeenCalledTimes(1);
     const event = dispatchEventSpy.mock.calls[0]![0] as CustomEvent;
     expect(event.type).toBe(i18nResourceMissedEventName);
     expect(event.detail).toEqual({ locale: 'fr', channel: 'default' });
   });
 
-  test('should update data using setData', () => {
-    const i18nManager = new I18nManager(mockBackground, rootDom, []);
+  test('reads the updated resource on subsequent lookups of the same key', () => {
+    const i18nManager = new I18nManager(mockBackground, rootDom, [{
+      options: { locale: 'es', channel: 'default' },
+      resource: { key: 'old' },
+    }]);
     i18nManager.updateData([
       {
         options: { locale: 'es', channel: 'default' },

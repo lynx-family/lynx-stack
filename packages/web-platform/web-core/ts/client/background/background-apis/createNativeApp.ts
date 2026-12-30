@@ -41,10 +41,10 @@ let nativeAppCount = 0;
 const sharedData: Record<string, unknown> = {};
 class I18nResource implements II18nResource {
   data?: Cloneable;
-  constructor(data?: Cloneable) {
-    this.data = data;
-  }
+  json = '';
+
   setData(data: Cloneable) {
+    this.json = typeof data === 'string' ? data : JSON.stringify(data);
     this.data = data;
   }
 }
@@ -133,11 +133,10 @@ export async function createNativeApp(
         tt,
       );
       registerUpdateGlobalPropsHandler(mainThreadRpc, tt);
-      registerUpdateI18nResource(
-        mainThreadRpc,
-        i18nResource,
-        tt,
-      );
+      // The entry script can subscribe after the first resource arrived.
+      if (i18nResource.json) {
+        tt.GlobalEventEmitter.emit('onI18nResourceReady', []);
+      }
       timingSystem.registerGlobalEmitter(tt.GlobalEventEmitter);
       // Development runtimes read the entry of a chunk from
       // `lynx.__chunk_entries__`, as the CSS hot update of
@@ -168,6 +167,7 @@ export async function createNativeApp(
       });
     },
   };
+  registerUpdateI18nResource(mainThreadRpc, nativeApp);
   mainThreadRpc.registerHandler(
     dispatchIntersectionObserverEventEndpoint,
     (observerId, callbackId, payload) => {

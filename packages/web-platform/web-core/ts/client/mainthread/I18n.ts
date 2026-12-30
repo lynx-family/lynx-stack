@@ -34,14 +34,17 @@ export class I18nManager {
   }
 
   updateData(data: InitI18nResources, options: I18nResourceTranslationOptions) {
-    this.#i18nResources = this.#i18nResources.concat(data);
+    // A later lookup must not send an older translation back to the worker.
+    this.#i18nResources = data.concat(this.#i18nResources);
     const matchedInitI18nResources = data.find(i =>
       getCacheI18nResourcesKey(i.options)
         === getCacheI18nResourcesKey(options)
     );
-    this.#background.dispatchI18nResource(
-      matchedInitI18nResources?.resource as Cloneable,
-    );
+    if (matchedInitI18nResources) {
+      this.#background.dispatchI18nResource(
+        matchedInitI18nResources.resource as Cloneable,
+      );
+    }
   }
 
   _I18nResourceTranslation = (
@@ -52,11 +55,10 @@ export class I18nManager {
         === getCacheI18nResourcesKey(options)
     );
 
-    this.#background.dispatchI18nResource(
-      matchedInitI18nResources?.resource as Cloneable,
-    );
-
     if (matchedInitI18nResources) {
+      this.#background.dispatchI18nResource(
+        matchedInitI18nResources.resource as Cloneable,
+      );
       return matchedInitI18nResources.resource;
     }
 
