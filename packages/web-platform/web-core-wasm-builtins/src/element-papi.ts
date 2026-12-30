@@ -1075,7 +1075,6 @@ export type ElementHost = Pick<
   | 'insertBefore'
   | 'listenerClosed'
   | 'listenerOpened'
-  | 'listenerErrorStop'
   | 'parentNode'
   | 'pauseAnimation'
   | 'playAnimation'
@@ -1083,6 +1082,7 @@ export type ElementHost = Pick<
   | 'releaseElement'
   | 'removeAttribute'
   | 'removeElement'
+  | 'reportScriptError'
   | 'replaceElement'
   | 'replaceElements'
   | 'scrollRelevanceSpan'
@@ -1118,7 +1118,6 @@ export function createElementPapi(scope: object, host: ElementHost) {
     insertBefore,
     listenerClosed,
     listenerOpened,
-    listenerErrorStop,
     parentNode,
     pauseAnimation,
     playAnimation,
@@ -1126,6 +1125,7 @@ export function createElementPapi(scope: object, host: ElementHost) {
     releaseElement,
     removeAttribute,
     removeElement,
+    reportScriptError,
     replaceElement,
     replaceElements,
     scrollRelevanceSpan,
@@ -3267,7 +3267,8 @@ export function createElementPapi(scope: object, host: ElementHost) {
   }
 
   /**
-   * Runs one handler of the element `handle` names.
+   * Runs one handler of the element `handle` names. What it throws is reported
+   * and the dispatch goes on, as in web-core.
    *
    * A string goes to the background, to the element's parent component when that
    * has an id and is not the page, as in web-core's `dispatch_event_by_path`.
@@ -3279,19 +3280,23 @@ export function createElementPapi(scope: object, host: ElementHost) {
     handler: unknown,
     event: DispatchedEvent,
   ): undefined {
-    if (typeof handler === 'function') {
-      handler(event);
-    } else if (typeof handler === 'string') {
-      const componentId = parentComponentIdOf(handle);
-      const published = backgroundEvent(event);
-      if (componentId) {
-        background().publicComponentEvent(componentId, handler, published);
-      } else background().publishEvent(handler, published);
-    } else {
-      (scope as WorkletGlobal).runWorklet?.(
-        (handler as { value: unknown }).value,
-        [event],
-      );
+    try {
+      if (typeof handler === 'function') {
+        handler(event);
+      } else if (typeof handler === 'string') {
+        const componentId = parentComponentIdOf(handle);
+        const published = backgroundEvent(event);
+        if (componentId) {
+          background().publicComponentEvent(componentId, handler, published);
+        } else background().publishEvent(handler, published);
+      } else {
+        (scope as WorkletGlobal).runWorklet?.(
+          (handler as { value: unknown }).value,
+          [event],
+        );
+      }
+    } catch (error) {
+      reportScriptError('error', error);
     }
     return undefined;
   }
@@ -3373,39 +3378,33 @@ export function createElementPapi(scope: object, host: ElementHost) {
     mode: number,
   ): number {
     const { event, name, state } = session;
-    let completed = false;
-    try {
-      for (let at = 0; at < steps.length && !state.stopped; at += 3) {
-        const node = steps[at]!;
+    for (let at = 0; at < steps.length && !state.stopped; at += 3) {
+      const node = steps[at]!;
+      const handle = handleOf(node);
+      const target = handleOf(steps[at + 1]!);
+      if (handle === undefined || target === undefined) continue;
+      const capture = (steps[at + 2]! & 1) !== 0;
+      runPass(
+        session,
+        handle,
+        target,
+        capture ? CAPTURE_PASS : BUBBLE_PASS,
+        handle === target
+          ? AT_TARGET
+          : (capture ? CAPTURING_PHASE : BUBBLING_PHASE),
+      );
+    }
+    if (bubbles && (mode & DISPATCH_GLOBAL) !== 0) {
+      for (const node of [...globalNodes.get(name) ?? []]) {
         const handle = handleOf(node);
-        const target = handleOf(steps[at + 1]!);
-        if (handle === undefined || target === undefined) continue;
-        const capture = (steps[at + 2]! & 1) !== 0;
-        runPass(
-          session,
-          handle,
-          target,
-          capture ? CAPTURE_PASS : BUBBLE_PASS,
-          handle === target
-            ? AT_TARGET
-            : (capture ? CAPTURING_PHASE : BUBBLING_PHASE),
-        );
-      }
-      if (bubbles && (mode & DISPATCH_GLOBAL) !== 0) {
-        for (const node of [...globalNodes.get(name) ?? []]) {
-          const handle = handleOf(node);
-          if (handle !== undefined) {
-            runPass(session, handle, session.target, GLOBAL_PASS, NONE);
-          }
+        if (handle !== undefined) {
+          runPass(session, handle, session.target, GLOBAL_PASS, NONE);
         }
       }
-      completed = true;
-    } finally {
-      event.eventPhase = NONE;
-      event.currentTarget = null;
-      if (!completed && state.stopped) listenerErrorStop(state.immediate);
-      if (!completed || (mode & DISPATCH_END) !== 0) openDispatch = undefined;
     }
+    event.eventPhase = NONE;
+    event.currentTarget = null;
+    if ((mode & DISPATCH_END) !== 0) openDispatch = undefined;
     return state.stopped ? OUTCOME_STOPPED : 0;
   }
 
