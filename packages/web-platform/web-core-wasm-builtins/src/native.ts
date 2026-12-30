@@ -399,16 +399,8 @@ export interface WebCoreWasmNative {
    * The first call waits for every author stylesheet the view listed and
    * mounts them in listed order before anything is styled; a sheet that
    * failed to load throws `loading stylesheet <url>: <reason>`.
-   *
-   * `pipelineId` is the `pipelineOptions.pipelineID` the flush was called
-   * with, as a number (`0` for none), and `timingFlag` its
-   * `__lynx_timing_flag` option (`""` for none). A flush that names a
-   * pipeline carrying timestamps, carries a flag, follows a
-   * `__lynx_timing_flag` attribute, a native pipeline or the realm's first
-   * render records the commit's timing and binds those pipelines to the
-   * frame it committed; any other flush reads one flag and records nothing.
    */
-  flushElementTree(pipelineId: number, timingFlag: string): void;
+  flushElementTree(): void;
   /**
    * Records that this realm listens for `eventName` on the element in the
    * passes `kinds` names, replacing what it reported there before: the or of
@@ -466,7 +458,6 @@ export interface WebCoreWasmNative {
    * `__LoadStyleSheet` answers `null` when this is `false`.
    */
   hasStyleSheet(url: string): boolean;
-  preloadStyleSheet(url: string): void;
   /**
    * Requests the stylesheet at `url`, waits for it inside the job and mounts
    * it on the document, behind the view's listed sheets. Throws for a sheet
@@ -475,42 +466,13 @@ export interface WebCoreWasmNative {
   adoptStyleSheet(url: string): void;
   /**
    * Reports one diagnostic to the page,
-   * named by this realm. `diagnostics.ts` passes `"warn"`, `"error"` or
-   * `"fatal"` as `level`. The host sends it itself and relays it through no
+   * named by this realm. `diagnostics.ts` passes `"warn"` or `"error"`
+   * as `level`. The host sends it itself and relays it through no
    * other realm; nothing is thrown and nothing ends.
    */
   reportScriptError(level: string, error: unknown): void;
   /** The `release` the page names with every later error of this thread. */
   setSourceMapRelease(release: string | undefined): void;
-  /**
-   * The same for console output, as `EngineEvent::ConsoleMessage`: `level` is
-   * the console method's name.
-   */
-  logScriptMessage(level: string, message: string): void;
-  /**
-   * A fresh pipeline id, from one atomic increment. Every realm kind.
-   */
-  generatePipelineId(): number;
-  /**
-   * `_onPipelineStart`: opens the pipeline's record now. `origin` is a Lynx
-   * origin name (`""` for the realm kind's own), `needTimestamps` `0` or
-   * `1`; a pipeline that carries none is recorded only while something
-   * observes. Every realm kind.
-   */
-  onPipelineStart(
-    id: number,
-    origin: string,
-    dsl: string,
-    stage: string,
-    needTimestamps: 0 | 1,
-  ): void;
-  /**
-   * `_markTiming`: `mtsRenderStart`/`mtsRenderEnd` are the pipeline's
-   * render, every other key a framework mark. Every realm kind.
-   */
-  markPipelineTiming(id: number, key: string): void;
-  /** `_bindPipelineIdWithTimingFlag`. Every realm kind. */
-  bindPipelineTimingFlag(id: number, flag: string): void;
   /**
    * One of the realm's load milestones. In a main-thread realm:
    * `vmExecuteStart` (the load begins, of the bundle at `url`),
@@ -521,12 +483,6 @@ export interface WebCoreWasmNative {
     key: string,
     url?: string,
   ): boolean | undefined;
-  /**
-   * Main-thread realms: a native update, global-props update or reload
-   * arrived — `origin` its Lynx origin name, `flag` its
-   * `__lynx_timing_flag` (`""` for none). The realm's next flush binds it.
-   */
-  openNativePipeline(origin: string, flag: string): void;
   /**
    * The CSS hot update of the bundle `entry` names, the card's when there is
    * none: the page decodes `bundle`, a whole bundle in base64, and changes the

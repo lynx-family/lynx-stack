@@ -4349,10 +4349,7 @@ export function createElementPapi(
   /**
    * Commits the tree. `element` is accepted and ignored: a flush commits the
    * whole document, as native's does for the page. `options` is ReactLynx's
-   * flush options: its `pipelineOptions.pipelineID` names the pipeline this
-   * flush ends and its `__lynx_timing_flag` a flag the flush reports, both
-   * handed to the host as primitives (`0` and `""` for none), which binds
-   * them to the frame this flush commits.
+   * flush options, of which `listID` alone is read.
    *
    * A list cell's flush commits nothing. `componentAtIndex` flushes each cell
    * it builds with the cell's `listID` (`snapshot/list/list.ts`), which native
@@ -4367,23 +4364,8 @@ export function createElementPapi(
     options?: unknown,
   ): undefined {
     void element;
-    const flushOptions = options as
-      | {
-        pipelineOptions?: { pipelineID?: unknown };
-        __lynx_timing_flag?: unknown;
-        listID?: unknown;
-      }
-      | null
-      | undefined;
-    if (flushOptions?.listID !== undefined) {
-      return undefined;
-    }
-    const pipeline = Number(flushOptions?.pipelineOptions?.pipelineID ?? 0);
-    const flag = flushOptions?.__lynx_timing_flag;
-    flushElementTree(
-      Number.isSafeInteger(pipeline) && pipeline > 0 ? pipeline : 0,
-      typeof flag === 'string' ? flag : '',
-    );
+    const { listID } = (options ?? {}) as { listID?: unknown };
+    if (listID === undefined) flushElementTree();
     return undefined;
   }
 

@@ -13,10 +13,10 @@
 // What this realm tells the background script are calls of the host's functions
 // (`background-calls.ts`), behind the host member `background()`.
 //
-// Card code has the names as globals of its realm, as in web-core
-// (`mainThreadGlobals`): each is assigned once, before any card code runs. A
-// bare name is looked up at each read, so `__globalProps`, assigned again at an
-// update, and a function the card replaces reach code that has already run.
+// Card code has the names as globals of its realm, as in web-core: each is
+// assigned once, before any card code runs. A bare name is looked up at each
+// read, so `__globalProps`, assigned again at an update, and a function the
+// card replaces reach code that has already run.
 //
 // This is not an Element PAPI implementation: every `__*` element member
 // belongs to element-papi.ts, and background-thread-only bindings such as
@@ -31,7 +31,6 @@ import type { ElementPapi, ExposureRecord } from './element-papi.js';
 import { type EventTargets, hasEventListener } from './event-target.js';
 import type { RealmFutures } from './future.js';
 import type { WebCoreWasmNative } from './native.js';
-import { createPipelineHooks } from './performance.js';
 import {
   sectionURL,
   styleSheetURL as sectionStyleSheetURL,
@@ -74,7 +73,7 @@ export interface MainThreadParts {
   eventTargets: Pick<EventTargets, 'EventTarget' | 'installExceptionReporter'>;
   papi: ElementPapi;
   animationFrames: AnimationFrames;
-  diagnostics: { reportError: Diagnostics['reportError']; console: unknown };
+  diagnostics: Diagnostics;
   futures: Pick<RealmFutures, 'Future'>;
 }
 
@@ -98,24 +97,18 @@ export function createMainThreadRuntime(
   const { EventTarget, installExceptionReporter } = eventTargets;
   const { cancelAnimationFrame, clearAnimationFrames, requestAnimationFrame } =
     animationFrames;
-  const { reportError: _ReportError, console } = diagnostics;
+  const { reportError: _ReportError } = diagnostics;
   const {
     initialProcessor: getInitialProcessor,
     globalProps,
     initData,
     loadModuleSync,
     hasStyleSheet,
-    preloadStyleSheet,
     adoptStyleSheet,
     replaceStyleSheet,
     switchExposure,
     setSourceMapRelease,
-    generatePipelineId,
-    onPipelineStart,
-    markPipelineTiming,
-    bindPipelineTimingFlag,
     markLoadTiming,
-    openNativePipeline,
     background,
     resolveUrl,
   } = host;
@@ -249,25 +242,18 @@ export function createMainThreadRuntime(
     engineContext.dispatchEvent({ type: '__DestroyLifetime' });
   }
 
-  const globalEventEmitter = {
-    addListener: noop,
-    removeListener: noop,
-    removeAllListeners: noop,
-    emit: noop,
-    trigger: noop,
-    toggle: noop,
-  };
-
   // ReactLynx's main-thread patch path marks `mtsRenderStart`/`mtsRenderEnd`
-  // on the pipeline its BTS opened through these. This realm has no
-  // `createObserver`: Lynx delivers entries to a main thread only in Air mode.
+  // on the pipeline its BTS opened through these, and binds one of its own to a
+  // timing flag. Nothing observes a pipeline, so an id is all there is of one.
+  let pipelines = 0;
   const runtimePerformance = {
-    ...createPipelineHooks({
-      generatePipelineId,
-      onPipelineStart,
-      markPipelineTiming,
-      bindPipelineTimingFlag,
-    }),
+    _generatePipelineOptions() {
+      pipelines += 1;
+      return { pipelineID: String(pipelines), needTimestamps: false };
+    },
+    _onPipelineStart: noop,
+    _markTiming: noop,
+    _bindPipelineIdWithTimingFlag: noop,
     profileStart: noop,
     profileEnd: noop,
     profileMark: noop,
@@ -377,31 +363,17 @@ export function createMainThreadRuntime(
   }
 
   /**
-   * Opens the native-triggered pipeline a host update starts, which the
-   * realm's next flush binds: an update or a global-props update whose data carries a `__lynx_timing_flag`, which the pipeline then
-   * reports, as native's `TemplateData` flag does.
-   */
-  function openHostPipeline(origin: string, data: unknown) {
-    const flag = (data as { __lynx_timing_flag?: unknown } | null | undefined)
-      ?.__lynx_timing_flag;
-    const timingFlag = typeof flag === 'string' ? flag : '';
-    if (timingFlag !== '') openNativePipeline(origin, timingFlag);
-  }
-
-  /**
    * The page's `updateData`: the card's processor and its `updatePage`, then the
    * processed data to the BTS. The answer settles once the BTS has taken it.
    */
   function __WebCoreWasmUpdateData(
     data: unknown,
     processorName: string,
-    reset: boolean,
   ): Promise<void> | undefined {
-    openHostPipeline('updateTriggeredByNative', data);
     // The compiled MTS entry owns processData/updatePage and its data model.
     const processed = __WebCoreWasmProcessData(data, processorName);
     updatePage(processed, {
-      resetPageData: reset,
+      resetPageData: false,
       reloadFromJS: false,
       reloadTemplate: false,
       nativeUpdateDataOrder: 0,
@@ -453,7 +425,6 @@ export function createMainThreadRuntime(
   function __WebCoreWasmUpdateGlobalProps(
     data: Record<string, unknown>,
   ): void {
-    openHostPipeline('updateGlobalProps', data);
     hostGlobalProps = { ...hostGlobalProps, ...data };
     __globalProps = structuredClone(hostGlobalProps);
     lynx.__globalProps = __globalProps;
@@ -513,14 +484,6 @@ export function createMainThreadRuntime(
     path: string,
     options: { dynamicComponentEntry?: string; chunkType?: number } = {},
   ) {
-    if (
-      typeof path !== 'string' || options === null
-      || typeof options !== 'object'
-    ) {
-      throw new TypeError(
-        '__LoadLepusChunk requires a string path and, if it has options, an object',
-      );
-    }
     const entry = options.dynamicComponentEntry;
     if (typeof entry === 'string' && cardURL(entry) !== __Card__) return false;
     let body: Body;
@@ -539,8 +502,6 @@ export function createMainThreadRuntime(
     return true;
   }
 
-  const NativeModules = undefined;
-
   /**
    * The handle `__AdoptStyleSheet` takes: the URL the section was resolved to,
    * and nothing else. No realm state survives the call, so a handle is only
@@ -550,30 +511,17 @@ export function createMainThreadRuntime(
     key: string,
     bundleName: string,
   ): { url: string } | null {
-    if (
-      arguments.length < 2 || typeof key !== 'string'
-      || typeof bundleName !== 'string'
-    ) {
-      throw new TypeError(
-        '__LoadStyleSheet requires a section key and bundle name',
-      );
-    }
     const url = styleSheetURL(key, bundleName);
     // A section the container does not carry is `null`, so a card that adopts
     // only a non-null handle — `rLynxPrepareLazyBundleMTS` — adopts nothing, as
     // native's `undefined` makes it. The host answers from what its fetcher
     // holds, synchronously, and requests nothing.
     if (!hasStyleSheet(url)) return null;
-    preloadStyleSheet(url);
     return { url };
   }
 
   function __AdoptStyleSheet(handle: { url: string }) {
-    const url = (handle as { url?: unknown } | null | undefined)?.url;
-    if (typeof url !== 'string') {
-      throw new TypeError('__AdoptStyleSheet requires a stylesheet handle');
-    }
-    adoptStyleSheet(url);
+    adoptStyleSheet(handle.url);
     return null;
   }
 
@@ -615,13 +563,6 @@ export function createMainThreadRuntime(
     key: string,
     options: { bundleName?: string },
   ): unknown {
-    if (
-      typeof key !== 'string' || options === null || typeof options !== 'object'
-    ) {
-      throw new TypeError(
-        'loadScript requires a section key and an options object',
-      );
-    }
     return loadSection(chunkURL(key, options.bundleName ?? '__Card__'));
   };
 
@@ -722,17 +663,12 @@ export function createMainThreadRuntime(
         },
       };
     },
-    getJSModule: function(name: unknown) {
-      return name === 'GlobalEventEmitter' ? globalEventEmitter : undefined;
-    },
-    registerDataProcessors: noop,
     reportError: _ReportError,
     // `options` is accepted and ignored, as native ignores it.
     fetchBundle(url: string, _options?: unknown): BundleHandle {
       return bundleFetches.fetchBundle(url, _options);
     },
     loadScript,
-    triggerGlobalEventFromLepus: noop,
     /**
      * Stops the view's exposure detection, and with `sendEvent` (the default;
      * see [`sendsDisexposure`]) every exposed element is sent one
@@ -744,74 +680,41 @@ export function createMainThreadRuntime(
     resumeExposure() {
       switchExposure(true, false);
     },
-    /**
-     * Accepted and ignored: exposure is detected by the intersection update
-     * each rendering step runs, not by a polling timer whose rate could be set.
-     */
-    setObserverFrameRate(_options?: unknown) {
-      return undefined;
-    },
   };
 
   /**
    * The names a card has as globals of its realm from the start: every Element
-   * PAPI member and the Lynx names. web-core assigns its own onto its main-thread
-   * realm's global (`LynxViewInstance.ts`, with `Object.assign`, so each is a
-   * writable, enumerable, configurable data property), and native registers them
-   * as globals of its Lepus context.
+   * PAPI member and the Lynx names, as in web-core and on native.
    *
    * `SystemInfo` and `__globalProps` are assigned by `__WebCoreWasmInitializeMTS`
    * and `__Card__` by `__WebCoreWasmInitEntry`, both before the entry runs, and
    * `_I18nResourceTranslation` by the runtime that uses this package. `console`
    * is the realm's own.
    */
-  function mainThreadGlobals(): Record<string, unknown> {
-    const globals: Record<string, unknown> = {};
-    for (const name of Object.keys(papi)) {
-      if (isElementPAPIName(name)) {
-        globals[name] = (papi as Record<string, unknown>)[name];
-      }
-    }
-    return Object.assign(globals, {
-      lynx,
-      NativeModules,
-      _AddEventListener,
-      _ReportError,
-      _SetSourceMapRelease,
-      __OnLifecycleEvent,
-      __LoadLepusChunk,
-      __LoadStyleSheet,
-      __AdoptStyleSheet,
-      __QueryComponent,
-    });
+  for (const [name, member] of Object.entries(papi)) {
+    if (isElementPAPIName(name)) scope[name] = member;
   }
-
-  Object.assign(scope, mainThreadGlobals());
-
-  return {
-    NativeModules,
-    get SystemInfo() {
-      return SystemInfo;
-    },
+  Object.assign(scope, {
+    lynx,
+    NativeModules: undefined,
     _AddEventListener,
-    _ReportError: _ReportError,
+    _ReportError,
     _SetSourceMapRelease,
-    __AdoptStyleSheet,
-    get __Card__() {
-      return __Card__;
-    },
+    __OnLifecycleEvent,
     __LoadLepusChunk,
     __LoadStyleSheet,
-    __OnLifecycleEvent,
+    __AdoptStyleSheet,
     __QueryComponent,
+  });
+
+  return {
+    _ReportError,
     __WebCoreWasmConnectBackground,
     __WebCoreWasmDispose,
     __WebCoreWasmEntryAnswered,
     __WebCoreWasmEvaluateComponent,
-    __WebCoreWasmInitData,
     __WebCoreWasmInitEntry,
     __WebCoreWasmInitializeMTS,
-    __WebCoreWasmProcessData,
     __WebCoreWasmProcessInitData,
     __WebCoreWasmPublishEvent,
     __WebCoreWasmRenderPage,
@@ -819,11 +722,6 @@ export function createMainThreadRuntime(
     __WebCoreWasmSendExposureRecords,
     __WebCoreWasmUpdateData,
     __WebCoreWasmUpdateGlobalProps,
-    get __globalProps() {
-      return __globalProps;
-    },
-    console: console,
     lynx,
-    mainThreadGlobals,
   };
 }
