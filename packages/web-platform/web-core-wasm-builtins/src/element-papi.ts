@@ -405,48 +405,6 @@ function datasetAttributeText(value: unknown): string | null {
 }
 
 /**
- * One computed CSS value, as CSS Typed OM's base class and nothing more.
- *
- * The host serializes every value it reports, so this holds that text and
- * answers it from `toString()`. None of the numeric subclasses
- * (`CSSUnitValue`, `CSSKeywordValue`, ...) and no `CSSStyleValue.parse`: a
- * typed model would have to be minted from text that was computed from a
- * typed model on the other side of the boundary, and nothing in this runtime
- * consumes one.
- */
-export class CSSStyleValue {
-  readonly #text: string;
-
-  constructor(text: string) {
-    this.#text = text;
-  }
-
-  toString(): string {
-    return this.#text;
-  }
-}
-
-/** The read-only `StylePropertyMapReadOnly` shape [`__WebCoreWasmComputedStyleMap`] answers. */
-export interface ComputedStyleMap {
-  readonly size: number;
-  get(name: unknown): CSSStyleValue | undefined;
-  getAll(name: unknown): CSSStyleValue[];
-  has(name: unknown): boolean;
-  entries(): IterableIterator<[string, CSSStyleValue[]]>;
-  keys(): IterableIterator<string>;
-  values(): IterableIterator<CSSStyleValue[]>;
-  forEach(
-    callback: (
-      values: CSSStyleValue[],
-      name: string,
-      map: ComputedStyleMap,
-    ) => void,
-    thisArg?: unknown,
-  ): void;
-  [Symbol.iterator](): IterableIterator<[string, CSSStyleValue[]]>;
-}
-
-/**
  * One callback slot as it is called: web-core reaches both through `?.`, so
  * a nullish slot is a call that does not happen rather than a refusal.
  */
@@ -1777,81 +1735,24 @@ export function createElementPapi(
   );
 
   /**
-   * The realm's document. Constructing one creates it, and it lives exactly as
-   * long as the realm: nothing here releases it, and no registry watches it.
-   *
-   * The configuration is the constructor's one argument, so the realm decides
-   * what the document is built as; the view's own resources — its metrics, its
-   * fonts, its style pool and its author stylesheets — stay on the host side and
-   * never reach this side. The call never waits: the author stylesheets are
-   * mounted by the first `__FlushElementTree`, in listed order.
-   *
-   * The boot module constructs exactly one, before it loads the card's entry,
-   * and its exported binding is what holds the object. A card can reach this
-   * class and construct a second one; the host refuses that, and the card's
-   * boot fails with the host's message.
+   * The realm's document: constructing one creates it in the host, which
+   * refuses a second. The boot module constructs it, before it loads the card's
+   * entry, with the configuration as the one argument; the view's own
+   * resources — its metrics, its fonts, its style pool and its author
+   * stylesheets — stay on the host side. The call never waits: the author
+   * stylesheets are mounted by the first `__FlushElementTree`, in listed order.
    */
-  class Document implements Handle {
-    /**
-     * The document node's id, which `createDocument` answers: what makes the
-     * document a handle, so an event the host fires at the document node —
-     * the W3C `selectionchange` — reaches the listeners filed on it.
-     */
-    readonly [nodeIdSymbol]: number;
-    [idSymbol]: string | null = null;
-
+  class Document {
     constructor(config: PageConfig) {
-      const nodeId = createDocument(
+      createDocument(
         config.defaultDisplayLinear,
         config.defaultOverflowVisible,
         config.enableCssSelector,
         config.enableJSDataProcessor,
         config.enableCssInheritance,
       );
-      this[nodeIdSymbol] = nodeId;
-      // Indexed as the page is, and for its reason: a dispatch at the document
-      // node has to find this handle. Never
-      // registered for collection, because nothing could collect it: the boot
-      // module's exported binding holds it for the realm's life, and the
-      // document goes when the realm does.
-      documentNodeId = nodeId;
-      handlesByNodeId.set(nodeId, new WeakRef<Handle>(this));
-    }
-
-    /**
-     * `EventTarget.addEventListener`, which a browser's `document` has: the
-     * registration identity is [`addListener`]'s, (document, name, callback,
-     * capture).
-     */
-    addEventListener(
-      type: string,
-      callback: unknown,
-      options?: unknown,
-    ): undefined {
-      return addListener(this, type, callback, options);
-    }
-
-    /** `EventTarget.removeEventListener`, by the same identity. */
-    removeEventListener(
-      type: string,
-      callback: unknown,
-      options?: unknown,
-    ): undefined {
-      return removeListener(this, type, callback, options);
-    }
-
-    get [Symbol.toStringTag](): string {
-      return 'Document';
     }
   }
-
-  /**
-   * The document node's id, once this realm constructed its `Document`: the
-   * one handle whose node is no element, so [`targetInfo`] and [`datasetOf`]
-   * answer it without asking the host's attribute members, which accept a
-   * live element alone.
-   */
-  let documentNodeId: number | undefined;
 
   let pageHandle: Handle | undefined;
 
@@ -1888,26 +1789,6 @@ export function createElementPapi(
       handlesByNodeId.delete(nodeId);
     }
     return handle;
-  }
-
-  /**
-   * [`handleOf`] for a node read as an element: the document's handle is
-   * none. A walk up the tree from an element ends at the page this way, as it
-   * did before the document was a handle, and the host's element members —
-   * `tagName`, `childElementIds`, `queryElementIds` — are never handed the
-   * document node, which they refuse.
-   */
-  function elementHandleOf(nodeId: number): Handle | undefined {
-    return nodeId === documentNodeId ? undefined : handleOf(nodeId);
-  }
-
-  /**
-   * The live handle this realm holds for `nodeId`, or undefined: the realm's
-   * handle index, and the document's once the realm constructed it. A list's
-   * placeholder gets its handle here as it would from a query.
-   */
-  function __WebCoreWasmHandleOf(nodeId: number): object | undefined {
-    return handleOf(nodeId) ?? placeholderHandleOf(nodeId);
   }
 
   /**
@@ -1973,7 +1854,7 @@ export function createElementPapi(
    * there is no set to file it in and nothing is lost by not having one.
    */
   function adoptUnder(parentNodeId: number, child: unknown): undefined {
-    const parent = elementHandleOf(parentNodeId);
+    const parent = handleOf(parentNodeId);
     if (parent === undefined) {
       disown(child);
       return undefined;
@@ -2534,74 +2415,6 @@ export function createElementPapi(
     // Name then value, so the value is the second field; an unknown name
     // answers an empty record and falls through to the empty string.
     return splitRecord(getComputedStyleMap(nodeIdOf(element), key, 1))[1] ?? '';
-  }
-
-  /**
-   * The element's whole computed style as a CSS Typed OM
-   * `StylePropertyMapReadOnly`: every author-facing longhand in code-point
-   * order, then every custom property it carries, each mapped to a one-element
-   * `CSSStyleValue` list.
-   *
-   * Not a PAPI member — neither reference has one — but the object
-   * `Element.computedStyleMap()` answers, reached by name from the realm.
-   *
-   * A **snapshot**, built per call out of one host answer. The standard's map
-   * is `[SameObject]` and live, tracking the element's style as it changes;
-   * reproducing that would mean a call per lookup and a lifetime for the map,
-   * so this file takes the copy instead. Computed values, not resolved ones:
-   * `__GetComputedStyleByKey` is the CSSOM side and this is the Typed OM side,
-   * so a `width: 50%` is `50%` here and used px there. Nothing here flushes,
-   * so an element that has never been through one answers an empty map — in
-   * which every non-custom lookup throws, because to this map no such
-   * property exists.
-   */
-  function __WebCoreWasmComputedStyleMap(
-    element: unknown,
-  ): ComputedStyleMap {
-    const fields = splitRecord(getComputedStyleMap(nodeIdOf(element), '', 0));
-    const properties = new Map<string, CSSStyleValue[]>();
-    for (let field = 0; field + 1 < fields.length; field += 2) {
-      properties.set(fields[field]!, [new CSSStyleValue(fields[field + 1]!)]);
-    }
-    /**
-     * The spec's lookup: ASCII-lowercase the name, and throw a `TypeError` for
-     * a name that is not a valid property. Every author-facing longhand is in
-     * the map, so absence *is* invalidity — except for a custom property,
-     * which is valid whether or not the element carries it and is therefore
-     * simply missing.
-     */
-    const lookup = (name: unknown): CSSStyleValue[] | undefined => {
-      const property = String(name).replace(
-        /[A-Z]/g,
-        (character) => character.toLowerCase(),
-      );
-      const values = properties.get(property);
-      if (values === undefined && !property.startsWith('--')) {
-        throw new TypeError(`${property} is not a valid property name`);
-      }
-      return values;
-    };
-    const map: ComputedStyleMap = {
-      get size() {
-        return properties.size;
-      },
-      get: (name) => lookup(name)?.[0],
-      // A fresh list per call, as the standard's sequence is: what the caller
-      // does to it is the caller's, not this snapshot's.
-      getAll: (name) => [...(lookup(name) ?? [])],
-      has: (name) => lookup(name) !== undefined,
-      entries: () => properties.entries(),
-      keys: () => properties.keys(),
-      values: () => properties.values(),
-      // WebIDL's maplike order: the value, then the key, then the map.
-      forEach: (callback, thisArg) => {
-        for (const [name, values] of properties) {
-          callback.call(thisArg, values, name, map);
-        }
-      },
-      [Symbol.iterator]: () => properties.entries(),
-    };
-    return Object.freeze(map);
   }
 
   /**
@@ -4183,11 +3996,6 @@ export function createElementPapi(
     nodeId: number,
     handle: Handle,
   ): TargetInfo {
-    // The document node has no attributes, and the host's attribute members
-    // throw for a node that is not an element.
-    if (nodeId === documentNodeId) {
-      return { dataset: {}, id: null, uid: nodeId, elementRefptr: handle };
-    }
     return {
       dataset: datasetOf(nodeId, handle),
       id: handle[idSymbol],
@@ -4242,11 +4050,6 @@ export function createElementPapi(
     nodeId: number,
     handle: Handle | undefined = handleOf(nodeId),
   ): Record<string, unknown> {
-    // The document node: no attributes, and no element for the host's
-    // attribute members to read.
-    if (nodeId === documentNodeId) {
-      return {};
-    }
     if (handle !== undefined && (handle[datasetVersionSymbol] ?? 0) === 0) {
       return {};
     }
@@ -5259,7 +5062,6 @@ export function createElementPapi(
   }
 
   return {
-    CSSStyleValue: CSSStyleValue,
     Document,
     __AddDataset,
     __AddEvent,
@@ -5306,9 +5108,7 @@ export function createElementPapi(
     __SetInlineStyles,
     __SwapElement,
     __UpdateListCallbacks,
-    __WebCoreWasmComputedStyleMap,
     __WebCoreWasmDispatchEvent: dispatchHostEvent,
-    __WebCoreWasmHandleOf,
     __WebCoreWasmSwitchExposure,
   };
 }

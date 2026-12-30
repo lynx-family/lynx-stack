@@ -460,7 +460,7 @@ export function createHost(
     enableCssSelector: boolean,
     enableJSDataProcessor: boolean,
     enableCssInheritance: boolean,
-  ): number {
+  ): void {
     const switches = [
       defaultDisplayLinear,
       defaultOverflowVisible,
@@ -476,7 +476,7 @@ export function createHost(
         }`,
       );
     }
-    return engine().createDocument(
+    engine().createDocument(
       defaultDisplayLinear,
       defaultOverflowVisible,
       enableCssSelector,

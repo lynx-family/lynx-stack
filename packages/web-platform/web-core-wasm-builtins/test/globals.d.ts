@@ -58,6 +58,4 @@ declare global {
   var __FlushElementTree: ElementPapi['__FlushElementTree'];
   var __InvokeUIMethod: ElementPapi['__InvokeUIMethod'];
   var __GetComputedStyleByKey: ElementPapi['__GetComputedStyleByKey'];
-  var __WebCoreWasmComputedStyleMap:
-    ElementPapi['__WebCoreWasmComputedStyleMap'];
 }
