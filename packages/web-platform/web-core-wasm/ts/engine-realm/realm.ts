@@ -36,7 +36,7 @@ import {
 } from '@lynx-js/web-core-wasm-builtins';
 import type { CardCalls, CardHost } from './card-host.js';
 import { compileAsyncFunction } from './compile.js';
-import type { RealmContext, RealmEntries } from './host/context.js';
+import type { EngineContext, RealmContext } from './host/context.js';
 import type { RealmHost } from './host/host.js';
 
 type Module = Readonly<Record<string, unknown>>;
@@ -84,10 +84,8 @@ export function createRealm(
     },
   );
 
-  context.entries = {
-    dispatchEvent: papi
-      .__WebCoreWasmDispatchEvent as RealmEntries['dispatchEvent'],
-  };
+  context.dispatchEvent = papi
+    .__WebCoreWasmDispatchEvent as EngineContext['dispatchEvent'];
 
   Object.assign(runtime.lynx, {
     module: (name: string): unknown => cardHost.mainThreadModule(name),

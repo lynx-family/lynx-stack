@@ -4,8 +4,8 @@
 //
 // The state the engine realm's host modules read: the card's `Engine`, the
 // page's base URL, the URLs of the containers installed so far, the bytes of the
-// bundle's custom sections, and the realm's own entry point the host calls (a
-// dispatch segment).
+// bundle's custom sections, and the realm's own entry point the host calls
+// (`dispatchEvent`).
 //
 // The program (`../index.ts`) fills it before it makes the realm
 // (`../realm.ts`), which hands over its entry point as it is made.
@@ -19,18 +19,14 @@ import type { Engine } from '../../engine/web_core_wasm.js';
 import { toMessageTime } from '../../shared/message-time.js';
 import type { CardHost } from '../card-host.js';
 
-/** The realm's exports the host calls into, by name. */
-export interface RealmEntries {
-  dispatchEvent(...args: unknown[]): number;
-}
-
 export interface EngineContext {
   engine: Engine | undefined;
   baseUrl: string;
   fetched: Set<string>;
   /** The bundle's `CustomSections` section: UTF-16 JSON text. */
   customSections: Uint8Array | undefined;
-  entries: RealmEntries | undefined;
+  /** The realm's own entry point, which it hands over as it is made. */
+  dispatchEvent(...args: unknown[]): number;
   timeOrigin: number;
   commitScheduled: boolean;
   engineEventsScheduled: boolean;
@@ -51,8 +47,6 @@ export interface RealmContext {
   context: EngineContext;
   /** The card's engine; throws before there is one and once the card is closed. */
   engine(): Engine;
-  /** The realm's entry points; throws before the realm is made. */
-  entries(): RealmEntries;
 }
 
 /** Makes the state of one card. */
@@ -64,7 +58,7 @@ export function createContext(
     baseUrl: '',
     fetched: new Set(),
     customSections: undefined,
-    entries: undefined,
+    dispatchEvent: () => 0,
     timeOrigin: performance.now(),
     commitScheduled: false,
     engineEventsScheduled: false,
@@ -81,14 +75,5 @@ export function createContext(
     return context.engine;
   }
 
-  function entries(): RealmEntries {
-    if (context.entries === undefined) {
-      throw new Error(
-        'the host called the realm before its built-ins were evaluated',
-      );
-    }
-    return context.entries;
-  }
-
-  return { context, engine, entries };
+  return { context, engine };
 }

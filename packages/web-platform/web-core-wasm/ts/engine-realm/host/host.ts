@@ -85,12 +85,8 @@ function keyframeObjects(
 
 /** The host of one card: what the built-ins call, and the entries the card's program makes into the realm. */
 export interface RealmHost extends WebCoreWasmNative {
-  /** Runs one entry into the realm, whose exception is the caller's, and schedules the commit. */
-  call<T>(run: () => T): T;
-  /** Runs one entry into the realm and reports what it threw. */
+  /** Runs one entry into the realm, reports what it threw and schedules the commit. */
   enter<T>(run: () => T): T | undefined;
-  runDispatch(): void;
-  scheduleCommit(): void;
   scheduleEngineEvents(): void;
   reportThrown(error: unknown): void;
   dispatchRouted(message: EventMessage): void;
@@ -106,7 +102,7 @@ export interface RealmHost extends WebCoreWasmNative {
 export function createHost(
   scope: object,
   cardHost: CardHost,
-  { context, engine, entries }: RealmContext,
+  { context, engine }: RealmContext,
 ): RealmHost {
   const { natives } = cardHost;
 
@@ -133,26 +129,17 @@ export function createHost(
     natives.queueTask(commit);
   }
 
-  /** Runs one entry into the realm, whose exception is the caller's, and schedules the commit. */
-  function call<T>(run: () => T): T {
+  /** Runs one entry into the realm, reports what it threw and schedules the commit. */
+  function enter<T>(run: () => T): T | undefined {
     engine().syncClock(engineTime());
     try {
       return run();
+    } catch (error) {
+      reportThrown(error);
+      return undefined;
     } finally {
       scheduleCommit();
     }
-  }
-
-  /** Runs one entry into the realm and reports what it threw. */
-  function enter<T>(run: () => T): T | undefined {
-    return call(() => {
-      try {
-        return run();
-      } catch (error) {
-        reportThrown(error);
-        return undefined;
-      }
-    });
   }
 
   /** Makes every call of the dispatch the engine has open on top, then closes it. */
@@ -164,7 +151,7 @@ export function createHost(
         if (call === undefined) break;
         let outcome: number | undefined;
         try {
-          outcome = entries().dispatchEvent(...(call as unknown[]));
+          outcome = context.dispatchEvent(...(call as unknown[]));
         } catch (error) {
           reportThrown(error);
         }
@@ -843,7 +830,6 @@ export function createHost(
     animateElement,
     attributeNames,
     background,
-    call,
     callElementMethod,
     cancelAnimation,
     cancelAnimationFrame,
@@ -891,8 +877,6 @@ export function createHost(
     reportScriptError,
     reportThrown,
     requestAnimationFrame,
-    runDispatch,
-    scheduleCommit,
     scheduleEngineEvents,
     scrollRelevanceSpan,
     setAttribute,
