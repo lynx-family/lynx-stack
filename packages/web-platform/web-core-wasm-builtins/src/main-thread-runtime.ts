@@ -50,18 +50,28 @@ function isElementPAPIName(name: string): boolean {
   return name.startsWith('__') && !name.startsWith('__WebCoreWasm');
 }
 
-/** What the runtime of a card is made over: the card's host, and the built-ins made before it. */
+/** What the page starts a card with. */
+export interface Startup {
+  /** The absolute URL of the card, which names its own container for chunks and style sheets. */
+  cardUrl: string;
+  initData: unknown;
+  globalProps: Record<string, unknown>;
+  /** The processor of the init data; empty for the default one. */
+  initialProcessor: string;
+}
+
+/** What the runtime of a card is made over: the card's host, the built-ins made before it, and what the page gave. */
 export interface MainThreadParts {
   host: WebCoreWasmNative;
   papi: ElementPapi;
   diagnostics: Diagnostics;
+  startup: Startup;
 }
 
 export type MainThreadRuntime = ReturnType<typeof createMainThreadRuntime>;
 
 /**
  * Makes the runtime of one card and assigns its names on the card's `scope`.
- * The host has the startup values by then.
  */
 export function createMainThreadRuntime(
   scope: Record<string, unknown>,
@@ -69,13 +79,11 @@ export function createMainThreadRuntime(
     host,
     papi,
     diagnostics,
+    startup,
   }: MainThreadParts,
 ) {
   const { reportError: _ReportError } = diagnostics;
   const {
-    initialProcessor: getInitialProcessor,
-    globalProps,
-    initData,
     customSections,
     loadModuleSync,
     hasStyleSheet,
@@ -255,19 +263,16 @@ export function createMainThreadRuntime(
     structuredClone: <T>(value: T) => T;
   };
 
-  /** The host's init data, which boot hands to `processData`; `{}` when it was given none, as in web-core. */
-  const __WebCoreWasmInitData: unknown = initData() ?? {};
   // The host's props, separate from the copy the script may mutate.
-  let hostGlobalProps = (globalProps() ?? {}) as Record<string, unknown>;
+  let hostGlobalProps = startup.globalProps;
   let __globalProps: Record<string, unknown> = {};
-  const initialProcessor = getInitialProcessor() ?? '';
   let jsDataProcessor = false;
 
   function __WebCoreWasmInitializeMTS(options: {
     systemInfo: Record<string, unknown>;
     enableJSDataProcessor: boolean;
   }) {
-    lynx.__initData = __WebCoreWasmInitData;
+    lynx.__initData = startup.initData;
     __globalProps = structuredClone(hostGlobalProps);
     lynx.__globalProps = __globalProps;
     SystemInfo = createSystemInfo(options.systemInfo);
@@ -277,7 +282,7 @@ export function createMainThreadRuntime(
   }
 
   function __WebCoreWasmProcessInitData(data: unknown) {
-    return __WebCoreWasmProcessData(data, initialProcessor);
+    return __WebCoreWasmProcessData(data, startup.initialProcessor);
   }
 
   /** What the card's `processData` makes of `data`, as in web-core, or `data` itself where the page has it processed in the background or the processor throws. */

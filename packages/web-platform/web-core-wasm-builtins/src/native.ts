@@ -466,16 +466,6 @@ export interface WebCoreWasmNative {
   clearTimeout(id?: number): void;
   clearInterval(id?: number): void;
   /**
-   * The init data the view was given, a copy of this realm's own, or
-   * `undefined` when it was given none. Answers once: the value is handed
-   * over, not kept.
-   */
-  initData(): unknown;
-  /** The view's global props, handed over like `initData`. */
-  globalProps(): unknown;
-  /** Initial processor name, handed over once as a plain string. */
-  initialProcessor(): string | undefined;
-  /**
    * The custom sections of the card's own bundle by name, `undefined` when it has
    * no such section. They are parsed at the first call, and every call answers the
    * same object.

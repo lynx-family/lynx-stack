@@ -14,5 +14,6 @@ export { createElementPapi } from './element-papi.js';
 export {
   createMainThreadRuntime,
   type MainThreadRuntime,
+  type Startup,
 } from './main-thread-runtime.js';
 export type { LoadedModuleSource, WebCoreWasmNative } from './native.js';
