@@ -3,7 +3,8 @@
 // LICENSE file in the root directory of this source tree.
 //
 // The listeners of the contexts a card reaches through `lynx`
-// (`lynx.getEngine()`, `lynx.getJSContext()`).
+// (`lynx.getEngine()`, `lynx.getNative()`, `lynx.getCoreContext()`,
+// `lynx.getJSContext()`).
 //
 // This is Lynx's `ContextProxy`: an event is a plain object with a `type`, a
 // listener is a function called with no receiver, and nothing propagates. The

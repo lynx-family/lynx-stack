@@ -28,9 +28,10 @@ import { createBundleFetches } from './bundle-fetch.js';
 import { createCrossThreadContext } from './cross-thread-context.js';
 import type { Diagnostics } from './diagnostics.js';
 import type { ElementPapi, ExposureRecord } from './element-papi.js';
-import { type EventTargets, hasEventListener } from './event-target.js';
+import type { EventTargets } from './event-target.js';
 import type { RealmFutures } from './future.js';
 import type { WebCoreWasmNative } from './native.js';
+import { createCoreContext, createHostContext } from './realm-contexts.js';
 import {
   sectionURL,
   styleSheetURL as sectionStyleSheetURL,
@@ -76,7 +77,7 @@ export function createMainThreadRuntime(
     futures,
   }: MainThreadParts,
 ) {
-  const { EventTarget, installExceptionReporter } = eventTargets;
+  const { installExceptionReporter } = eventTargets;
   const { cancelAnimationFrame, clearAnimationFrames, requestAnimationFrame } =
     animationFrames;
   const { reportError: _ReportError } = diagnostics;
@@ -84,6 +85,7 @@ export function createMainThreadRuntime(
     initialProcessor: getInitialProcessor,
     globalProps,
     initData,
+    customSections,
     loadModuleSync,
     hasStyleSheet,
     adoptStyleSheet,
@@ -106,25 +108,10 @@ export function createMainThreadRuntime(
     return undefined;
   }
 
-  function createContextSink() {
-    return {
-      postMessage: noop,
-      addEventListener: noop,
-      removeEventListener: noop,
-      dispatchEvent: function() {
-        // Lynx's ContextProxy result for an event suppressed before delivery.
-        return 3;
-      },
-    };
-  }
-
-  const coreContext = createContextSink();
+  const coreContext = createCoreContext(eventTargets);
   const jsContext = createCrossThreadContext(eventTargets);
-  const nativeContext = createContextSink();
-  // A plain EventTarget: per-listener isolation is EventTarget's own, and the
-  // reporter installed above is this realm's. Promise jobs a listener schedules
-  // are left to the existing outer checkpoint.
-  const engineContext = new EventTarget();
+  const nativeContext = createHostContext(eventTargets, 'NATIVECONTEXT');
+  const engineContext = createHostContext(eventTargets, 'ENGINECONTEXT');
 
   /**
    * The card URL: the view's `ViewSources::card_url` — a container page's
@@ -180,7 +167,7 @@ export function createMainThreadRuntime(
     return sectionURL(name, cardURL(bundleName));
   }
 
-  // `__DestroyLifetime` was dispatched: nothing is sent to the BTS any more.
+  // The card is disposed of: nothing is sent to the BTS any more.
   let disposed = false;
 
   /** The card's background thread, `undefined` once the card is being let go of. */
@@ -214,14 +201,16 @@ export function createMainThreadRuntime(
     else bts?.publishEvent(handlerName, event);
   }
 
-  engineContext.addEventListener('__DestroyLifetime', () => {
+  /**
+   * Lets go of this realm's card. The page then ends the BTS. The card's
+   * `__DestroyLifetime` listeners run first and can still tell the BTS
+   * something, as in web-core; a frame they ask for never comes.
+   */
+  function __WebCoreWasmDispose(): void {
+    nativeContext.dispatchEvent('__DestroyLifetime');
+    coreContext.dispose();
     disposed = true;
     clearAnimationFrames();
-  });
-
-  /** Lets go of this realm's card. The page then ends the BTS. */
-  function __WebCoreWasmDispose(): void {
-    engineContext.dispatchEvent({ type: '__DestroyLifetime' });
   }
 
   // ReactLynx's main-thread patch path marks `mtsRenderStart`/`mtsRenderEnd`
@@ -296,8 +285,8 @@ export function createMainThreadRuntime(
   /** Gives the card one step of the page: the listener of its engine context, or else the function of its scope, as in web-core. */
   function tellCard(type: string, hook: string, data: unknown[]): void {
     try {
-      if (hasEventListener(engineContext, type)) {
-        engineContext.dispatchEvent({ type, data });
+      if (engineContext.hasEventListener(type)) {
+        engineContext.dispatchEvent(type, data);
       } else {
         (scope[hook] as Function | undefined)?.call(scope, ...data);
       }
@@ -569,10 +558,14 @@ export function createMainThreadRuntime(
       return jsContext;
     },
     getNative: function() {
-      return nativeContext;
+      return nativeContext.source;
     },
     getEngine: function() {
-      return engineContext;
+      return engineContext.source;
+    },
+    /** The content of a custom section of the card's own bundle. */
+    getCustomSectionSync(key: string): unknown {
+      return customSections()?.[key]?.content;
     },
     /** What the CSS hot update of a card calls, as in web-core: the bundle has all the CSS of the entry, so `cssId` is not read. */
     getDevtool: function() {
