@@ -7,10 +7,10 @@
 // so far, the startup values the realm reads once, and the realm's own entry
 // points the host calls (a timer's callback, a frame, a dispatch segment).
 //
-// The program (`../index.ts`) fills it before it imports the realm
+// The program (`../index.ts`) fills it before it makes the realm
 // (`../realm.ts`), because the built-ins read the startup values while
-// they are evaluated; the realm module hands over its entry points as it
-// evaluates. Nothing here runs JavaScript of a card.
+// they are made; the realm hands over its entry points as it is made.
+// Nothing here runs JavaScript of a card.
 //
 // The engine's clock is the base of the times in messages
 // (`ts/shared/message-time.ts`): the events the page reports then need no
@@ -18,6 +18,7 @@
 
 import type { Engine } from '../../engine/web_core_wasm.js';
 import { toMessageTime } from '../../shared/message-time.ts';
+import type { CardHost } from '../card-host.ts';
 
 /** The realm's exports the host calls into, by name. */
 export interface RealmEntries {
@@ -50,43 +51,59 @@ export interface EngineContext {
   ended: boolean;
 }
 
-export const context: EngineContext = {
-  engine: undefined,
-  cardUrl: '',
-  baseUrl: '',
-  fetched: new Set(),
-  startup: {
-    initData: undefined,
-    globalProps: undefined,
-    initialProcessor: undefined,
-  },
-  entries: undefined,
-  timeOrigin: performance.now(),
-  commitScheduled: false,
-  engineEventsScheduled: false,
-  postFlush: () => {},
-  failed: false,
-  ended: false,
-};
-
 /** The engine's clock, in milliseconds. */
 export function engineTime(): number {
   return toMessageTime(performance.now());
 }
 
-export function engine(): Engine {
-  if (context.ended) throw cardHost.closed;
-  if (context.engine === undefined) {
-    throw new Error('the realm called the host before the engine exists');
-  }
-  return context.engine;
+/** The state of one card, and its two parts that are there only while the card runs. */
+export interface RealmContext {
+  context: EngineContext;
+  /** The card's engine; throws before there is one and once the card is closed. */
+  engine(): Engine;
+  /** The realm's entry points; throws before the realm is made. */
+  entries(): RealmEntries;
 }
 
-export function entries(): RealmEntries {
-  if (context.entries === undefined) {
-    throw new Error(
-      'the host called the realm before its built-ins were evaluated',
-    );
+/** Makes the state of one card. */
+export function createContext(
+  { closed }: Pick<CardHost, 'closed'>,
+): RealmContext {
+  const context: EngineContext = {
+    engine: undefined,
+    cardUrl: '',
+    baseUrl: '',
+    fetched: new Set(),
+    startup: {
+      initData: undefined,
+      globalProps: undefined,
+      initialProcessor: undefined,
+    },
+    entries: undefined,
+    timeOrigin: performance.now(),
+    commitScheduled: false,
+    engineEventsScheduled: false,
+    postFlush: () => {},
+    failed: false,
+    ended: false,
+  };
+
+  function engine(): Engine {
+    if (context.ended) throw closed;
+    if (context.engine === undefined) {
+      throw new Error('the realm called the host before the engine exists');
+    }
+    return context.engine;
   }
-  return context.entries;
+
+  function entries(): RealmEntries {
+    if (context.entries === undefined) {
+      throw new Error(
+        'the host called the realm before its built-ins were evaluated',
+      );
+    }
+    return context.entries;
+  }
+
+  return { context, engine, entries };
 }

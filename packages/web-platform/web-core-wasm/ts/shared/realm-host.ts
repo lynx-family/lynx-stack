@@ -2,14 +2,14 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The members of `web-core-wasm-internal:host` (`ts/builtins/native.d.ts`) that
-// need no engine: timers, the frame demand, URL resolution and the synchronous
-// load of a function body. `ts/engine-realm/host/host.ts` makes its exports of
-// them.
+// The members of a card's host (`ts/builtins/native.ts`) that need no engine:
+// timers, the frame demand, URL resolution and the synchronous load of a
+// function body. `ts/engine-realm/host/host.ts` makes its members of them, one
+// set per card.
 //
 // The timers, the frames, the queued tasks and the console are what the Worker
 // gave the card (`ts/engine-realm/card-host.ts`), and not the functions of the
-// card's global object: `web-core-wasm:timers` replaces the `setTimeout` family
+// card's global object: `timers.ts` replaces the `setTimeout` family
 // there with its own, written over this host's `setTimer`. They end with the
 // card. A commit after an entry and a future's settle each wait for one queued
 // task, not for a timer, which HTML would clamp inside a card's `setInterval`.
@@ -17,13 +17,10 @@
 // A synchronous load is answered from the function bodies the realm's side
 // already holds (no thread waits on another), and
 // a body is compiled over the parameter list the realm names (`compile`), named
-// by its URL through `sourceURL` so a stack frame shows it. An engine name
-// answers the built-in's namespace.
+// by its URL through `sourceURL` so a stack frame shows it.
 
-const { natives } = cardHost;
-
-/** A built-in module's namespace, by its engine name. */
-export type Namespaces = ReadonlyMap<string, Record<string, unknown>>;
+import type { LoadedModuleSource } from '../builtins/native.ts';
+import type { Natives } from '../engine-realm/card-host.ts';
 
 export interface Timers {
   setTimer(delay: number, repeats: boolean): number;
@@ -34,7 +31,10 @@ export interface Timers {
  * The timer pair over the card's timers, calling `fire` with the id when
  * one fires. The browser applies HTML's `long` conversion and nesting clamp.
  */
-export function createTimers(fire: (id: number) => void): Timers {
+export function createTimers(
+  natives: Pick<Natives, 'clearTimeout' | 'setInterval' | 'setTimeout'>,
+  fire: (id: number) => void,
+): Timers {
   return {
     setTimer(delay: number, repeats: boolean): number {
       let id = 0;
@@ -58,6 +58,7 @@ export function createTimers(fire: (id: number) => void): Timers {
  * frame's time.
  */
 export function createFrameDemand(
+  natives: Pick<Natives, 'cancelAnimationFrame' | 'requestAnimationFrame'>,
   begin: (milliseconds: number) => void,
 ): (pending: boolean) => void {
   let frame: number | undefined;
@@ -94,7 +95,6 @@ export type CompileBody = (parameters: string, body: string) => unknown;
 /** What one realm's module loads are answered from. */
 export interface ModuleSources {
   compile: CompileBody;
-  namespaces: Namespaces;
   /** The page's base URL, which a relative URL resolves against. */
   base(): string;
   /** The function body an installed container has at an absolute URL. */
@@ -102,8 +102,7 @@ export interface ModuleSources {
 }
 
 /**
- * `loadModuleSync` over what the realm's side holds: a built-in by its engine
- * name, else the function body at `url`,
+ * `loadModuleSync` over what the realm's side holds: the function body at `url`,
  * compiled with `parameters`, or parsed when the URL that answered names a
  * JSON file.
  */
@@ -112,8 +111,6 @@ export function loadModuleSync(
   parameters: string,
   sources: ModuleSources,
 ): LoadedModuleSource {
-  const namespace = sources.namespaces.get(url);
-  if (namespace !== undefined) return { url, kind: 'module', value: namespace };
   const resolved = resolveUrl(url, sources.base());
   const text = sources.body(resolved);
   if (text === undefined) {
@@ -129,50 +126,6 @@ export function loadModuleSync(
     `${text}\n//# sourceURL=${resolved}`,
   );
   return { url: resolved, kind: 'commonjs', value };
-}
-
-/**
- * The namespace of a bundle (`web-core-wasm:main-thread`): every export of its
- * modules, read through on each access, as a live import reads it.
- */
-export function bundleNamespace(
-  names: readonly string[],
-  namespaces: Namespaces,
-): Record<string, unknown> {
-  const merged: Record<string, unknown> = Object.create(null) as Record<
-    string,
-    unknown
-  >;
-  for (const name of names) {
-    const namespace = namespaces.get(name);
-    if (namespace === undefined) continue;
-    for (const key of Object.keys(namespace)) {
-      if (Object.hasOwn(merged, key)) continue;
-      Object.defineProperty(merged, key, {
-        enumerable: true,
-        get: () => namespace[key],
-      });
-    }
-  }
-  return merged;
-}
-
-/** The built-ins of one card program, by engine name, bundle names included. */
-export function namespacesOf(
-  modules: Readonly<Record<string, Record<string, unknown>>>,
-  bundles: Readonly<Record<string, readonly string[]>>,
-  hostModules: Readonly<Record<string, Record<string, unknown>>>,
-): Map<string, Record<string, unknown>> {
-  const namespaces = new Map<string, Record<string, unknown>>(
-    Object.entries(modules),
-  );
-  for (const [name, members] of Object.entries(bundles)) {
-    namespaces.set(name, bundleNamespace(members, namespaces));
-  }
-  for (const [name, members] of Object.entries(hostModules)) {
-    namespaces.set(name, members);
-  }
-  return namespaces;
 }
 
 /** What a future settles to: a value, or a failure's text. */
@@ -192,8 +145,9 @@ export interface Futures {
 }
 
 /**
- * The realm's `web-core-wasm:future` table, over the contract of `ts/builtins/future.ts`: a future is waited on or converted, an id is taken once,
- * and a delivery is a later task of its own (`Natives.queueTask`) that calls
+ * The realm's table of futures, over the contract of `ts/builtins/future.ts`: a
+ * future is waited on or converted, an id is taken once, and a delivery is a
+ * later task of its own (`Natives.queueTask`) that calls
  * `settle` (`__WebCoreWasmSettleFuture`).
  *
  * The one difference: `waitFuture` answers at once, `true` for a settled
@@ -203,6 +157,7 @@ export interface Futures {
  * after any timeout, and a later `wait` or `then` answers from it.
  */
 export function createFutures(
+  natives: Pick<Natives, 'queueTask'>,
   settle: (id: number, rejected: boolean, value: unknown) => void,
 ): Futures {
   /** Each live future: its outcome, `'pending'`, or `'converted'` when a Promise waits for it. */

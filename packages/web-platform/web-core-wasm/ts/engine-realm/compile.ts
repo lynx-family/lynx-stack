@@ -6,8 +6,7 @@
 //
 // The cards of a page share the Worker's global object, so a card's body is
 // compiled inside a `with` of the object that stands for the
-// card's global object (`ts/engine-worker/scope.ts`): the program's
-// `globalThis`. A `with` needs a sloppy function around it, which `Function`
+// card's global object (`ts/engine-worker/scope.ts`). A `with` needs a sloppy function around it, which `Function`
 // makes; the card's own function is strict by the directive its body begins
 // with (`src/bundle/function_body.rs`), so a name the card assigns must exist,
 // on the scope or on the Worker's global.
@@ -20,12 +19,15 @@
 
 import type { CompileBody } from '../shared/realm-host.ts';
 
-export const compileFunction: CompileBody = (parameters, body) =>
-  // eslint-disable-next-line @typescript-eslint/no-implied-eval, @typescript-eslint/no-unsafe-call
-  new Function(
-    '__WebCoreWasmScope',
-    `with (__WebCoreWasmScope) return function (${parameters}) {${body}\n}`,
-  )(globalThis);
+/** Compiles over the `scope` of one card. */
+export function createCompileFunction(scope: object): CompileBody {
+  return (parameters, body) =>
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval, @typescript-eslint/no-unsafe-call
+    new Function(
+      '__WebCoreWasmScope',
+      `with (__WebCoreWasmScope) return function (${parameters}) {${body}\n}`,
+    )(scope);
+}
 
 const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor as new(
   parameters: string,

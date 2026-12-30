@@ -2,17 +2,23 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// `web-core-wasm:diagnostics` of the main-thread script realm, in place of the module of
-// that name in `ts/builtins`, whose `console` joins its arguments into one
-// string because its host member takes text. The card's `console` is that of the
-// Worker its script runs in, so an argument reaches it as the value the card
-// passed.
+// The diagnostics of the main-thread script realm. The `console` of
+// `ts/builtins/diagnostics.ts` joins its arguments into one string because its
+// host member takes text. The card's `console` is that of the Worker its script
+// runs in, so an argument reaches it as the value the card passed.
 //
-// The rest of the module is the shared one's.
+// `reportError` is the built-in's.
 
-import { printable, reportError } from 'web-core-wasm:diagnostics';
+import {
+  createDiagnostics,
+  type Diagnostics,
+} from '../builtins/diagnostics.ts';
+import type { WebCoreWasmNative } from '../builtins/native.ts';
 
-export { printable, reportError };
-
-/** The Worker's console, which the built-ins and every card body read at the call. */
-export const console: Console = cardHost.natives.console;
+/** `console` is the Worker's, which the built-ins and every card body read at the call. */
+export function createWorkerDiagnostics(
+  host: Pick<WebCoreWasmNative, 'logScriptMessage' | 'reportScriptError'>,
+  console: Console,
+): { reportError: Diagnostics['reportError']; console: Console } {
+  return { reportError: createDiagnostics(host).reportError, console };
+}

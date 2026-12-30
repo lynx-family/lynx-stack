@@ -14,42 +14,60 @@
 // with an `i18nResourceMissed` event.
 
 import type { I18nResource, I18nResourceOptions } from '../runtime/protocol.ts';
-
-let resources: I18nResource[] = [];
+import type { CardHost } from './card-host.ts';
 
 function keyOf(options: I18nResourceOptions): string {
   return `${options.locale}_${options.channel}_${String(options.fallback_url)}`;
 }
 
-function matching(
-  among: I18nResource[],
-  options: I18nResourceOptions,
-): unknown {
-  const key = keyOf(options);
-  const resource = among.find((each) => keyOf(each.options) === key)?.resource;
-  cardHost.background().dispatchI18nResource(resource);
-  return resource;
+export interface I18n {
+  /** Keeps the page's resources and defines the global the card calls. */
+  installI18n(initial: I18nResource[]): void;
+  /** `updateI18nResources` of the element: `options` is looked up in what was added. */
+  updateI18nResources(
+    added: I18nResource[],
+    options: I18nResourceOptions,
+  ): void;
 }
 
-/** Keeps the page's resources and defines the global the card calls. */
-export function installI18n(initial: I18nResource[]): void {
-  resources = initial;
-  Object.assign(globalThis, {
-    _I18nResourceTranslation(options: I18nResourceOptions): unknown {
-      const resource = matching(resources, options);
-      if (resource === undefined) {
-        cardHost.post({ type: 'i18nResourceMissed', options });
-      }
-      return resource;
-    },
-  });
-}
+/** Makes the i18n resources of one card, whose global is defined on `scope`. */
+export function createI18n(
+  scope: object,
+  cardHost: Pick<CardHost, 'background' | 'post'>,
+): I18n {
+  let resources: I18nResource[] = [];
 
-/** `updateI18nResources` of the element: `options` is looked up in what was added. */
-export function updateI18nResources(
-  added: I18nResource[],
-  options: I18nResourceOptions,
-): void {
-  resources = resources.concat(added);
-  matching(added, options);
+  function matching(
+    among: I18nResource[],
+    options: I18nResourceOptions,
+  ): unknown {
+    const key = keyOf(options);
+    const resource = among.find((each) => keyOf(each.options) === key)
+      ?.resource;
+    cardHost.background().dispatchI18nResource(resource);
+    return resource;
+  }
+
+  function installI18n(initial: I18nResource[]): void {
+    resources = initial;
+    Object.assign(scope, {
+      _I18nResourceTranslation(options: I18nResourceOptions): unknown {
+        const resource = matching(resources, options);
+        if (resource === undefined) {
+          cardHost.post({ type: 'i18nResourceMissed', options });
+        }
+        return resource;
+      },
+    });
+  }
+
+  function updateI18nResources(
+    added: I18nResource[],
+    options: I18nResourceOptions,
+  ): void {
+    resources = resources.concat(added);
+    matching(added, options);
+  }
+
+  return { installI18n, updateI18nResources };
 }
