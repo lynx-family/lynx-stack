@@ -36,8 +36,12 @@
 // Misuse is not checked: a value that is no handle has no node id, and the call
 // fails at the host.
 
-import { domError } from './event-target.js';
-import type { WebCoreWasmNative } from './native.js';
+import type {
+  AnimationKeyframe,
+  AnimationTiming,
+  ElementAnimation,
+  WebCoreWasmNative,
+} from './native.js';
 import { splitRecord } from './record.js';
 
 /**
@@ -466,15 +470,6 @@ const ANIMATION_PAUSE = 2;
 const ANIMATION_CANCEL = 3;
 const ANIMATION_FINISH = 4;
 
-type EffectTimingArguments = [
-  duration: number,
-  delay: number,
-  iterations: number,
-  direction: string,
-  fill: string,
-  easing: string,
-];
-
 /**
  * The keyframes of a property-indexed object (`{opacity: [0, 1]}`), as
  * web-animations-1 processes one: the values of each property are spaced evenly
@@ -504,58 +499,56 @@ function indexedKeyframes(
 
 /**
  * The `keyframes` argument of `Element.animate()`, an iterable of keyframes, a
- * property-indexed object or nothing, as the host takes it: per keyframe its
- * offset (a number, or `null`), its easing (a string, or `null`), the count of
- * its property pairs and the pairs, each value `String`-converted. Which
- * property names count, how `null` offsets are computed, and the `TypeError` for
- * offsets out of order or outside `[0, 1]` are the host's
- * (`Document::check_animation`).
+ * property-indexed object or nothing, as a list of keyframes whose values are
+ * converted. Which property names count, how absent offsets are computed, and
+ * the `TypeError` for offsets out of order or outside `[0, 1]` are the host's.
  */
-function keyframeArguments(
+function keyframeList(
   keyframes: Iterable<Record<string, unknown>> | Record<string, unknown> = [],
-): (number | string | null)[] {
-  const flat: (number | string | null)[] = [];
-  for (
-    const keyframe of Symbol.iterator in keyframes
-      ? keyframes as Iterable<Record<string, unknown>>
-      : indexedKeyframes(keyframes)
-  ) {
-    const { offset, easing, composite: _, ...properties } = keyframe ?? {};
-    const pairs = Object.entries(properties);
-    flat.push(
-      offset === undefined || offset === null ? null : Number(offset),
-      easing === undefined || easing === null ? null : String(easing),
-      pairs.length,
-    );
-    for (const [name, value] of pairs) flat.push(name, String(value));
-  }
-  return flat;
+): AnimationKeyframe[] {
+  const list = Symbol.iterator in keyframes
+    ? [...keyframes as Iterable<Record<string, unknown>>]
+    : indexedKeyframes(keyframes);
+  return list.map((given) => {
+    const { offset, easing, composite: _, ...properties } = given ?? {};
+    const keyframe: AnimationKeyframe = {};
+    if (offset !== undefined && offset !== null) {
+      keyframe['offset'] = Number(offset);
+    }
+    if (easing !== undefined && easing !== null) {
+      keyframe['easing'] = String(easing);
+    }
+    for (const [name, value] of Object.entries(properties)) {
+      keyframe[name] = String(value);
+    }
+    return keyframe;
+  });
 }
 
 /**
- * The timing the host reads, from the `options` of `__ElementAnimate`: the names
- * web-core's `mapTimingOptions` reads, the CSS-shaped `iterationCount`, `fillMode`
- * and `timingFunction` with `duration`, `delay` and `direction`, over the defaults
- * of `Element.animate()`. Every other name, `iterations` and `easing` among them,
- * is not read, as web-core reads none. A number that is none is NaN, which the
- * host refuses as web-animations-1 does.
+ * The timing of `Element.animate()`, from the `options` of `__ElementAnimate`:
+ * the names web-core's `mapTimingOptions` reads, the CSS-shaped `iterationCount`,
+ * `fillMode` and `timingFunction` with `duration`, `delay` and `direction`, over
+ * the defaults of the standard. Every other name, `iterations` and `easing` among
+ * them, is not read, as web-core reads none. A number that is none is NaN, which
+ * the host refuses as web-animations-1 does.
  */
-function effectTimingArguments(options: unknown): EffectTimingArguments {
+function effectTiming(options: unknown): AnimationTiming {
   const source = (options || {}) as Record<string, unknown>;
   const { direction = 'normal', fillMode = 'auto', timingFunction = 'linear' } =
     source;
   const numberOf = (name: string, absent: number) =>
     name in source ? Number(source[name]) : absent;
-  return [
-    numberOf('duration', 0),
-    numberOf('delay', 0),
-    source['iterationCount'] === 'infinite'
+  return {
+    duration: numberOf('duration', 0),
+    delay: numberOf('delay', 0),
+    iterations: source['iterationCount'] === 'infinite'
       ? Infinity
       : numberOf('iterationCount', 1),
-    String(direction),
-    String(fillMode),
-    String(timingFunction),
-  ];
+    direction: String(direction),
+    fill: String(fillMode),
+    easing: String(timingFunction),
+  };
 }
 
 /** The mode bits of a call for a segment, and those of its answer, as the host has them. */
@@ -1059,7 +1052,6 @@ export type ElementHost = Pick<
   | 'attributeNames'
   | 'background'
   | 'callElementMethod'
-  | 'cancelAnimation'
   | 'childElementIds'
   | 'childIndex'
   | 'createDocument'
@@ -1068,7 +1060,6 @@ export type ElementHost = Pick<
   | 'createPlaceholders'
   | 'createRawText'
   | 'dropElement'
-  | 'finishAnimation'
   | 'flushElementTree'
   | 'getAttribute'
   | 'getComputedStyleMap'
@@ -1076,9 +1067,6 @@ export type ElementHost = Pick<
   | 'listenerClosed'
   | 'listenerOpened'
   | 'parentNode'
-  | 'pauseAnimation'
-  | 'playAnimation'
-  | 'releaseAnimation'
   | 'releaseElement'
   | 'removeAttribute'
   | 'removeElement'
@@ -1102,7 +1090,6 @@ export function createElementPapi(scope: object, host: ElementHost) {
     attributeNames,
     background,
     callElementMethod,
-    cancelAnimation,
     childElementIds,
     childIndex,
     createDocument,
@@ -1111,7 +1098,6 @@ export function createElementPapi(scope: object, host: ElementHost) {
     createPlaceholders,
     createRawText,
     dropElement,
-    finishAnimation,
     flushElementTree,
     getAttribute,
     getComputedStyleMap,
@@ -1119,9 +1105,6 @@ export function createElementPapi(scope: object, host: ElementHost) {
     listenerClosed,
     listenerOpened,
     parentNode,
-    pauseAnimation,
-    playAnimation,
-    releaseAnimation,
     releaseElement,
     removeAttribute,
     removeElement,
@@ -2822,69 +2805,53 @@ export function createElementPapi(scope: object, host: ElementHost) {
     return undefined;
   }
 
-  /**
-   * The animations `__ElementAnimate` started, by the name it was given. It
-   * holds the host's animation id, never a handle, so it keeps no element
-   * alive.
-   */
-  const mainThreadAnimations = new Map<unknown, number>();
+  /** The animations `__ElementAnimate` started, by the name it was given. */
+  const animations = new Map<unknown, ElementAnimation>();
 
   /**
    * web-core's `__ElementAnimate` (`createElementAPI.ts`), as ReactLynx's worklet
    * `Animation` calls it: `args` is `[operation, name, keyframes?, options?]`.
-   * START cancels the
-   * animation the name already files and starts a new one,
-   * `Element.animate(keyframes, options)` on the document timeline; PLAY,
-   * PAUSE, CANCEL and FINISH act on the one the name files, and CANCEL and
-   * FINISH let go of the name, after which the host is told the id is no
-   * longer held. A natural finish keeps the name, so a PLAY runs the
-   * animation again. A name that files nothing does nothing.
-   *
-   * It throws what the standard throws: the `TypeError` of keyframes or
-   * timing `Element.animate()` refuses, and the `InvalidStateError` of
-   * finishing an animation that repeats forever. Nothing here waits or
-   * flushes; the animation starts at the next style flush.
+   * START cancels the animation the name already files and starts a new one, PLAY,
+   * PAUSE, CANCEL and FINISH act on the one the name files, and CANCEL and FINISH
+   * let go of the name. A natural finish keeps it, so a PLAY runs the animation
+   * again. A name that files nothing does nothing. What the standard throws is
+   * the host's to throw.
    */
   function __ElementAnimate(element: unknown, args: unknown): undefined {
     const [operation, name, keyframes, options] = args as [
       number,
       unknown,
-      Parameters<typeof keyframeArguments>[0] | null,
+      Parameters<typeof keyframeList>[0] | null,
       unknown,
     ];
-    const animations = mainThreadAnimations;
     const current = animations.get(name);
     switch (operation) {
-      case ANIMATION_START: {
-        if (current !== undefined) cancelAnimation(current);
+      case ANIMATION_START:
+        current?.cancel();
         animations.delete(name);
-        const answer = animateElement(
-          nodeIdOf(element),
-          ...effectTimingArguments(options),
-          ...keyframeArguments(keyframes ?? undefined),
+        animations.set(
+          name,
+          animateElement(
+            nodeIdOf(element),
+            keyframeList(keyframes ?? undefined),
+            effectTiming(options),
+          ),
         );
-        if (typeof answer === 'string') throw new TypeError(answer);
-        animations.set(name, answer);
         break;
-      }
       case ANIMATION_PLAY:
-        if (current !== undefined) playAnimation(current);
+        current?.play();
         break;
       case ANIMATION_PAUSE:
-        if (current !== undefined) pauseAnimation(current);
+        current?.pause();
         break;
       case ANIMATION_CANCEL:
-        if (current !== undefined) cancelAnimation(current);
+        current?.cancel();
         animations.delete(name);
         break;
-      case ANIMATION_FINISH: {
-        if (current === undefined) break;
-        const refusal = finishAnimation(current);
-        if (refusal !== undefined) throw domError('InvalidStateError', refusal);
-        releaseAnimation(current);
+      case ANIMATION_FINISH:
+        current?.finish();
         animations.delete(name);
         break;
-      }
     }
     return undefined;
   }

@@ -6,6 +6,31 @@
 // this package (`@lynx-js/web-core-wasm`) makes it. Its error texts and the
 // boot text name it `web-core-wasm-internal:host`.
 
+/** One keyframe: its `offset` and `easing` where the card gave them, and its properties. */
+export type AnimationKeyframe = Record<string, string | number>;
+
+/** The timing dictionary of `Element.animate()`, every member converted. */
+export interface AnimationTiming {
+  duration: number;
+  delay: number;
+  iterations: number;
+  direction: string;
+  fill: string;
+  easing: string;
+}
+
+/**
+ * What a card does with an animation it started. Nothing is called after
+ * `cancel`, nor after a `finish` that did not throw.
+ */
+export interface ElementAnimation {
+  play(): void;
+  pause(): void;
+  cancel(): void;
+  /** Throws the `InvalidStateError` of the standard for an animation that repeats forever. */
+  finish(): void;
+}
+
 /**
  * The members of the host. They speak DOM vocabulary over numeric `NodeId`s and
  * own the document and style/layout commit; misuse crashes at this boundary
@@ -243,51 +268,16 @@ export interface WebCoreWasmNative {
     params: string,
   ): string | number | Promise<{ code: number; data: unknown }>;
   /**
-   * web-animations-1's `Element.animate()` over the element, with the
-   * timing dictionary already converted: `duration`, `delay` and
-   * `iterations` in milliseconds and counts, `direction` a
-   * `PlaybackDirection` and `fill` a `FillMode` value, `easing` an
-   * `<easing-function>`. Each keyframe follows as its offset (a number, or
-   * `null`), its easing (a string, or `null`), the count of its property
-   * pairs, and the pairs: an IDL attribute name (`backgroundColor`) and its
-   * value, both strings.
-   *
-   * Answers the animation's id, or the message of the `TypeError` the
-   * standard throws for the call. The animation starts at the next style
-   * flush and runs on the document timeline; nothing here flushes.
+   * web-animations-1's `Element.animate()` over the element. The keyframes name
+   * their properties by IDL attribute (`backgroundColor`). It throws the
+   * `TypeError` the standard throws for the call, and flushes nothing: the
+   * animation starts at the next style flush, on the document timeline.
    */
   animateElement(
     nodeId: number,
-    duration: number,
-    delay: number,
-    iterations: number,
-    direction: string,
-    fill: string,
-    easing: string,
-    ...keyframes: (number | string | null)[]
-  ): number | string;
-  /**
-   * `Animation.play()`: a finished animation runs again from its start. An
-   * id that names no animation does nothing.
-   */
-  playAnimation(id: number): void;
-  /** `Animation.pause()`. */
-  pauseAnimation(id: number): void;
-  /** `Animation.cancel()`: the id names nothing afterwards. */
-  cancelAnimation(id: number): void;
-  /**
-   * `Animation.finish()`. Answers the message of the `InvalidStateError` the
-   * standard throws for an animation that repeats forever.
-   */
-  finishAnimation(id: number): string | undefined;
-  /**
-   * The caller no longer holds the id, as script that drops its last
-   * reference to an `Animation`: the id names nothing afterwards, and the
-   * animation goes once it no longer contributes to the element's style (at
-   * once when it has finished without a fill or been replaced; a running or
-   * filling one keeps its effect until then).
-   */
-  releaseAnimation(id: number): void;
+    keyframes: AnimationKeyframe[],
+    timing: AnimationTiming,
+  ): ElementAnimation;
   /**
    * The element's computed style as one record payload: a flat sequence of
    * `<utf16Length>:<text>` fields, name then value, two per property.

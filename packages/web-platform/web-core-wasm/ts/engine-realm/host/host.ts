@@ -33,7 +33,6 @@ import type {
   WebCoreWasmNative,
 } from '@lynx-js/web-core-wasm-builtins';
 import type {
-  AnimationKeyframe,
   BundleSections,
   CardRequests,
   ControlAnimationMessage,
@@ -61,25 +60,6 @@ function unpackIds(packed: Uint8Array): number[] {
 /** web-core's `ErrorCode.SUCCESS` and `ErrorCode.NODE_NOT_FOUND`. */
 const SUCCESS = 0;
 const NODE_NOT_FOUND = 2;
-
-/** The contract's flat keyframe list (offset, easing, pair count, pairs) as the Web Animations API takes it. */
-function keyframeObjects(
-  flat: (number | string | null)[],
-): AnimationKeyframe[] {
-  const keyframes: AnimationKeyframe[] = [];
-  for (let at = 0; at < flat.length;) {
-    const [offset, easing, pairs] = flat.slice(at, at + 3);
-    at += 3;
-    const keyframe: AnimationKeyframe = {};
-    if (offset !== null && offset !== undefined) keyframe['offset'] = offset;
-    if (easing !== null && easing !== undefined) keyframe['easing'] = easing;
-    for (const end = at + Number(pairs) * 2; at < end; at += 2) {
-      keyframe[String(flat[at])] = String(flat[at + 1]);
-    }
-    keyframes.push(keyframe);
-  }
-  return keyframes;
-}
 
 /** The host of one card: what the built-ins call, and the entries the card's program makes into the realm. */
 export interface RealmHost extends WebCoreWasmNative {
@@ -530,29 +510,20 @@ export function createHost(
     }
   }
 
-  /** The timing `finishAnimation` answers from, of every animation the realm holds, by the id it was given. */
-  const animations = new Map<
-    number,
-    { duration: number; iterations: number }
-  >();
   let nextAnimation = 1;
 
   /**
    * The browser animates the element the main thread draws. The engine checks
-   * the call first, so a refusal is answered here with the engine's text,
-   * and what the realm changed before the call is flushed, so the element
-   * exists. A node that is drawn nowhere gets an id that names nothing there.
+   * the call first, so a refusal is thrown here with the engine's text, and what
+   * the realm changed before the call is flushed, so the element exists. For a
+   * node that is drawn nowhere the later messages name nothing there.
    */
-  function animateElement(
-    nodeId: number,
-    duration: number,
-    delay: number,
-    iterations: number,
-    direction: string,
-    fill: string,
-    easing: string,
-    ...keyframes: (number | string | null)[]
-  ): number | string {
+  const animateElement: WebCoreWasmNative['animateElement'] = (
+    nodeId,
+    keyframes,
+    timing,
+  ) => {
+    const { duration, delay, iterations, direction, fill, easing } = timing;
     const refusal = engine().checkAnimation([
       nodeId,
       duration,
@@ -561,61 +532,39 @@ export function createHost(
       direction,
       fill,
       easing,
-      ...keyframes,
+      // Per keyframe: offset, easing, the number of its properties and those.
+      ...keyframes.flatMap(({ offset = null, easing = null, ...rest }) => [
+        offset,
+        easing,
+        Object.keys(rest).length,
+        ...Object.entries(rest).flat(),
+      ]),
     ]);
-    if (refusal !== undefined) return refusal;
+    if (refusal !== undefined) throw new TypeError(refusal);
     flushNow();
     const target = engine().wireId(nodeId);
     const id = nextAnimation;
     nextAnimation += 1;
-    animations.set(id, { duration, iterations });
     if (target !== undefined) {
-      const timing = { duration, delay, iterations, direction, fill, easing };
-      cardHost.post({
-        type: 'animate',
-        id,
-        target,
-        keyframes: keyframeObjects(keyframes),
-        timing,
-      });
+      cardHost.post({ type: 'animate', id, target, keyframes, timing });
     }
-    return id;
-  }
-
-  function controlAnimation(
-    id: number,
-    operation: ControlAnimationMessage['operation'],
-  ): void {
-    if (!animations.has(id)) return;
-    if (operation === 'cancel' || operation === 'release') {
-      animations.delete(id);
-    }
-    cardHost.post({ type: 'controlAnimation', id, operation });
-  }
-
-  function playAnimation(id: number): void {
-    controlAnimation(id, 'play');
-  }
-
-  function pauseAnimation(id: number): void {
-    controlAnimation(id, 'pause');
-  }
-
-  function cancelAnimation(id: number): void {
-    controlAnimation(id, 'cancel');
-  }
-
-  function finishAnimation(id: number): string | undefined {
-    const timing = animations.get(id);
-    if (timing === undefined) return undefined;
-    const refusal = cardHost.checkFinish(timing.duration, timing.iterations);
-    if (refusal === undefined) controlAnimation(id, 'finish');
-    return refusal;
-  }
-
-  function releaseAnimation(id: number): void {
-    controlAnimation(id, 'release');
-  }
+    const control = (operation: ControlAnimationMessage['operation']) => {
+      cardHost.post({ type: 'controlAnimation', id, operation });
+    };
+    return {
+      play: () => control('play'),
+      pause: () => control('pause'),
+      cancel: () => control('cancel'),
+      finish() {
+        const endless = cardHost.checkFinish(duration, iterations);
+        if (endless !== undefined) {
+          throw new DOMException(endless, 'InvalidStateError');
+        }
+        control('finish');
+        control('release');
+      },
+    };
+  };
 
   function getComputedStyleMap(
     nodeId: number,
@@ -807,7 +756,6 @@ export function createHost(
     attributeNames,
     background,
     callElementMethod,
-    cancelAnimation,
     cancelAnimationFrame,
     childElementIds,
     childIndex,
@@ -825,7 +773,6 @@ export function createHost(
     elementRectAnswered,
     enter,
     fetchResource,
-    finishAnimation,
     flushElementTree,
     getAttribute,
     getComputedStyleMap,
@@ -838,10 +785,7 @@ export function createHost(
     loadModuleSync,
     methodAnswered,
     parentNode,
-    pauseAnimation,
-    playAnimation,
     queryElementIds,
-    releaseAnimation,
     releaseElement,
     removeAttribute,
     removeElement,
