@@ -160,6 +160,12 @@ test('a card starts in the engine\'s Worker, in a page that is not cross-origin 
   expect(
     await page.evaluate(() => [crossOriginIsolated, typeof SharedArrayBuffer]),
   ).toEqual([false, 'undefined']);
+  expect(
+    await engine.worker.evaluate(() => [
+      crossOriginIsolated,
+      typeof SharedArrayBuffer,
+    ]),
+  ).toEqual([false, 'undefined']);
   await settle(page, engine, view);
   expect(
     await page.evaluate(() =>

@@ -1,0 +1,35 @@
+.box {
+  width: 200px;
+  height: 200px;
+  background-color: rgb(0, 128, 0);
+}
+
+.child {
+  width: 50px;
+  height: 50px;
+}
+
+.paint {
+  border: 10px solid red;
+  background-image: linear-gradient(red, blue);
+  background-attachment: fixed;
+  border-image-source: linear-gradient(red, blue);
+  border-image-slice: 30% fill;
+  border-image-width: 1 2px 3% auto;
+  border-image-outset: 1 2px;
+  border-image-repeat: round space;
+  mask-image:
+    url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="),
+    linear-gradient(black, black);
+  mask-position: right 5px bottom 3px, 10px 20%;
+  mask-size: cover, 100px auto;
+  mask-repeat: no-repeat, repeat-x;
+  mask-clip: content-box, padding-box;
+  mask-origin: padding-box, content-box;
+  mask-composite: exclude, intersect;
+  mask-mode: alpha, luminance;
+  object-position: right 5px top 3px;
+  image-rendering: pixelated;
+  paint-order: stroke markers;
+  transform-box: fill-box;
+}

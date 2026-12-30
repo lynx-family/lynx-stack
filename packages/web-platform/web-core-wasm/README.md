@@ -90,8 +90,8 @@ where Playwright's own browsers are not installed.
   `shell-project/webCoreWasmMiddleware.ts`.
 - **This runtime alone.** Its specs are in `tests/web-core-wasm/`, which only this
   project runs. They assert values and no images. `support/card.ts` shows a card
-  written in the spec, and `support/engine-tap.ts` has the fixture that reads the
-  engine's Worker.
+  written in the spec, `support/card-view.ts` a compiled one, and
+  `support/engine-tap.ts` has the fixture that reads the engine's Worker.
 - **Expected images.** They are Linux's, and CI compares them; on another system
   there are none, so a local run uses `--ignore-snapshots`. The project is
   compared with the images web-core draws in the project `chromium`. The images on
