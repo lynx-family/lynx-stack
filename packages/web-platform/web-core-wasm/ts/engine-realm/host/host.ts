@@ -39,7 +39,6 @@ import type {
   WebCoreWasmNative,
 } from '@lynx-js/web-core-wasm-builtins';
 import {
-  createFrameDemand,
   createFutures,
   createTimers,
   type ModuleSources,
@@ -390,12 +389,6 @@ export function createHost(
   const inspect: CardRequests['inspect'] = (call, args) =>
     cardHost.inspect({ engine: engine(), flush: flushNow }, call, args);
 
-  const frameDemand = createFrameDemand(natives, (milliseconds) => {
-    enter(() => {
-      entries().beginFrame(milliseconds);
-    });
-  });
-
   function takeOnce<K extends keyof typeof context.startup>(
     key: K,
   ): (typeof context.startup)[K] | undefined {
@@ -408,8 +401,20 @@ export function createHost(
     return takeOnce('initialProcessor');
   }
 
-  function requestScriptFrame(pending: boolean): void {
-    frameDemand(pending);
+  function requestAnimationFrame(callback: (time: number) => void): number {
+    // At the call, as the browser's.
+    if (typeof callback !== 'function') {
+      throw new TypeError('requestAnimationFrame requires a function');
+    }
+    return natives.requestAnimationFrame((time) => {
+      enter(() => {
+        callback(time);
+      });
+    });
+  }
+
+  function cancelAnimationFrame(id: number): void {
+    natives.cancelAnimationFrame(id);
   }
 
   function hasStyleSheet(url: string): boolean {
@@ -882,6 +887,7 @@ export function createHost(
     call,
     callElementMethod,
     cancelAnimation,
+    cancelAnimationFrame,
     childElementIds,
     childIndex,
     clearTimer,
@@ -928,7 +934,7 @@ export function createHost(
     replaceStyleSheet,
     reportScriptError,
     reportThrown,
-    requestScriptFrame,
+    requestAnimationFrame,
     resolveUrl,
     runDispatch,
     scheduleCommit,

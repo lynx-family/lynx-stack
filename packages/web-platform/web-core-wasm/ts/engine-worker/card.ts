@@ -106,7 +106,7 @@ export class Card {
     this.#modules = new MainThreadModules((message) => {
       this.#post(message);
     });
-    const scope = createScope(this.#natives, () => this.#baseUrl);
+    const scope = createScope(() => this.#baseUrl);
     this.#program = createCard(scope, {
       natives: this.#natives,
       post: (message) => {

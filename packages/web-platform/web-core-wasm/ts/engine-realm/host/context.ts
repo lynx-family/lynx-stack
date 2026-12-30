@@ -6,7 +6,7 @@
 // card's URL and the page's base URL, the URLs of the containers installed
 // so far, the startup values the realm reads once, the bytes of the bundle's
 // custom sections, and the realm's own entry
-// points the host calls (a timer's callback, a frame, a dispatch segment).
+// points the host calls (a timer's callback, a dispatch segment).
 //
 // The program (`../index.ts`) fills it before it makes the realm
 // (`../realm.ts`), because the built-ins read the startup values while
@@ -25,7 +25,6 @@ import type { CardHost } from '../card-host.js';
 export interface RealmEntries {
   runTimer(id: number): void;
   settleFuture(id: number, rejected: boolean, value: unknown): void;
-  beginFrame(milliseconds: number): void;
   dispatchEvent(...args: unknown[]): number;
 }
 

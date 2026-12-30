@@ -3,11 +3,11 @@
 // LICENSE file in the root directory of this source tree.
 //
 // The members of a card's host (`WebCoreWasmNative` of
-// `@lynx-js/web-core-wasm-builtins`) that need no engine: timers, the
-// frame demand, URL resolution and the synchronous load of a function body.
+// `@lynx-js/web-core-wasm-builtins`) that need no engine: timers, URL
+// resolution and the synchronous load of a function body.
 // `ts/engine-realm/host/host.ts` makes its members of them, one set per card.
 //
-// The timers, the frames, the queued tasks and the console are what the Worker
+// The timers, the queued tasks and the console are what the Worker
 // gave the card (`ts/engine-realm/card-host.ts`), and not the functions of the
 // card's global object: `timers.ts` replaces the `setTimeout` family
 // there with its own, written over this host's `setTimer`. They end with the
@@ -49,29 +49,6 @@ export function createTimers(
     clearTimer(id: number): void {
       natives.clearTimeout(id);
     },
-  };
-}
-
-/**
- * `requestScriptFrame` over the card's animation frames: one frame asked
- * for while the realm has a callback waiting, `begin` called with the
- * frame's time.
- */
-export function createFrameDemand(
-  natives: Pick<Natives, 'cancelAnimationFrame' | 'requestAnimationFrame'>,
-  begin: (milliseconds: number) => void,
-): (pending: boolean) => void {
-  let frame: number | undefined;
-  return (pending: boolean): void => {
-    if (pending && frame === undefined) {
-      frame = natives.requestAnimationFrame((time) => {
-        frame = undefined;
-        begin(time);
-      });
-    } else if (!pending && frame !== undefined) {
-      natives.cancelAnimationFrame(frame);
-      frame = undefined;
-    }
   };
 }
 

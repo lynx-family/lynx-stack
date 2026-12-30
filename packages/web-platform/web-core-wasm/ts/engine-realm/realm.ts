@@ -13,7 +13,7 @@
 // the scope and the names of the Element PAPI from the PAPI. The PAPI calls the
 // runtime too, but only while the card runs, so it is given two functions that
 // find the runtime at the call. The realm then hands the host its entry
-// points: the timer and frame callbacks, a future's settle and the event
+// points: the timer callback, a future's settle and the event
 // dispatch. What the page asks of the realm (`CardCalls` in `card-host.ts`) and
 // tells it is answered here, each an entry of its own.
 //
@@ -31,7 +31,6 @@
 // names the card right after boot starts.
 
 import {
-  createAnimationFrames,
   createDiagnostics,
   createElementPapi,
   createEventTargets,
@@ -76,7 +75,6 @@ export function createRealm(
   const diagnostics = createDiagnostics(host);
   const futures = createRealmFutures(host);
   const timers = createRealmTimers(scope, host);
-  const animationFrames = createAnimationFrames(host, eventTargets);
   const papi = createElementPapi(scope, host, {
     __WebCoreWasmPublishEvent: (...event) => {
       runtime.__WebCoreWasmPublishEvent(...event);
@@ -91,7 +89,6 @@ export function createRealm(
       host,
       eventTargets,
       papi,
-      animationFrames,
       diagnostics,
       futures,
     },
@@ -100,7 +97,6 @@ export function createRealm(
   context.entries = {
     runTimer: timers.__WebCoreWasmRunTimer,
     settleFuture: futures.__WebCoreWasmSettleFuture,
-    beginFrame: animationFrames.__WebCoreWasmBeginFrame,
     dispatchEvent: papi
       .__WebCoreWasmDispatchEvent as RealmEntries['dispatchEvent'],
   };

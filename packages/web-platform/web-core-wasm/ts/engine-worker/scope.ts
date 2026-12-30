@@ -26,8 +26,6 @@
 //
 // The descriptors are read once, as the Worker starts, before any card runs.
 
-import type { Natives } from '../engine-realm/card-host.js';
-
 /** ECMAScript's globals whose names have no capital. */
 const LOWERCASE = [
   'decodeURI',
@@ -86,7 +84,7 @@ function template(): PropertyDescriptorMap {
 const shared = template();
 
 /** The scope of one card; `baseUrl` answers the URL its `fetch` resolves against. */
-export function createScope(natives: Natives, baseUrl: () => string): object {
+export function createScope(baseUrl: () => string): object {
   const scope = Object.defineProperties({}, shared);
   const own = (name: string, value: unknown, enumerable: boolean): void => {
     Object.defineProperty(scope, name, {
@@ -108,13 +106,5 @@ export function createScope(natives: Natives, baseUrl: () => string): object {
       ),
     true,
   );
-  own(
-    'requestAnimationFrame',
-    (callback: FrameRequestCallback) => natives.requestAnimationFrame(callback),
-    true,
-  );
-  own('cancelAnimationFrame', (id: number) => {
-    natives.cancelAnimationFrame(id);
-  }, true);
   return scope;
 }

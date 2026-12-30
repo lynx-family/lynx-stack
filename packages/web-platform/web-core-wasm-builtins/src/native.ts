@@ -474,7 +474,12 @@ export interface WebCoreWasmNative {
    * same object.
    */
   customSections(): Record<string, { content?: unknown }> | undefined;
-  requestScriptFrame(pending: boolean): void;
+  /**
+   * The browser's function of that name, whose frames end with the card. What
+   * `callback` changes is committed after it, and what it throws is reported.
+   */
+  requestAnimationFrame(callback: (milliseconds: number) => void): number;
+  cancelAnimationFrame(id: number): void;
   /**
    * Whether the view's fetcher holds a stylesheet at `url` (as the realm
    * names it, unresolved), answered synchronously from what is registered:

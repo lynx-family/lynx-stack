@@ -10,7 +10,6 @@ import {
   it,
   rstest,
 } from '@rstest/core';
-import { createAnimationFrames } from '../src/animation-frame.ts';
 import { createDiagnostics } from '../src/diagnostics.ts';
 import type { ElementPapi } from '../src/element-papi.ts';
 import { createEventTargets } from '../src/event-target.ts';
@@ -29,7 +28,8 @@ const papi = {
   __FlushElementTree: flushElementTree,
 } as unknown as ElementPapi;
 
-const requestScriptFrame = rstest.fn();
+const requestAnimationFrame = rstest.fn(() => 7);
+const cancelAnimationFrame = rstest.fn();
 // Every stylesheet is held unless a test says otherwise.
 const hasStyleSheet = rstest.fn((_url: string) => true);
 const adoptStyleSheet = rstest.fn();
@@ -63,7 +63,8 @@ interface Startup {
 }
 let startup: Startup = {};
 const native = {
-  requestScriptFrame,
+  requestAnimationFrame,
+  cancelAnimationFrame,
   reportScriptError: reportedErrors,
   setSourceMapRelease,
   hasStyleSheet,
@@ -98,7 +99,6 @@ const parts = {
   host: native,
   eventTargets,
   papi,
-  animationFrames: createAnimationFrames(native, eventTargets),
   diagnostics: createDiagnostics(native),
   futures: createRealmFutures(native),
 };
@@ -376,13 +376,10 @@ describe('main-thread lifecycle runtime', () => {
     expect(reportedErrors.mock.calls[0]![0]).toBe('error');
   });
 
-  it('asks the host for a frame through requestScriptFrame', () => {
-    // What each frame does is `animation-frame.ts`'s, and
-    // animation-frame.test.ts pins it.
-    requestScriptFrame.mockClear();
-    const id = mts.lynx.requestAnimationFrame(() => undefined);
-    mts.lynx.cancelAnimationFrame(id);
-    expect(requestScriptFrame.mock.calls).toEqual([[true], [false]]);
+  it('has the host\'s frame functions on lynx and by their bare names', () => {
+    expect(card).toMatchObject({ requestAnimationFrame, cancelAnimationFrame });
+    expect(mts.lynx)
+      .toMatchObject({ requestAnimationFrame, cancelAnimationFrame });
   });
 
   it('starts the background thread with the processed data and this realm\'s SystemInfo', () => {
@@ -760,16 +757,13 @@ it('tells the background thread nothing once the card is being disposed of', () 
 it('dispatches __DestroyLifetime on the native context, whose listener can still tell the background thread', () => {
   const mts = createRuntime();
   const onEngine = rstest.fn();
-  const frame = rstest.fn();
   const onNative = rstest.fn(() => {
     mts.lynx.getJSContext().dispatchEvent({ type: 'bye' });
-    mts.lynx.requestAnimationFrame(frame);
     throw Error('cleanup failed');
   });
   mts.lynx.getEngine().addEventListener('__DestroyLifetime', onEngine);
   mts.lynx.getNative().addEventListener('__DestroyLifetime', onNative);
   reportedErrors.mockClear();
-  requestScriptFrame.mockClear();
   mts.__WebCoreWasmDispose();
   expect(onNative).toHaveBeenCalledExactlyOnceWith({
     type: '__DestroyLifetime',
@@ -781,8 +775,6 @@ it('dispatches __DestroyLifetime on the native context, whose listener can still
   expect(sent).toEqual([
     ['dispatchContextEvent', { type: 'bye', data: undefined }],
   ]);
-  // The frame the listener asked for is given up.
-  expect(requestScriptFrame.mock.calls).toEqual([[true], [false]]);
   mts.lynx.getJSContext().dispatchEvent({ type: 'late' });
   expect(sent).toHaveLength(1);
 });

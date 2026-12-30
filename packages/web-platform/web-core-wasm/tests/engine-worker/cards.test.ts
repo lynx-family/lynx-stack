@@ -357,6 +357,40 @@ test('one flush lays out every picture before the load events, in the order of t
     .toEqual(answers.map((turn) => [turn, true, { flush: 0, tick: 1 }]));
 });
 
+test('a frame callback is called once with the time, commits what it changed and reports what it threw', async () => {
+  const beside = await program.show(PLAIN);
+  const card = await program.show(scriptCard(`${BOX}
+globalThis.log = []
+globalThis.renderPage = () => {
+  const drawn = box('drawn', 'width: 30px; height: 20px')
+  __AppendElement(__CreatePage('0', 0), drawn)
+  let cancelled
+  requestAnimationFrame((time) => {
+    log.push(['first', typeof time])
+    cancelAnimationFrame(cancelled)
+    lynx.requestAnimationFrame(() => log.push(['nested']))
+    throw new TypeError('frame')
+  })
+  cancelled = lynx.requestAnimationFrame(() => log.push(['cancelled']))
+  requestAnimationFrame(() => {
+    log.push(['last'])
+    __AddInlineStyle(drawn, 'width', '40px')
+  })
+  try { requestAnimationFrame(null) } catch (error) { log.push([error.name]) }
+}`));
+  expect(card.run('requestAnimationFrame === lynx.requestAnimationFrame'))
+    .toBe(true);
+  await eventually(() => card.run('log')).toEqual([
+    ['TypeError'],
+    ['first', 'number'],
+    ['last'],
+    ['nested'],
+  ]);
+  // The callback did not flush.
+  await eventually(() => card.sizeOf('drawn')).toEqual([40, 20]);
+  expect([card.errors, beside.errors]).toEqual([['TypeError: frame'], []]);
+});
+
 test('the timers and the frames of a closed card end', async () => {
   const card = await program.show(scriptCard(`
 globalThis.counts = { interval: 0, frame: 0 }

@@ -23,7 +23,6 @@
 // `lynxCoreInject` do not belong in this realm.
 
 import type { BackgroundCalls } from './background-calls.js';
-import type { AnimationFrames } from './animation-frame.js';
 import { createBundleFetches } from './bundle-fetch.js';
 import { createCrossThreadContext } from './cross-thread-context.js';
 import type { Diagnostics } from './diagnostics.js';
@@ -55,7 +54,6 @@ export interface MainThreadParts {
   host: WebCoreWasmNative;
   eventTargets: Pick<EventTargets, 'EventTarget' | 'installExceptionReporter'>;
   papi: ElementPapi;
-  animationFrames: AnimationFrames;
   diagnostics: Diagnostics;
   futures: Pick<RealmFutures, 'Future'>;
 }
@@ -72,14 +70,11 @@ export function createMainThreadRuntime(
     host,
     eventTargets,
     papi,
-    animationFrames,
     diagnostics,
     futures,
   }: MainThreadParts,
 ) {
   const { installExceptionReporter } = eventTargets;
-  const { cancelAnimationFrame, clearAnimationFrames, requestAnimationFrame } =
-    animationFrames;
   const { reportError: _ReportError } = diagnostics;
   const {
     initialProcessor: getInitialProcessor,
@@ -94,6 +89,8 @@ export function createMainThreadRuntime(
     setSourceMapRelease,
     markLoadTiming,
     background,
+    cancelAnimationFrame,
+    requestAnimationFrame,
     resolveUrl,
   } = host;
 
@@ -204,13 +201,12 @@ export function createMainThreadRuntime(
   /**
    * Lets go of this realm's card. The page then ends the BTS. The card's
    * `__DestroyLifetime` listeners run first and can still tell the BTS
-   * something, as in web-core; a frame they ask for never comes.
+   * something, as in web-core.
    */
   function __WebCoreWasmDispose(): void {
     nativeContext.dispatchEvent('__DestroyLifetime');
     coreContext.dispose();
     disposed = true;
-    clearAnimationFrames();
   }
 
   // ReactLynx's main-thread patch path marks `mtsRenderStart`/`mtsRenderEnd`
@@ -618,6 +614,8 @@ export function createMainThreadRuntime(
     __LoadStyleSheet,
     __AdoptStyleSheet,
     __QueryComponent,
+    cancelAnimationFrame,
+    requestAnimationFrame,
   });
 
   return {
