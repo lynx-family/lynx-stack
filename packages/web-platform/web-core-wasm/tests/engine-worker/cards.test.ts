@@ -363,6 +363,9 @@ test('code that outlives its card goes on with nothing and reaches no freed engi
     .toBe(true);
   const runs = () =>
     closed.map((card) => card.run<Record<string, number>>('({ ...runs })'));
+  // A loop the Worker does not hold, as that of the card's own port, has one more
+  // run after the close: the one in which the call of the engine throws.
+  await wait(QUIET_MS);
   const ended = runs();
   await wait(QUIET_MS);
   expect(runs()).toEqual(ended);
