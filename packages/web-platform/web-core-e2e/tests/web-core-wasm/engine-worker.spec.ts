@@ -21,8 +21,8 @@ import {
   START_NAMES,
 } from '../../../web-core-wasm/tests/support/start-names.ts';
 import { expect, test as base } from '../../fixtures.js';
+import { collectingBrowser } from './support/browser.js';
 import { type EngineTap, test } from './support/engine-tap.js';
-import { collectingBrowser } from './support/gc-browser.js';
 import { desktop } from './support/input.js';
 import { openRuntimePage } from './support/runtime-page.js';
 import { addView, drawn } from './support/view.js';

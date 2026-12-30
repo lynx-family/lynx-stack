@@ -2,15 +2,12 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// A browser that scrolls as a user's does. Two command line flags of the suite
-// are for its images: one turns the browser's scroll animations off, and one
-// forces one device pixel a CSS pixel, with which Chrome keeps whole scroll
-// offsets whatever `deviceScaleFactor` a page emulates.
-//
-// A spec extends its `test` with `browser: scrollingBrowser(pixels)`. It is the
-// fixture `browser` and not `launchOptions`, because the project's configuration
-// wins over a fixture of that name. One file can then have tests of both kinds;
-// Playwright runs each kind in workers of its own.
+// Browsers started with other command line flags than the suite's, for the specs
+// that need one. A spec extends its `test` with `browser: scrollingBrowser(pixels)`
+// or `browser: collectingBrowser`. It is the fixture `browser` and not
+// `launchOptions`, because the project's configuration wins over a fixture of that
+// name. One file can then have tests of more than one kind; Playwright runs each
+// kind in workers of its own.
 
 import type {
   Browser,
@@ -28,16 +25,14 @@ type BrowserFixture = [
   { scope: 'worker'; timeout: number },
 ];
 
-/** The fixture `browser` with `pixels` device pixels a CSS pixel. */
-export const scrollingBrowser = (pixels: 1 | 2): BrowserFixture => [
+/** The fixture `browser` with the flags `flags` makes of the suite's. */
+const browserWith = (
+  flags: (suite: string[]) => string[],
+): BrowserFixture => [
   async ({ playwright, launchOptions }, use) => {
-    const args = launchOptions.args!.filter((arg) =>
-      arg !== '--disable-smooth-scrolling'
-      && !arg.startsWith('--force-device-scale-factor')
-    );
     const browser = await playwright.chromium.launch({
       ...launchOptions,
-      args: [...args, `--force-device-scale-factor=${String(pixels)}`],
+      args: flags(launchOptions.args!),
     });
     await use(browser);
     await browser.close();
@@ -45,3 +40,28 @@ export const scrollingBrowser = (pixels: 1 | 2): BrowserFixture => [
   // No limit, as that of Playwright: a loaded machine starts and ends it slowly.
   { scope: 'worker', timeout: 0 },
 ];
+
+/**
+ * A browser that scrolls as a user's does, with `pixels` device pixels a CSS
+ * pixel. Two flags of the suite are for its images: one turns the browser's scroll
+ * animations off, and one forces one device pixel a CSS pixel, with which Chrome
+ * keeps whole scroll offsets whatever `deviceScaleFactor` a page emulates.
+ */
+export const scrollingBrowser = (pixels: 1 | 2): BrowserFixture =>
+  browserWith((suite) => [
+    ...suite.filter((arg) =>
+      arg !== '--disable-smooth-scrolling'
+      && !arg.startsWith('--force-device-scale-factor')
+    ),
+    `--force-device-scale-factor=${String(pixels)}`,
+  ]);
+
+/**
+ * A browser whose scripts have `gc()`, for a spec that asks whether an object of
+ * the engine's Worker can be collected. Playwright's `page.requestGC()` collects
+ * what the page holds and not the heap of a Worker.
+ */
+export const collectingBrowser: BrowserFixture = browserWith((suite) => [
+  ...suite,
+  '--js-flags=--expose-gc',
+]);
