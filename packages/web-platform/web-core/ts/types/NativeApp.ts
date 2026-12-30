@@ -40,6 +40,8 @@ export type NativeLynx = {
   __globalProps: CloneableObject;
   getJSModule(_moduleName: string): unknown;
   getNativeApp(): NativeApp;
+  /** Synchronously returns this card's current i18n JSON, or an empty string before it is ready. */
+  getI18nResource(): string;
   getCoreContext(): LynxContextEventTarget;
   /** Returns this card's synchronous, background-thread event target. */
   getJSContext(): LynxContextEventTarget;
