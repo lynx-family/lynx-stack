@@ -467,99 +467,6 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
       }
       calls.push(['replaceElement', newId, oldId]);
     },
-    replaceElements: (
-      parent: unknown,
-      newBuf: ArrayBuffer,
-      oldBuf: ArrayBuffer,
-    ) => {
-      const newIds = Array.from(new Float64Array(newBuf));
-      const oldIds = Array.from(new Float64Array(oldBuf));
-      const isAncestor = (candidate: number, node: number): boolean => {
-        let cursor: number | undefined = node;
-        while (cursor !== undefined) {
-          if (cursor === candidate) return true;
-          cursor = parents.get(cursor);
-        }
-        return false;
-      };
-      if (oldIds.length === 0) {
-        const parentId = nodeId('replaceElements', parent);
-        for (const childId of newIds) {
-          if (isAncestor(childId, parentId)) {
-            throw new Error(
-              'replaceElements cannot create an element-tree cycle',
-            );
-          }
-        }
-        calls.push(['replaceElements', parentId, newIds, oldIds]);
-        const list = siblingsOf(parentId);
-        for (const childId of newIds) {
-          unlink(childId);
-          parents.set(childId, parentId);
-          list.push(childId);
-        }
-        return parentId;
-      }
-      if (new Set(oldIds).size !== oldIds.length) {
-        throw new Error('replaceElements received duplicate old element id');
-      }
-      const first = oldIds[0]!;
-      const actualParent = parents.get(first) ?? null;
-      if (actualParent !== null) {
-        for (const childId of newIds) {
-          if (isAncestor(childId, actualParent)) {
-            throw new Error(
-              'replaceElements cannot create an element-tree cycle',
-            );
-          }
-        }
-      }
-      calls.push(['replaceElements', 0, newIds, oldIds]);
-      for (let i = 1; i < oldIds.length; i += 1) {
-        const oldId = oldIds[i]!;
-        unlink(oldId);
-        parents.delete(oldId);
-      }
-      if (actualParent === null) {
-        return null;
-      }
-      const list = siblingsOf(actualParent);
-      const reference = list
-        .slice(list.indexOf(first))
-        .find((id) => !newIds.includes(id));
-      for (const childId of newIds) {
-        unlink(childId);
-        parents.set(childId, actualParent);
-        const at = reference === undefined ? -1 : list.indexOf(reference);
-        list.splice(at === -1 ? list.length : at, 0, childId);
-      }
-      if (!newIds.includes(first)) {
-        unlink(first);
-        parents.delete(first);
-      }
-      return actualParent;
-    },
-    swapElement: (childA: unknown, childB: unknown) => {
-      const a = nodeId('swapElement', childA);
-      const b = nodeId('swapElement', childB);
-      const parentA = parents.get(a);
-      const parentB = parents.get(b);
-      const positionA = positionOf(a);
-      const positionB = positionOf(b);
-      if (parentA !== undefined) {
-        parents.set(b, parentA);
-        siblingsOf(parentA)[positionA] = b;
-      } else {
-        parents.delete(b);
-      }
-      if (parentB !== undefined) {
-        parents.set(a, parentB);
-        siblingsOf(parentB)[positionB] = a;
-      } else {
-        parents.delete(a);
-      }
-      calls.push(['swapElement', a, b]);
-    },
     // The real member creates each placeholder where its position says, in
     // the list's element children as the ones before it left them; this
     // mock has no node kind but the element, so every child counts.
@@ -677,11 +584,8 @@ describe('installation', () => {
       ['__InsertElementBefore', 3],
       ['__RemoveElement', 2],
       ['__ReplaceElement', 2],
-      ['__ReplaceElements', 3],
-      ['__SwapElement', 2],
       ['__SetClasses', 2],
       ['__SetID', 2],
-      ['__GetID', 1],
       ['__GetTag', 1],
       ['__GetChildren', 1],
       ['__GetAttributeByName', 2],
@@ -696,9 +600,6 @@ describe('installation', () => {
       ['__SetAttribute', 3],
       ['__UpdateListCallbacks', 4],
       ['__AddEvent', 4],
-      ['__GetEvent', 3],
-      ['__GetEvents', 1],
-      ['__SetEvents', 2],
       ['__AddEventListener', 4],
       ['__RemoveEventListener', 4],
       ['__GetPageElement', 0],
@@ -879,245 +780,6 @@ describe('tree mutations', () => {
   });
 });
 
-describe('__ReplaceElements', () => {
-  it('appends when there are no old children, accepting both shapes', () => {
-    const page = __CreatePage('card', 0);
-    const first = __CreateView(0);
-    const second = __CreateView(0);
-    __ReplaceElements(page, [first, second]);
-    __ReplaceElements(page, first, null);
-    __ReplaceElements(page, first, []);
-    expect(mock.named('replaceElements')).toEqual([
-      ['replaceElements', 2, [3, 4], []],
-      ['replaceElements', 2, [3], []],
-      ['replaceElements', 2, [3], []],
-    ]);
-  });
-
-  it('detaches the tail old children and replaces the first in place', () => {
-    const page = __CreatePage('card', 0);
-    const oldA = __CreateView(0);
-    const oldB = __CreateView(0);
-    const newA = __CreateView(0);
-    const newB = __CreateView(0);
-    __AppendElement(page, oldA);
-    __AppendElement(page, oldB);
-    mock.calls.length = 0;
-
-    __ReplaceElements(page, [newA, newB], [oldA, oldB]);
-    expect(mock.calls).toEqual([
-      ['replaceElements', 0, [5, 6], [3, 4]],
-    ]);
-    expect(__GetChildren(page)).toEqual([newA, newB]);
-  });
-
-  it('keeps an old child that is among the new ones, the first included', () => {
-    const page = __CreatePage('card', 0);
-    const [a, b, c, next, added] = Array.from(
-      { length: 5 },
-      () => __CreateView(0),
-    );
-    for (const child of [a, b, c, next]) {
-      __AppendElement(page, child);
-    }
-    const owner = (element: object | undefined) => {
-      const symbol = Object.getOwnPropertySymbols(element!)
-        .find((candidate) => candidate.description === 'owner');
-      return (element as Record<symbol, unknown>)[symbol!];
-    };
-    expect(owner(a)).toBe(2);
-
-    __ReplaceElements(page, [c, b, a], [a, b, c]);
-    expect(__GetChildren(page)).toEqual([c, b, a, next]);
-    expect([a, b, c].map(owner)).toEqual([2, 2, 2]);
-
-    __ReplaceElements(page, [c, added], [c, b, a]);
-    expect(__GetChildren(page)).toEqual([c, added, next]);
-    expect([c, added, b, a].map(owner)).toEqual([2, 2, undefined, undefined]);
-  });
-
-  it('does nothing when the first old child is detached, like replaceWith', () => {
-    const page = __CreatePage('card', 0);
-    const detached = __CreateView(0);
-    const replacement = __CreateView(0);
-    void page;
-    mock.calls.length = 0;
-
-    __ReplaceElements(page, replacement, detached);
-    expect(mock.calls).toEqual([['replaceElements', 0, [4], [3]]]);
-    expect(__GetChildren(page)).toEqual([]);
-  });
-
-  it('follows the old child to whichever parent last took it', () => {
-    const page = __CreatePage('card', 0);
-    const wrapper = __CreateView(0);
-    const moved = __CreateView(0);
-    const replacement = __CreateView(0);
-    __AppendElement(page, wrapper);
-    // Appended to the page first, then moved: the second append is what the
-    // ownership graph has to end up recording.
-    __AppendElement(page, moved);
-    __AppendElement(wrapper, moved);
-    mock.calls.length = 0;
-
-    __ReplaceElements(page, replacement, moved);
-    expect(mock.calls).toEqual([
-      ['replaceElements', 0, [5], [4]],
-    ]);
-    expect(__GetChildren(wrapper)).toEqual([replacement]);
-  });
-
-  it('treats a child whose parent let go of it as detached', () => {
-    const page = __CreatePage('card', 0);
-    const removed = __CreateView(0);
-    const replacement = __CreateView(0);
-    __AppendElement(page, removed);
-    __RemoveElement(page, removed);
-    mock.calls.length = 0;
-
-    __ReplaceElements(page, replacement, removed);
-    expect(mock.calls).toEqual([['replaceElements', 0, [4], [3]]]);
-    expect(__GetChildren(page)).toEqual([]);
-  });
-
-  it('ignores non-handle parent when oldChildren is non-empty', () => {
-    const page = __CreatePage('card', 0);
-    const oldA = __CreateView(0);
-    const oldB = __CreateView(0);
-    __AppendElement(page, oldA);
-    __AppendElement(page, oldB);
-    mock.calls.length = 0;
-
-    for (const parentArg of [null, undefined, {}, 'not-a-handle']) {
-      const target = __CreateView(0);
-      const next = __CreateView(0);
-      __ReplaceElements(page, [target], [oldA, oldB]);
-      expect(__GetChildren(page)).toEqual([target]);
-      __ReplaceElements(parentArg, [next], [target]);
-      expect(__GetChildren(page)).toEqual([next]);
-      expect(() => __ReplaceElements(page, [oldA, oldB], [next])).not.toThrow();
-    }
-  });
-
-  it('leaves DOM and JS ownership intact if the 3rd new child fails validation', () => {
-    const page = __CreatePage('card', 0);
-    const outer = __CreateView(0);
-    const parent = __CreateView(0);
-    const oldA = __CreateView(0);
-    const oldB = __CreateView(0);
-    const newA = __CreateView(0);
-    const newB = __CreateView(0);
-    const otherParent = __CreateView(0);
-    __AppendElement(page, outer);
-    __AppendElement(outer, parent);
-    __AppendElement(parent, oldA);
-    __AppendElement(parent, oldB);
-    __AppendElement(page, otherParent);
-    __AppendElement(otherParent, newA);
-    mock.calls.length = 0;
-
-    // 3rd new child is an ancestor of `parent` (`outer`).
-    expect(() => __ReplaceElements(parent, [newA, newB, outer], [oldA, oldB]))
-      .toThrow(
-        'cycle',
-      );
-    expect(__GetChildren(parent)).toEqual([oldA, oldB]);
-    expect(__GetChildren(otherParent)).toEqual([newA]);
-
-    // 3rd new child is a foreign handle.
-    expect(() => __ReplaceElements(parent, [newA, newB, {}], [oldA, oldB]))
-      .toThrow(
-        'expects a number',
-      );
-    expect(__GetChildren(parent)).toEqual([oldA, oldB]);
-    expect(__GetChildren(otherParent)).toEqual([newA]);
-    expect(mock.named('replaceElements')).toEqual([]);
-  });
-});
-
-describe('__SwapElement', () => {
-  it('uses the native swap for two attached elements', () => {
-    const page = __CreatePage('card', 0);
-    const a = __CreateView(0);
-    const b = __CreateView(0);
-    __AppendElement(page, a);
-    __AppendElement(page, b);
-    mock.calls.length = 0;
-
-    __SwapElement(a, b);
-    expect(mock.calls).toEqual([
-      ['parentNode', 3],
-      ['parentNode', 4],
-      ['swapElement', 3, 4],
-    ]);
-  });
-
-  it('composes the degenerate patterns over the simple members', () => {
-    const page = __CreatePage('card', 0);
-    const attached = __CreateView(0);
-    const detachedA = __CreateView(0);
-    const detachedB = __CreateView(0);
-    __AppendElement(page, attached);
-    mock.calls.length = 0;
-
-    __SwapElement(attached, attached);
-    expect(mock.calls).toEqual([]);
-
-    __SwapElement(attached, detachedA);
-    expect(mock.calls).toEqual([
-      ['parentNode', 3],
-      ['parentNode', 4],
-      ['replaceElement', 4, 3],
-    ]);
-    mock.calls.length = 0;
-
-    // The first swap left detachedA attached and `attached` detached, so
-    // the roles flip: the attached operand is replaced again.
-    __SwapElement(detachedA, attached);
-    expect(mock.calls).toEqual([
-      ['parentNode', 4],
-      ['parentNode', 3],
-      ['replaceElement', 3, 4],
-    ]);
-    mock.calls.length = 0;
-
-    __SwapElement(detachedA, detachedB);
-    expect(mock.calls).toEqual([
-      ['parentNode', 4],
-      ['parentNode', 5],
-    ]);
-  });
-
-  it('leaves both operands naming the parent the swap gave them', () => {
-    const page = __CreatePage('card', 0);
-    const wrapper = __CreateView(0);
-    const a = __CreateView(0);
-    const inner = __CreateView(0);
-    const replacement = __CreateView(0);
-    __AppendElement(page, wrapper);
-    __AppendElement(page, a);
-    __AppendElement(wrapper, inner);
-    // A cross-parent swap: `a` lands under the wrapper, `inner` under the
-    // page. Both parents have to be what the graph names afterwards.
-    __SwapElement(a, inner);
-    mock.calls.length = 0;
-
-    __ReplaceElements(page, replacement, a);
-    expect(mock.calls).toEqual([
-      ['replaceElements', 0, [6], [4]],
-    ]);
-    mock.calls.length = 0;
-
-    // And `a`, detached by that replace, is the operand that moves.
-    __SwapElement(a, inner);
-    expect(mock.calls).toEqual([
-      ['parentNode', 4],
-      ['parentNode', 5],
-      ['replaceElement', 4, 5],
-    ]);
-  });
-});
-
 describe('__SetClasses', () => {
   it('sets the class attribute', () => {
     const view = __CreateView(0);
@@ -1140,17 +802,6 @@ describe('__SetClasses', () => {
 });
 
 describe('id', () => {
-  it('sets, reads back, and removes the id attribute', () => {
-    const view = __CreateView(0);
-    expect(__GetID(view)).toBe(null);
-
-    __SetID(view, 'header');
-    expect(__GetID(view)).toBe('header');
-
-    __SetID(view, null);
-    expect(__GetID(view)).toBe(null);
-  });
-
   it('treats an empty id as a removal, like web-core', () => {
     const view = __CreateView(0);
     __SetID(view, 'header');
@@ -1191,10 +842,14 @@ describe('__GetAttributeByName', () => {
     expect(__GetAttributeByName(view, '7')).toBe('seven');
   });
 
-  it('agrees with __GetID on the id attribute', () => {
+  it('reads the id __SetID and __SetAttribute wrote', () => {
     const view = __CreateView(0);
     __SetID(view, 'header');
-    expect(__GetAttributeByName(view, 'id')).toBe(__GetID(view));
+    expect(__GetAttributeByName(view, 'id')).toBe('header');
+    __SetAttribute(view, 'id', 'footer');
+    expect(__GetAttributeByName(view, 'id')).toBe('footer');
+    __SetID(view, null);
+    expect(__GetAttributeByName(view, 'id')).toBe(null);
   });
 });
 
@@ -1258,16 +913,6 @@ describe('__GetChildren', () => {
     expect(__GetChildren(parent)).toEqual([staying]);
     __AppendElement(other, moved);
     expect(__GetChildren(other)).toEqual([moved]);
-  });
-
-  it('follows a swap of two siblings', () => {
-    const parent = __CreateView(0);
-    const a = __CreateView(0);
-    const b = __CreateView(0);
-    __AppendElement(parent, a);
-    __AppendElement(parent, b);
-    __SwapElement(a, b);
-    expect(__GetChildren(parent)).toEqual([b, a]);
   });
 
   it('reports the tree, not the order handles were adopted', () => {
@@ -2580,32 +2225,29 @@ describe('__AddEvent', () => {
   });
 
   it('files one handler per name and replaces whatever that name held', () => {
-    const { inner } = tree();
+    const { outer, inner } = tree();
     const first = '3:0:bindtap';
     const second = '3:1:catchtap';
 
     __AddEvent(inner, 'bindEvent', 'tap', first);
     __AddEvent(inner, 'catchEvent', 'tap', second);
+    __AddEvent(outer, 'bindEvent', 'tap', first);
 
     // The map is keyed by name alone, so the second call did not add a
     // registration beside the first: it took its place, type included.
-    expect(__GetEvent(inner, 'tap', 'bindEvent')).toBeUndefined();
-    expect(__GetEvent(inner, 'tap', 'catchEvent')).toBe(second);
-    expect(__GetEvents(inner)).toEqual([
-      { type: 'catchevent', name: 'tap', function: second },
+    dispatch([inner, outer], 'tap');
+    expect(mock.named('publishEvent').map((call) => call[2])).toEqual([
+      second,
     ]);
   });
 
-  it('lowercases both halves, so a card reads back what it wrote', () => {
+  it('lowercases both halves', () => {
     const { inner } = tree();
-    const handler = '3:0:bindtap';
 
-    __AddEvent(inner, 'bindEvent', 'Tap', handler);
+    __AddEvent(inner, 'bindEvent', 'Tap', '3:0:bindtap');
 
-    expect(__GetEvent(inner, 'TAP', 'BINDEVENT')).toBe(handler);
-    expect(__GetEvents(inner)).toEqual([
-      { type: 'bindevent', name: 'tap', function: handler },
-    ]);
+    dispatch([inner], 'tap');
+    expect(mock.named('publishEvent')).toHaveLength(1);
   });
 
   it('removes on a nullish handler, closing the name it held open', () => {
@@ -2614,7 +2256,6 @@ describe('__AddEvent', () => {
 
     __AddEvent(inner, 'bindEvent', 'tap', undefined);
 
-    expect(__GetEvents(inner)).toEqual([]);
     expect(mock.named('listenerClosed')).toEqual([
       ['listenerClosed', __GetElementUniqueID(inner), 'tap'],
     ]);
@@ -2680,8 +2321,11 @@ describe('__AddEvent', () => {
 
     // web-core's `__AddEvent` matches none of its branches on a callable, so
     // the call does nothing at all — including not clearing the name.
-    expect(__GetEvent(inner, 'tap', 'bindEvent')).toBe('3:0:bindtap');
     expect(mock.calls).toEqual([]);
+    dispatch([inner], 'tap');
+    expect(mock.named('publishEvent').map((call) => call[2])).toEqual([
+      '3:0:bindtap',
+    ]);
   });
 
   it('ignores a callable on an element that filed nothing', () => {
@@ -2689,7 +2333,6 @@ describe('__AddEvent', () => {
 
     __AddEvent(inner, 'bindEvent', 'tap', () => {});
 
-    expect(__GetEvents(inner)).toEqual([]);
     expect(mock.named('listenerOpened')).toEqual([]);
   });
 
@@ -2725,7 +2368,6 @@ describe('__AddEvent', () => {
 
     __AddEvent(inner, 'bindEvent', 'tap', '3:0:bindtap');
 
-    expect(__GetEvent(inner, 'tap', 'bindEvent')).toBe('3:0:bindtap');
     expect(mock.named('listenerOpened')).toEqual([
       ['listenerOpened', uid, 'tap', 1],
     ]);
@@ -2751,7 +2393,6 @@ describe('__AddEvent', () => {
 
     dispatch([inner], 'tap');
 
-    expect(__GetEvent(inner, 'tap', 'bindEvent')).toBe('');
     expect(mock.named('publishEvent')).toHaveLength(1);
     expect(mock.named('publishEvent')[0]?.[2]).toBe('');
   });
@@ -2911,15 +2552,6 @@ describe('__AddEvent', () => {
     __AddEvent(inner, 'bindEvent', 'tap', { type: 'worklet', value: {} });
 
     // Two maps, one per kind: neither filing displaced the other.
-    expect(__GetEvent(inner, 'tap', 'bindEvent')).toBe('3:0:bindtap');
-    expect(__GetEvents(inner)).toEqual([
-      { type: 'bindevent', name: 'tap', function: '3:0:bindtap' },
-      {
-        type: 'bindevent',
-        name: 'tap',
-        function: { type: 'worklet', value: {} },
-      },
-    ]);
     // One report covers both kinds: both run on the bubble pass.
     expect(mock.named('listenerOpened')).toEqual([
       ['listenerOpened', __GetElementUniqueID(inner), 'tap', 1],
@@ -2948,11 +2580,6 @@ describe('__AddEvent', () => {
 
     // Each kind keeps its own form, so this node is delivered to in both
     // passes, which is what the host is told.
-    expect(__GetEvent(inner, 'tap', 'bindEvent')).toBe('3:0:bindtap');
-    expect(__GetEvents(inner)).toEqual([
-      { type: 'bindevent', name: 'tap', function: '3:0:bindtap' },
-      { type: 'capture-bind', name: 'tap', function: handler },
-    ]);
     expect(mock.named('listenerOpened')).toEqual([
       ['listenerOpened', __GetElementUniqueID(inner), 'tap', 2],
       ['listenerOpened', __GetElementUniqueID(inner), 'tap', 3],
@@ -2964,20 +2591,6 @@ describe('__AddEvent', () => {
     expect(mock.named('publishEvent')).toHaveLength(1);
   });
 
-  it('__GetEvent answers the string kind only', () => {
-    const { inner } = tree();
-    const handler = { type: 'worklet', value: {} };
-
-    __AddEvent(inner, 'bindEvent', 'tap', handler);
-
-    // web-core's `get_event` reads its cross-thread map and never its
-    // worklet one, so a name carrying only a worklet answers nothing.
-    expect(__GetEvent(inner, 'tap', 'bindEvent')).toBeUndefined();
-    expect(__GetEvents(inner)).toEqual([
-      { type: 'bindevent', name: 'tap', function: handler },
-    ]);
-  });
-
   it('clears both kinds on a nullish handler, and closes the name', () => {
     const { inner } = tree();
     __AddEvent(inner, 'bindEvent', 'tap', '3:0:bindtap');
@@ -2985,7 +2598,6 @@ describe('__AddEvent', () => {
 
     __AddEvent(inner, 'bindEvent', 'tap', null);
 
-    expect(__GetEvents(inner)).toEqual([]);
     expect(mock.named('listenerClosed')).toEqual([
       ['listenerClosed', __GetElementUniqueID(inner), 'tap'],
     ]);
@@ -3024,12 +2636,6 @@ describe('__AddEvent', () => {
 
     __AddEvent(inner, 'global-bindEvent', 'tap', handler);
 
-    expect(__GetEvent(inner, 'tap', 'global-bindEvent')).toBeUndefined();
-    // Its own slot: a global registration does not displace a path one.
-    expect(__GetEvent(inner, 'tap', 'bindEvent')).toBeUndefined();
-    expect(__GetEvents(inner)).toEqual([
-      { type: 'global-bindevent', name: 'tap', function: handler },
-    ]);
     // A global registration alone is reported, as its own kind: the host
     // calls this realm for every event of the name, whatever its path.
     expect(mock.named('listenerOpened')).toEqual([
@@ -3056,7 +2662,6 @@ describe('__AddEvent', () => {
 
     __AddEvent(inner, 'global-bindEvent', 'tap', undefined);
 
-    expect(__GetEvents(inner)).toEqual([]);
     expect(mock.named('listenerClosed')).toEqual([
       ['listenerClosed', __GetElementUniqueID(inner), 'tap'],
     ]);
@@ -3208,7 +2813,6 @@ describe('__AddEvent', () => {
     dispatch(bubbleOrder, 'tap');
 
     for (const node of chain) {
-      __GetID(node);
       __GetAttributeByName(node, 'id');
     }
 
@@ -3296,8 +2900,8 @@ describe('__AddEvent', () => {
     dispatch([inner, mid, outer, page], 'tap');
 
     expect(mock.named('getAttribute')).toEqual([]);
-    expect(__GetID(inner)).toBe('mid-id');
-    expect(__GetID(outer)).toBe('outer-after');
+    expect(__GetAttributeByName(inner, 'id')).toBe('mid-id');
+    expect(__GetAttributeByName(outer, 'id')).toBe('outer-after');
     expect(observed).toEqual([
       {
         step: 'inner',
@@ -3394,11 +2998,11 @@ describe('__AddEvent', () => {
     dispatch([inner, outer, page], 'tap');
     expect(order).toEqual(['page-capture', 'inner-capture-catch']);
 
-    // Clear all capture registrations via __RemoveEventListener and __SetEvents,
+    // Clear all capture registrations,
     // then verify bubble-only dispatch works cleanly and re-adding capture restores it.
     order.length = 0;
     __RemoveEventListener(page, 'tap', pageCapture, { capture: true });
-    __SetEvents(inner, []);
+    __AddEvent(inner, 'capture-bind', 'tap', null);
     dispatch([inner, outer, page], 'tap');
     expect(order).toEqual(['inner-bubble', 'outer-bubble']);
 
@@ -3417,7 +3021,7 @@ describe('__AddEvent', () => {
     ]);
   });
 
-  it('keeps capture counts consistent across addListener, removeListener, once, fileEvent, __SetEvents, and finalizer cleanup without underflow', async () => {
+  it('keeps capture counts consistent across addListener, removeListener, once, addEvent, and finalizer cleanup without underflow', async () => {
     const registered: { held: unknown }[] = [];
     let cleanup!: (held: never) => void;
     const real = globalThis.FinalizationRegistry;
@@ -3498,7 +3102,6 @@ describe('__AddEvent', () => {
       capture: true,
     });
     papi.__AddEvent(unrelated, 'capture-bind', 'tap', null);
-    papi.__SetEvents(unrelated, []);
 
     dispatchOn([inner, outer, page], 'tap');
     expect(order).toEqual([
@@ -3507,7 +3110,7 @@ describe('__AddEvent', () => {
       'inner-bubble',
     ]);
 
-    // 2. `fileEvent` transitions via `__AddEvent` (string + worklet, capture <-> bubble, null clear).
+    // 2. Transitions via `__AddEvent` (string + worklet, capture <-> bubble, null clear).
     order.length = 0;
     papi.__AddEvent(inner, 'capture-bind', 'tap', 'inner:capture');
     papi.__AddEvent(
@@ -3532,29 +3135,7 @@ describe('__AddEvent', () => {
     dispatchOn([inner, outer, page], 'tap');
     expect(order).toEqual(['outer-capture', 'inner-bubble']);
 
-    // 3. `__SetEvents` replacement and clearing.
-    order.length = 0;
-    papi.__SetEvents(inner, [
-      { type: 'capture-bind', name: 'tap', function: 'inner:capture' },
-      {
-        type: 'capture-bind',
-        name: 'tap',
-        function: worklet(() => order.push('set-events-worklet')),
-      },
-    ]);
-    dispatchOn([inner, outer, page], 'tap');
-    expect(order).toEqual([
-      'outer-capture',
-      'set-events-worklet',
-      'inner-bubble',
-    ]);
-
-    order.length = 0;
-    papi.__SetEvents(inner, []);
-    dispatchOn([inner, outer, page], 'tap');
-    expect(order).toEqual(['outer-capture', 'inner-bubble']);
-
-    // 4. Finalizer cleanup on `ephemeral` (multiple capture registrations) + repeat/missing cleanup.
+    // 3. Finalizer cleanup on `ephemeral` (multiple capture registrations) + repeat/missing cleanup.
     papi.__AddEventListener(
       ephemeral,
       'tap',
@@ -3583,7 +3164,7 @@ describe('__AddEvent', () => {
     dispatchOn([inner, outer, page], 'tap');
     expect(order).toEqual(['outer-capture', 'inner-bubble']);
 
-    // 5. Removing the last live capture listener brings capture count cleanly to 0, and re-adding restores it.
+    // 4. Removing the last live capture listener brings capture count cleanly to 0, and re-adding restores it.
     order.length = 0;
     papi.__RemoveEventListener(outer, 'tap', outerCapture, { capture: true });
     dispatchOn([inner, outer, page], 'tap');
@@ -4421,78 +4002,6 @@ describe('touch events', () => {
   });
 });
 
-describe('__GetEvents and __SetEvents', () => {
-  it('reports nothing for an element that never filed a handler', () => {
-    const { inner } = tree();
-    expect(__GetEvents(inner)).toEqual([]);
-    expect(__GetEvent(inner, 'tap', 'bindEvent')).toBeUndefined();
-  });
-
-  it('lists the path handlers before the global ones', () => {
-    const { inner } = tree();
-    __AddEvent(inner, 'bindEvent', 'tap', 'a');
-    __AddEvent(inner, 'global-bindEvent', 'scroll', 'b');
-    __AddEvent(inner, 'capture-catch', 'longpress', 'c');
-
-    expect(__GetEvents(inner)).toEqual([
-      { type: 'bindevent', name: 'tap', function: 'a' },
-      { type: 'capture-catch', name: 'longpress', function: 'c' },
-      { type: 'global-bindevent', name: 'scroll', function: 'b' },
-    ]);
-  });
-
-  it('clears before it adds, so a name absent from the list is gone', () => {
-    const { inner } = tree();
-    __AddEvent(inner, 'bindEvent', 'tap', 'old');
-
-    __SetEvents(inner, [
-      { type: 'bindEvent', name: 'longpress', function: 'new' },
-    ]);
-
-    expect(__GetEvent(inner, 'tap', 'bindEvent')).toBeUndefined();
-    expect(__GetEvent(inner, 'longpress', 'bindEvent')).toBe('new');
-    expect(mock.named('listenerClosed')).toEqual([
-      ['listenerClosed', __GetElementUniqueID(inner), 'tap'],
-    ]);
-  });
-
-  it('round-trips what __GetEvents reported', () => {
-    const { inner, outer } = tree();
-    __AddEvent(inner, 'capture-bind', 'tap', 'a');
-    __AddEvent(inner, 'global-bindEvent', 'scroll', 'b');
-    // Both kinds of one name, which is the case the round trip could only
-    // carry once the two stopped sharing a slot.
-    __AddEvent(inner, 'capture-bind', 'tap', { type: 'worklet', value: {} });
-
-    __SetEvents(outer, __GetEvents(inner));
-
-    expect(__GetEvents(outer)).toEqual(__GetEvents(inner));
-  });
-
-  it('skips an entry that names no event', () => {
-    const { inner } = tree();
-    __SetEvents(inner, [
-      { type: 'bindEvent', function: 'a' },
-      { name: 'tap', function: 'b' },
-      { type: 3, name: 4, function: 'c' },
-      { type: 'bindEvent', name: 'tap', function: 'd' },
-    ]);
-
-    expect(__GetEvents(inner)).toEqual([
-      { type: 'bindevent', name: 'tap', function: 'd' },
-    ]);
-  });
-
-  it('clears and stops when handed no list at all', () => {
-    const { inner } = tree();
-    __AddEvent(inner, 'bindEvent', 'tap', 'old');
-
-    __SetEvents(inner, undefined);
-
-    expect(__GetEvents(inner)).toEqual([]);
-  });
-});
-
 describe('exposure', () => {
   /** The listener table rows the realm reported since the calls were cleared. */
   const rows = () =>
@@ -4581,34 +4090,6 @@ describe('exposure', () => {
       ['listenerClosed', id, 'uiappear'],
       ['listenerClosed', id, 'uidisappear'],
       ['listenerClosed', id, 'web-core-wasm:exposure'],
-    ]);
-  });
-
-  it('tells nothing when __SetEvents hands an exposure handler back, and closes it when it drops the last', () => {
-    const { inner } = tree();
-    const id = __GetElementUniqueID(inner);
-    __AddEvent(inner, 'bindEvent', 'uiappear', '3:0:appear');
-    __AddEvent(inner, 'bindEvent', 'tap', '3:0:tap');
-    mock.calls.length = 0;
-
-    // The element before and after the call is what is reconciled, so a
-    // round trip neither closes nor reopens anything.
-    __SetEvents(inner, __GetEvents(inner));
-    expect(mock.calls).toEqual([]);
-
-    __SetEvents(inner, [{
-      type: 'bindEvent',
-      name: 'tap',
-      function: '3:0:tap',
-    }]);
-    expect(mock.named('listenerClosed')).toEqual([
-      ['listenerClosed', id, 'uiappear'],
-      ['listenerClosed', id, 'web-core-wasm:exposure'],
-    ]);
-    expect(mock.named('listenerOpened')).toEqual([]);
-    // Nothing an app reads lists the record listener.
-    expect(__GetEvents(inner)).toEqual([
-      { type: 'bindevent', name: 'tap', function: '3:0:tap' },
     ]);
   });
 

@@ -356,23 +356,6 @@ export interface WebCoreWasmNative {
    */
   replaceElement(newElement: number, oldElement: number): void;
   /**
-   * Coalesced `ChildNode.replaceWith`: without `oldIds`, validates `parent` and
-   * all `newIds`, appends all `newIds` under `parent`, and returns `parent`;
-   * with `oldIds`, ignores `parent`, validates all `oldIds` (unique,
-   * removable) and `newIds` before mutating, detaches `oldIds[1..]`, inserts
-   * `newIds` where `oldIds[0]` stands under its actual parent, detaches
-   * `oldIds[0]`, and returns that parent (or `null` if `oldIds[0]` was
-   * detached). A new id may be an old one, which then stays. Both id lists are
-   * packed native-endian `f64`s.
-   */
-  replaceElements(
-    parent: number,
-    newIds: ArrayBuffer,
-    oldIds: ArrayBuffer,
-  ): number | null;
-  /** Exchanges two distinct attached elements, in or across parents. */
-  swapElement(childA: number, childB: number): void;
-  /**
    * Creates one placeholder `list-item` per position under `list`, carrying
    * `l-list-placeholder` and, where its key is a string, `item-key`, and
    * answers their `NodeId`s as packed native-endian `f64`s, in order.
