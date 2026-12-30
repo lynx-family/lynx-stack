@@ -1406,12 +1406,14 @@ export type ElementHost = Pick<
   | 'removeAttribute'
   | 'removeElement'
   | 'replaceElement'
+  | 'replaceElements'
   | 'scrollRelevanceSpan'
   | 'setAttribute'
   | 'setCssIds'
   | 'setInlineStyles'
   | 'setInlineStyleProperty'
   | 'queryElementIds'
+  | 'swapElement'
   | 'tagName'
 >;
 
@@ -1454,12 +1456,14 @@ export function createElementPapi(
     removeAttribute,
     removeElement,
     replaceElement,
+    replaceElements,
     scrollRelevanceSpan,
     setAttribute,
     setCssIds,
     setInlineStyles,
     setInlineStyleProperty,
     queryElementIds,
+    swapElement,
     tagName,
   } = host;
 
@@ -1654,6 +1658,24 @@ export function createElementPapi(
     return undefined;
   }
 
+  /**
+   * Files `child` under the handle for `parentNodeId`, the host's answer for
+   * where the child now is.
+   *
+   * A parent with no live handle is one script has let go of, which cannot be
+   * connected, and whose pending `dropElement` will unlink the child anyway:
+   * there is no set to file it in and nothing is lost by not having one.
+   */
+  function adoptUnder(parentNodeId: number, child: unknown): undefined {
+    const parent = handleOf(parentNodeId);
+    if (parent === undefined) {
+      disown(child);
+      return undefined;
+    }
+    adopt(parent, child);
+    return undefined;
+  }
+
   function __CreatePage(
     componentID?: unknown,
     componentCSSID?: unknown,
@@ -1779,6 +1801,87 @@ export function createElementPapi(
     return child as object;
   }
 
+  /**
+   * web-core's algorithm: without old children this is a plain append; with
+   * them, every old child after the first is detached and the first is
+   * replaced in place — under its actual parent, a no-op when detached,
+   * exactly `ChildNode.replaceWith`.
+   *
+   * "Its actual parent" is the host's answer, not the ownership graph's. The
+   * graph cannot answer it — a handle script let go of reads as gone while its
+   * element is still there and still a parent (see the header) — and choosing
+   * a *different native operation* on that reading is how an element with a
+   * live handle under a let-go parent would get treated as detached.
+   */
+  function __ReplaceElements(
+    parent: unknown,
+    newChildren: unknown,
+    oldChildren?: unknown,
+  ): undefined {
+    const news = Array.isArray(newChildren) ? newChildren : [newChildren];
+    const olds =
+      !oldChildren || (Array.isArray(oldChildren) && oldChildren.length === 0)
+        ? []
+        : Array.isArray(oldChildren)
+        ? oldChildren
+        : [oldChildren];
+    const parentId = olds.length === 0 ? nodeIdOf(parent) : 0;
+    const newIds = Float64Array.from(news, nodeIdOf).buffer;
+    const oldIds = Float64Array.from(olds, nodeIdOf).buffer;
+    const actualParent = replaceElements(parentId, newIds, oldIds);
+    if (olds.length === 0) {
+      for (const child of news) {
+        adopt(parent, child);
+      }
+      return undefined;
+    }
+    for (let index = 1; index < olds.length; index += 1) {
+      disown(olds[index]);
+    }
+    if (actualParent !== null) {
+      // Before the adoptions: a new child may be the first old one.
+      disown(olds[0]);
+      for (const child of news) {
+        adoptUnder(actualParent, child);
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * The native swap covers the simple case, two distinct attached elements;
+   * the degenerate patterns of web-core's transient-marker algorithm are
+   * composed here: a self-swap does nothing, a detached operand takes the
+   * attached one's place and detaches it, two detached operands are left
+   * alone.
+   */
+  function __SwapElement(childA: unknown, childB: unknown): undefined {
+    const a = nodeIdOf(childA);
+    const b = nodeIdOf(childB);
+    if (a === b) {
+      return undefined;
+    }
+    // Which pattern applies is the host's answer, for the reason
+    // `__ReplaceElements` gives. Both parents are read before the swap,
+    // because the swap is what exchanges them, and answer the bookkeeping too.
+    const parentA = parentNode(a);
+    const parentB = parentNode(b);
+    if (parentA !== null && parentB !== null) {
+      swapElement(a, b);
+      adoptUnder(parentB, childA);
+      adoptUnder(parentA, childB);
+    } else if (parentA !== null) {
+      replaceElement(b, a);
+      adoptUnder(parentA, childB);
+      disown(childA);
+    } else if (parentB !== null) {
+      replaceElement(a, b);
+      adoptUnder(parentB, childA);
+      disown(childB);
+    }
+    return undefined;
+  }
+
   function __ReplaceElement(
     newElement: unknown,
     oldElement: unknown,
@@ -1854,6 +1957,10 @@ export function createElementPapi(
       (element as Handle)[idSymbol] = null;
     }
     return undefined;
+  }
+
+  function __GetID(element: unknown): string | null {
+    return (element as Handle)[idSymbol];
   }
 
   /**
@@ -3390,6 +3497,53 @@ export function createElementPapi(
   }
 
   /**
+   * The *string* handler filed for one name and dispatch form. As in web-core a
+   * worklet is not answered here; `__GetEvents` has both.
+   *
+   * The arguments are (name, type), the reverse of `__AddEvent`'s.
+   */
+  function __GetEvent(
+    element: unknown,
+    eventName: unknown,
+    eventType: unknown,
+  ): unknown {
+    const type = String(eventType).toLowerCase();
+    const slot = type === GLOBAL_BIND ? GLOBAL : STATIC;
+    const filed = handlersOf(element as Handle)?.[slot][STRING_HANDLER].get(
+      String(eventName).toLowerCase(),
+    );
+    return filed?.type === type ? filed.handler : undefined;
+  }
+
+  /**
+   * Every handler filed on one element, in the form web-core's `GetEventsPAPI`
+   * declares and `__SetEvents` takes.
+   */
+  function __GetEvents(
+    element: unknown,
+  ): { type: string; name: string; function: unknown }[] {
+    return (handlersOf(element as Handle) ?? []).flatMap((slot) =>
+      slot.flatMap((kind) =>
+        Array.from(
+          kind,
+          ([name, { type, handler }]) => ({ type, name, function: handler }),
+        )
+      )
+    );
+  }
+
+  /** Files each handler of a list. As in web-core, a name the list does not have keeps its handler. */
+  function __SetEvents(
+    element: unknown,
+    events: Iterable<{ type: unknown; name: unknown; function: unknown }>,
+  ): undefined {
+    for (const event of events) {
+      __AddEvent(element, event.type, event.name, event.function);
+    }
+    return undefined;
+  }
+
+  /**
    * Files a list element's recycling callbacks, replacing whatever
    * `__CreateList` or an earlier call left. ReactLynx passes null for all
    * three when it tears a list down.
@@ -4373,6 +4527,9 @@ export function createElementPapi(
     Document,
     __AddDataset,
     __AddEvent,
+    __GetEvent,
+    __GetEvents,
+    __SetEvents,
     __AddEventListener,
     __AddInlineStyle,
     __AppendElement,
@@ -4403,11 +4560,14 @@ export function createElementPapi(
     __RemoveElement,
     __RemoveEventListener,
     __ReplaceElement,
+    __ReplaceElements,
+    __SwapElement,
     __SetAttribute,
     __SetCSSId,
     __SetClasses,
     __SetDataset,
     __SetID,
+    __GetID,
     __SetInlineStyles,
     __UpdateListCallbacks,
     __WebCoreWasmDispatchEvent: dispatchHostEvent,
