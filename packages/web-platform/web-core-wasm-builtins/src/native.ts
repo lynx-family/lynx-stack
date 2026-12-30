@@ -41,30 +41,25 @@ export interface WebCoreWasmNative {
   setAttribute(nodeId: number, name: string, value: string): void;
   /**
    * Sets (`cssId !== 0`) or removes (`cssId === 0`) the `l-css-id` attribute
-   * on every element in `idsBuffer` (packed native-endian `f64` node ids),
-   * validating all ids before applying any mutation.
+   * on every element of `nodeIds`, validating all of them first.
    */
-  setCssIds(idsBuffer: ArrayBuffer, cssId: number): void;
+  setCssIds(nodeIds: number[], cssId: number): void;
   /**
    * Replaces the whole inline declaration block from alternating property
    * name and value strings. Passing no pairs leaves an empty `style`
    * attribute.
    */
-  setInlineStyles(nodeId: number, ...declarations: string[]): void;
+  setInlineStyles(nodeId: number, declarations: string[]): void;
   setInlineStyleProperty(nodeId: number, name: string, value: string): void;
   /**
-   * The `NodeId`s matching `selector` under `root`, packed as native-endian
-   * `f64` values in an `ArrayBuffer` (empty buffer for no match).
-   * `includeRoot` picks the scope: `1` is Lynx's SelectorQuery, which
-   * considers `root` itself first, `0` is `Element.querySelector`'s, which
-   * does not.
+   * The `NodeId`s matching `selector` under `root`, which is not itself
+   * considered, as in `Element.querySelector`.
    */
   queryElementIds(
     root: number,
     selector: string,
     firstOnly: 0 | 1,
-    includeRoot: 0 | 1,
-  ): ArrayBuffer;
+  ): number[];
   removeAttribute(nodeId: number, name: string): void;
   /** The attribute's value, or null when the element does not carry it. */
   getAttribute(nodeId: number, name: string): string | null;
@@ -303,23 +298,17 @@ export interface WebCoreWasmNative {
    * in which case an unknown or shorthand name is simply absent from the
    * answer rather than an error.
    *
-   * `resolved` `1` substitutes CSSOM resolved values — the used px of the
-   * last layout pass — for `width`, `height`, `margin-*` and `padding-*`
-   * when the element has a box; `0` reports computed values throughout.
-   * Empty before the first flush. Runs no flush.
+   * The values are CSSOM's resolved ones: `width`, `height`, `margin-*` and
+   * `padding-*` are the used px of the last layout pass when the element has
+   * a box. Empty before the first flush. Runs no flush.
    */
-  getComputedStyleMap(
-    nodeId: number,
-    properties: string,
-    resolved: 0 | 1,
-  ): string;
+  getComputedStyleMap(nodeId: number, properties: string): string;
   /**
-   * The `NodeId`s of the element's element children, in tree order, packed as
-   * native-endian `f64` values in an `ArrayBuffer`. Empty when the element
-   * has no element children. Child *nodes* that are not elements, such as the
-   * text node a `raw-text` reflects, are not in it.
+   * The `NodeId`s of the element's element children, in tree order. Child
+   * *nodes* that are not elements, such as the text node a `raw-text`
+   * reflects, are not in it.
    */
-  childElementIds(nodeId: number): ArrayBuffer;
+  childElementIds(nodeId: number): number[];
   /** The parent's `NodeId`, or null for a detached element. */
   parentNode(nodeId: number): number | null;
   /**
@@ -358,28 +347,20 @@ export interface WebCoreWasmNative {
   replaceElement(newElement: number, oldElement: number): void;
   /**
    * Coalesced `ChildNode.replaceWith`: without `oldIds`, validates `parent` and
-   * all `newIds`, appends all `newIds` under `parent`, and returns `parent`;
-   * with `oldIds`, ignores `parent`, validates all `oldIds` (unique,
+   * all `newIds` and appends all `newIds` under `parent`; with `oldIds`, ignores `parent`, validates all `oldIds` (unique,
    * removable) and `newIds` before mutating, detaches `oldIds[1..]`, inserts
-   * `newIds` where `oldIds[0]` stands under its actual parent, detaches
-   * `oldIds[0]`, and returns that parent (or `null` if `oldIds[0]` was
-   * detached). A new id may be an old one, which then stays. Both id lists are
-   * packed native-endian `f64`s.
+   * `newIds` where `oldIds[0]` stands under its actual parent, if it has one,
+   * and detaches `oldIds[0]`. A new id may be an old one, which then stays.
    */
-  replaceElements(
-    parent: number,
-    newIds: ArrayBuffer,
-    oldIds: ArrayBuffer,
-  ): number | null;
+  replaceElements(parent: number, newIds: number[], oldIds: number[]): void;
   /** Exchanges two distinct attached elements, in or across parents. */
   swapElement(childA: number, childB: number): void;
   /**
    * Creates one placeholder `list-item` per position under `list`, carrying
    * `l-list-placeholder` and, where its key is a string, `item-key`, and
-   * answers their `NodeId`s as packed native-endian `f64`s, in order.
+   * answers their `NodeId`s, in order.
    *
-   * `positions` is packed native-endian `f64`s, one per placeholder, each an
-   * index into `list`'s element children as the placeholders before it have
+   * `positions` holds one number per placeholder, each an index into `list`'s element children as the placeholders before it have
    * left them: the placeholder goes before the child there, or last when the
    * position is no such index. `itemKeys` holds one string or `null` per
    * position. Every argument is validated before the first
@@ -387,9 +368,9 @@ export interface WebCoreWasmNative {
    */
   createPlaceholders(
     list: number,
-    positions: ArrayBuffer,
+    positions: number[],
     itemKeys: (string | null)[],
-  ): ArrayBuffer;
+  ): number[];
   /**
    * Detaches `nodeId` when it is attached and frees it, as `dropElement`
    * frees a collected handle's element: for an element no handle names, a
@@ -405,12 +386,11 @@ export interface WebCoreWasmNative {
    * is freed and its element children are unlinked into detached roots;
    * inside one its element children are freed with it. What no handle could
    * name — the text node a
-   * `raw-text` reflects — goes with it. `placeholders`, packed native-endian
-   * `f64`s, names element children no handle names, a list's placeholders;
+   * `raw-text` reflects — goes with it. `placeholders` names element children no handle names, a list's placeholders;
    * each has to be a child of `nodeId`, and each that `nodeId`'s drop left a
    * detached root is freed after it.
    */
-  dropElement(nodeId: number, placeholders?: ArrayBuffer): void;
+  dropElement(nodeId: number, placeholders?: number[]): void;
   /**
    * Commits pending mutations through style and layout.
    *

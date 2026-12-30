@@ -52,12 +52,13 @@ import { engineTime, type RealmContext } from './context.js';
 /** The event `element-papi.ts` hears an element's exposure record by (`element-papi.ts`). */
 const EXPOSURE_RECORD_EVENT = 'web-core-wasm:exposure';
 
-function bytes(buffer: ArrayBuffer): Uint8Array {
-  return new Uint8Array(buffer);
+/** Node ids as the engine takes and answers them: the bytes of packed `f64`s. */
+function packIds(ids: number[]): Uint8Array {
+  return new Uint8Array(Float64Array.from(ids).buffer);
 }
 
-function buffer(view: Uint8Array): ArrayBuffer {
-  return view.buffer as ArrayBuffer;
+function unpackIds(packed: Uint8Array): number[] {
+  return [...new Float64Array(packed.buffer)];
 }
 
 /** web-core's `ErrorCode.SUCCESS` and `ErrorCode.NODE_NOT_FOUND`. */
@@ -428,13 +429,13 @@ export function createHost(
     engine().setAttribute(nodeId, name, value);
   }
 
-  function setCssIds(idsBuffer: ArrayBuffer, cssId: number): void {
-    engine().setCssIds(bytes(idsBuffer), cssId);
+  function setCssIds(nodeIds: number[], cssId: number): void {
+    engine().setCssIds(packIds(nodeIds), cssId);
   }
 
   function setInlineStyles(
     nodeId: number,
-    ...declarations: string[]
+    declarations: string[],
   ): void {
     engine().setInlineStyles(nodeId, declarations);
   }
@@ -443,11 +444,8 @@ export function createHost(
     root: number,
     selector: string,
     firstOnly: 0 | 1,
-    includeRoot: 0 | 1,
-  ): ArrayBuffer {
-    return buffer(
-      engine().queryElementIds(root, selector, firstOnly, includeRoot),
-    );
+  ): number[] {
+    return unpackIds(engine().queryElementIds(root, selector, firstOnly, 0));
   }
 
   function setInlineStyleProperty(
@@ -638,13 +636,12 @@ export function createHost(
   function getComputedStyleMap(
     nodeId: number,
     properties: string,
-    resolved: 0 | 1,
   ): string {
-    return engine().getComputedStyleMap(nodeId, properties, resolved);
+    return engine().getComputedStyleMap(nodeId, properties, 1);
   }
 
-  function childElementIds(nodeId: number): ArrayBuffer {
-    return buffer(engine().childElementIds(nodeId));
+  function childElementIds(nodeId: number): number[] {
+    return unpackIds(engine().childElementIds(nodeId));
   }
 
   function parentNode(nodeId: number): number | null {
@@ -680,11 +677,10 @@ export function createHost(
 
   function replaceElements(
     parent: number,
-    newIds: ArrayBuffer,
-    oldIds: ArrayBuffer,
-  ): number | null {
-    return engine().replaceElements(parent, bytes(newIds), bytes(oldIds))
-      ?? null;
+    newIds: number[],
+    oldIds: number[],
+  ): void {
+    engine().replaceElements(parent, packIds(newIds), packIds(oldIds));
   }
 
   function swapElement(childA: number, childB: number): void {
@@ -693,11 +689,11 @@ export function createHost(
 
   function createPlaceholders(
     list: number,
-    positions: ArrayBuffer,
+    positions: number[],
     itemKeys: (string | null)[],
-  ): ArrayBuffer {
-    return buffer(
-      engine().createPlaceholders(list, new Float64Array(positions), itemKeys),
+  ): number[] {
+    return unpackIds(
+      engine().createPlaceholders(list, Float64Array.from(positions), itemKeys),
     );
   }
 
@@ -705,10 +701,10 @@ export function createHost(
     engine().releaseElement(nodeId);
   }
 
-  function dropElement(nodeId: number, placeholders?: ArrayBuffer): void {
+  function dropElement(nodeId: number, placeholders?: number[]): void {
     engine().dropElement(
       nodeId,
-      placeholders === undefined ? undefined : bytes(placeholders),
+      placeholders === undefined ? undefined : packIds(placeholders),
     );
   }
 
