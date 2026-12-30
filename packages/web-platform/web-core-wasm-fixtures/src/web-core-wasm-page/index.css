@@ -1,5 +1,4 @@
-/* The page `packages/web-platform/web-core-wasm/scripts/runtime-check.ts` compares with
-   the engine's own numbers: one card of nested boxes, a wrapping text with
+/* One card of nested boxes, a wrapping text with
    an inline text and an inline view, a picture, a scroll-view with more
    rows than fit, and two fixed boxes. */
 page {

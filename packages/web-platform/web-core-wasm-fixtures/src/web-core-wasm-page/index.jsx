@@ -1,8 +1,9 @@
 // Copyright 2026 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
-// The page web-core-wasm's runtime check opens (`packages/web-platform/web-core-wasm/
-// scripts/runtime-check.ts`): nested views with paddings, borders and radii,
+// The page that `src/engine/tests/sample.rs` of web-core-wasm builds without a
+// script engine. The specs in a browser have a copy of it,
+// `web-core-e2e/tests/reactlynx/web-core-wasm-page`: nested views with paddings, borders and radii,
 // a text that wraps over several lines with a nested text of another colour
 // and size and an inline view, an image sized by CSS, a scroll-view with more
 // rows than fit, a fixed box against the viewport and one against a

@@ -745,7 +745,7 @@ window.childrenOf = (element) => [...element?.children ?? []].filter((child) => 
 window.charactersOf = (node) => (node?.textContent ?? '').replaceAll('\n', '')
 // What draws each text below a root: a run of a strict text, or a loose text's
 // host. width is the engine's; a loose text has none on the page (null), and
-// runtime-check.ts compares such texts with their strict twins.
+// loose-text.spec.ts of web-core-e2e compares such texts with their strict twins.
 window.runsOf = (root) => [...root?.querySelectorAll('[l-run], [l-loose]') ?? []].filter((run) => run.textContent !== '').map((run) => {
   const range = document.createRange(); range.selectNodeContents(run)
   return { run, text: run.textContent, family: run.style.fontFamily, left: run.offsetLeft, width: run.hasAttribute('l-run') ? parseFloat(run.style.width) : null, ink: range.getBoundingClientRect().width }

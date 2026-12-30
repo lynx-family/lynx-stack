@@ -868,8 +868,8 @@ A `raw-text` has no element, in this form or the
 strict one: the target of a pointer on the glyphs is the text.
 
 The place the browser gives a line can still differ from the engine's: Chrome
-puts a baseline on a whole pixel. `check:runtime` compares the lines of loose
-texts in four fonts (three alignments, wrapped lines, hanging and
+puts a baseline on a whole pixel. `web-core-e2e/tests/web-core-wasm/loose-text.spec.ts`
+compares the lines of loose texts in four fonts (three alignments, wrapped lines, hanging and
 repeated spaces, empty lines, the `...` marker, characters drawn in a system
 font, a word wider than its box, sixty lines) with the same texts in the strict form. It
 allows 0.5 px for starts and widths and 1.5 px for tops and baselines.

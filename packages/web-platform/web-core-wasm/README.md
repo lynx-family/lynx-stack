@@ -58,7 +58,6 @@ When a change of the module's exports makes `build:wasm` fail, copy
 cargo test -p web-core-wasm --all-features
 pnpm --filter @lynx-js/web-core-wasm test:type
 pnpm --filter @lynx-js/web-core-wasm test
-pnpm --filter @lynx-js/web-core-wasm check:runtime
 pnpm --filter @lynx-js/web-core-wasm check
 ```
 
