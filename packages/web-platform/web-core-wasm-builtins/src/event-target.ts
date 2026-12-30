@@ -53,16 +53,6 @@ export interface EventGlobals {
   CustomEvent: new(type: string, init: { detail: Dispatched }) => object;
 }
 
-/**
- * The error thrown where the standard throws a `DOMException`: an `Error`
- * whose `name` is the `DOMException` name, such as `"InvalidStateError"`.
- */
-export function domError(name: string, message: string): Error {
-  const error = new Error(message);
-  error.name = name;
-  return error;
-}
-
 /** Makes one context of a card, whose listeners' exceptions go to `report`. */
 export function createContext(
   { EventTarget, CustomEvent }: EventGlobals,
