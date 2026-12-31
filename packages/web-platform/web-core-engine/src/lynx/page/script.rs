@@ -9,16 +9,14 @@
 //! the card.
 //!
 //! The text is the body of an async function with the parameters `require` and
-//! `exports`: it takes the built-in modules from the first and leaves the
-//! document on the second.
+//! `exports`: it takes the built-ins from the first, as one module, and leaves
+//! the document on the second.
 //!
 //! [`boot_module`] is a function of its inputs and of nothing else: a runtime
 //! reads its own configuration, metrics and entry URLs and evaluates the text
 //! as its boot module.
 
 use crate::lynx::page::config::PageConfig;
-
-const HOST_MODULE_SPECIFIER: &str = "web-core-wasm-internal:host";
 
 const MAIN_THREAD_BUNDLE_SPECIFIER: &str = "web-core-wasm:main-thread";
 
@@ -31,13 +29,8 @@ pub struct BootModule<'a> {
   pub entry: &'a str,
 }
 
-fn require(names: &[&str], specifier: &str) -> String {
-  let names = names.join(", ");
-  format!("const {{ {names} }} = require(\"{specifier}\");")
-}
-
 fn boot_imports() -> String {
-  const IMPORTS: [&str; 10] = [
+  const IMPORTS: [&str; 9] = [
     "lynx",
     "__WebCoreWasmConnectBackground",
     "__WebCoreWasmInitializeMTS",
@@ -45,15 +38,11 @@ fn boot_imports() -> String {
     "__WebCoreWasmRenderPage",
     "Document",
     "__FlushElementTree",
-    "__WebCoreWasmEntryAnswered",
     "__WebCoreWasmRunEntry",
     "_ReportError",
   ];
-  format!(
-    "{}\n{}\n",
-    require(&IMPORTS, MAIN_THREAD_BUNDLE_SPECIFIER),
-    require(&["markLoadTiming"], HOST_MODULE_SPECIFIER),
-  )
+  let names = IMPORTS.join(", ");
+  format!("const {{ {names} }} = require(\"{MAIN_THREAD_BUNDLE_SPECIFIER}\");\n")
 }
 
 fn string_literal(text: &str) -> String {
@@ -79,7 +68,7 @@ pub fn boot_module(inputs: &BootModule<'_>) -> String {
   let entry = string_literal(entry);
   let imports = boot_imports();
   format!(
-    r#"{imports}
+    r"{imports}
 const config = {{
   defaultDisplayLinear: {default_display_linear},
   defaultOverflowVisible: {default_overflow_visible},
@@ -102,15 +91,11 @@ __WebCoreWasmInitializeMTS({{
 // first-screen argument belongs to boot, independently of that mutable slot.
 let data = lynx.__initData;
 
-// The entry, by its URL. `__Card__`, which the runtime sets right after this
-// text has started, is what is waited for here.
-//
-// The entry is app code. What its evaluation throws is reported here as an
-// error of this card, and boot goes on past it: the BTS is connected, the page
-// rendered and flushed, as a native MTS renders a page whose script threw.
-markLoadTiming("vmExecuteStart", {entry});
-try {{ await __WebCoreWasmEntryAnswered(); __WebCoreWasmRunEntry({entry}); }} catch (error) {{ _ReportError(error); }}
-markLoadTiming("vmExecuteEnd");
+// The entry, by its URL. It is app code. What its evaluation throws is
+// reported here as an error of this card, and boot goes on past it: the BTS is
+// connected, the page rendered and flushed, as a native MTS renders a page
+// whose script threw.
+try {{ __WebCoreWasmRunEntry({entry}); }} catch (error) {{ _ReportError(error); }}
 // The jobs the entry queued run before the card's processor.
 await Promise.resolve().then(() => {{}});
 data = __WebCoreWasmProcessInitData(data);
@@ -121,7 +106,7 @@ __WebCoreWasmConnectBackground(data);
 // lifecycle hooks.
 __WebCoreWasmRenderPage(data);
 await Promise.resolve().then(() => __FlushElementTree());
-"#
+"
   )
 }
 
@@ -141,7 +126,7 @@ mod tests {
     });
     assert!(body.starts_with("const { lynx, "), "{body}");
     assert!(body.contains(
-      "try { await __WebCoreWasmEntryAnswered(); __WebCoreWasmRunEntry(\"app:///root.js\"); } catch (error) { _ReportError(error); }"
+      "try { __WebCoreWasmRunEntry(\"app:///root.js\"); } catch (error) { _ReportError(error); }"
     ));
     assert!(body.contains("exports.document = new Document(config);"));
     assert!(body.contains("__WebCoreWasmConnectBackground(data);"));

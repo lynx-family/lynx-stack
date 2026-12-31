@@ -18,13 +18,10 @@
 //
 // Boot is a text the engine writes (`Engine.bootText`,
 // `web-core-engine/src/lynx/page/script.rs`). It runs as the body of an async
-// function with `require` and `exports`: `require` answers the two modules the
-// text names, the main-thread built-ins as one object and the marks of a load's
-// times. The card's
-// entry is a function body the realm loads through `loadModuleSync`
-// (`__WebCoreWasmRunEntry`). The text waits for the entry to be answered before
-// it runs it, which has nothing to wait for here: the bundle's bytes are in the
-// engine already.
+// function with `require` and `exports`: `require` answers the one module the
+// text names, the main-thread built-ins as one object. The card's entry is a
+// function body the realm loads through `loadModuleSync`
+// (`__WebCoreWasmRunEntry`), out of the bundle the engine holds already.
 
 import {
   createElementPapi,
@@ -83,14 +80,9 @@ export function createRealm(
     module: (name: string): unknown => cardHost.mainThreadModule(name),
   });
 
-  /** What the boot text requires, by the two names it is written with. Nothing reads the times of a load. */
+  /** What the boot text requires, by the name it is written with. */
   const modules: Record<string, Module> = {
-    'web-core-wasm:main-thread': {
-      ...papi,
-      ...runtime,
-      __WebCoreWasmEntryAnswered: () => undefined,
-    },
-    'web-core-wasm-internal:host': { markLoadTiming: () => undefined },
+    'web-core-wasm:main-thread': { ...papi, ...runtime },
   };
 
   return {

@@ -6,8 +6,8 @@ it. The main-thread script (MTS) realm is the scope object of the card in the
 engine's Worker (`ts/engine-worker/scope.ts`), beside the engine. `createHost` of
 `ts/engine-realm/host/host.ts` makes the host of one card, and what it returns
 extends that interface, so the TypeScript build of the repository holds the
-signatures equal. The boot
-text and the host's error texts name the host `web-core-wasm-internal:host`.
+signatures equal. The host's error texts name the host
+`web-core-wasm-internal:host`.
 
 Status values:
 
