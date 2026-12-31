@@ -197,6 +197,63 @@ describe('profile', () => {
     expect(lynx.performance.profileStart).toBeCalledWith(`ReactLynx::diff::Clazz`, {});
   });
 
+  test('marks setState in componentWillMount without starting an update flow', () => {
+    const rendered = [];
+    class Counter extends Component {
+      componentWillMount() {
+        this.setState({ count: 1 });
+      }
+      render() {
+        rendered.push(this.state.count);
+        return null;
+      }
+    }
+
+    lynx.performance.profileFlowId.mockClear();
+    render(<Counter />, scratch);
+    expect(rendered).toEqual([1]);
+    expect(lynx.performance.profileFlowId).not.toHaveBeenCalled();
+    expect(lynx.performance.profileMark.mock.calls).toStrictEqual([
+      ['ReactLynx::setState', { args: { componentName: 'Counter' } }],
+    ]);
+  });
+
+  test('retries the same child without a stale flow ID after a failed mount', () => {
+    let failedChild;
+    let recoveredChild;
+    class Child extends Component {
+      componentWillMount() {
+        if (this.props.retry) return;
+        failedChild = this;
+        this.setState({ count: 1 });
+        throw new Error('mount failed');
+      }
+      render() {
+        recoveredChild = this;
+        return null;
+      }
+    }
+    class Boundary extends Component {
+      static getDerivedStateFromError() {
+        return { retry: true };
+      }
+      render() {
+        return <Child retry={this.state.retry} />;
+      }
+    }
+
+    render(<Boundary />, scratch);
+    expect(failedChild).toBeDefined();
+    expect(lynx.performance.profileMark).toHaveBeenCalledWith('ReactLynx::setState', {
+      args: { componentName: 'Child' },
+    });
+    lynx.performance.profileStart.mockClear();
+    lynx.performance.profileEnd.mockClear();
+    process();
+    expect(recoveredChild).toBe(failedChild);
+    expect(lynx.performance.profileStart).toHaveBeenCalledWith('ReactLynx::diff::Child', {});
+  });
+
   test('should trace setState updates in class components', async () => {
     const profileMarkSpy = lynx.performance.profileMark;
     let triggerUpdate;

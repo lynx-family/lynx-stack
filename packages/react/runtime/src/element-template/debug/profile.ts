@@ -17,6 +17,7 @@ import {
   DIFF2,
   DIFFED,
   NEXT_STATE,
+  PARENT_DOM,
   RENDER,
 } from '../../shared/render-constants.js';
 import { getDisplayName } from '../../shared/utils.js';
@@ -49,9 +50,7 @@ export function initProfileHook(): void {
   const profileMark = p.profileMark.bind(p);
   const profileFlowId = p.profileFlowId.bind(p);
 
-  // for each setState call, we will add a profiling trace and
-  // attach a flowId to the component instance.
-  // This allows us to trace the flow of its diffing, committing and patching.
+  // Connect setState updates to their diff, commit and patch traces.
   {
     const sFlowID = Symbol('FLOW_ID');
     type PatchedComponent = Component & { [sFlowID]?: number };
@@ -84,13 +83,19 @@ export function initProfileHook(): void {
         oldSetState?.call(this, state, callback);
 
         if (this[BITS] & COMPONENT_DIRTY) {
-          profileMark('ReactLynx::setState', {
-            flowId: this[sFlowID] ??= profileFlowId(),
+          const mark: TraceOption = {
             args: buildSetStateProfileMarkArgs(
               this.state as Record<string, unknown>,
               this[NEXT_STATE] as Record<string, unknown>,
             ),
-          });
+          };
+          // Preact folds componentWillMount updates into the current render.
+          // Suspense can set the parent DOM of a mounted component to null.
+          if (this[PARENT_DOM] !== undefined) {
+            this[sFlowID] ??= profileFlowId();
+            mark.flowId = this[sFlowID];
+          }
+          profileMark('ReactLynx::setState', mark);
         }
       };
     }
