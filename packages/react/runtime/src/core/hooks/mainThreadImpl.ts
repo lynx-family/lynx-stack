@@ -13,6 +13,7 @@ import { options } from 'preact';
 import type { Component, ErrorInfo, PreactContext } from 'preact';
 import type {
   Dispatch,
+  StateUpdater,
   useEffect as useEffectType,
   useErrorBoundary as useErrorBoundaryType,
   useImperativeHandle as useImperativeHandleType,
@@ -105,7 +106,9 @@ function invokeOrReturn(arg: unknown, f: (...args: unknown[]) => unknown) {
   return typeof f == 'function' ? f(arg) : f;
 }
 
-function useState<S>(initialState: S | (() => S)) {
+function useState<S>(initialState: S | (() => S)): [S, Dispatch<StateUpdater<S>>];
+function useState<S = undefined>(): [S | undefined, Dispatch<StateUpdater<S | undefined>>];
+function useState<S>(initialState?: S | (() => S)) {
   currentHook = 1;
   return useReducer(noop, initialState) as [S, Dispatch<unknown>];
 }
@@ -142,7 +145,7 @@ function useRef<T>(initialValue?: T): { current: T | undefined } {
 }
 
 // used for first screen and need not to cache value by args
-function useMemo<T>(factory: () => T, _args: ReadonlyArray<unknown>): T {
+function useMemo<T>(factory: () => T, _args: ReadonlyArray<unknown> | undefined): T {
   const state = getHookState(currentIndex++, 7)!;
   state[VALUE] = factory();
   return state[VALUE] as T;
@@ -179,7 +182,7 @@ function useDebugValue<T>(value: T, formatter?: (value: T) => string | number): 
   }
 }
 
-function useErrorBoundary(cb: (error: any, errorInfo: ErrorInfo) => Promise<void> | void) {
+function useErrorBoundary(cb?: (error: any, errorInfo: ErrorInfo) => Promise<void> | void) {
   const state = getHookState(currentIndex++, 10)!;
   state[VALUE] = cb;
   return [undefined, noop] as ReturnType<typeof useErrorBoundaryType>;
