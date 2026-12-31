@@ -164,7 +164,7 @@ fn expand_placeholders(
     let name = &placeholder[..end];
     if name.contains('}') {
       append_expansion(&mut output, &rest[start..start + 2 + end + 2], budget)?;
-    } else if let Some(fallback) = defaults.get(name) {
+    } else if let Some(fallback) = defaults.get(name).filter(|value| !value.is_empty()) {
       let fallback = expand_placeholders(fallback, defaults, depth + 1, budget)?;
       append_expansion(&mut output, "var(", budget)?;
       append_expansion(&mut output, name, budget)?;
@@ -323,6 +323,17 @@ mod tests {
         value: "12px".into(),
         important: true,
       }
+    );
+  }
+
+  #[test]
+  fn an_empty_default_value_is_no_fallback() {
+    let defaults = [("--size", "{{--none}}"), ("--none", "")]
+      .map(|(name, value)| (name.to_owned(), value.to_owned()))
+      .into();
+    assert_eq!(
+      restore_placeholders("{{--none}} {{--size}}", &defaults).as_deref(),
+      Some("var(--none) var(--size, var(--none))")
     );
   }
 
