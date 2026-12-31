@@ -1,0 +1,3330 @@
+// Copyright 2026 The Lynx Authors. All rights reserved.
+// Licensed under the Apache License Version 2.0 that can be found in the
+// LICENSE file in the root directory of this source tree.
+//
+// The Lynx Element PAPI of one card. `createElementPapi` writes it over the card's
+// host (`native.ts`), the one way from here to the engine. It installs no globals:
+// `main-thread-runtime.ts` puts the functions on the card's scope. What the card
+// can call is the list `createElementPapi` returns; a bundle that uses another
+// member (`__DropElement`, or `__GetTemplateParts`, `__MarkTemplateElement` and
+// `__MarkPartElement` of web-core) fails at the missing global.
+//
+// An element is a plain object that carries the node id, which is also its Lynx
+// `unique_id`. The engine issues the number and never issues it again. What this
+// file knows of an element is filed on that handle under symbols of this file, so
+// it is gone with the handle and keeps no element. Collection is the only way a
+// handle lets go of its element, as in web-core:
+//
+// - The page's handle is held for as long as the realm, and a handle holds those
+//   of its parent and of its children, as DOM nodes do. So the handle of a
+//   connected element is never collected, and a removed subtree is, once the card
+//   holds none of it.
+// - The element of a collected handle is freed by a later cleanup. The order of the
+//   children is the host's alone.
+// - A list's placeholders have no handle before script is given one.
+//
+// The engine finds the path of an event and which of this realm's registrations it
+// reaches, and calls `dispatchHostEvent` for each segment of them (the Rust half is
+// `web-core-engine/src/lynx/page/dispatch.rs`). The callbacks stay here: the host
+// is told, per element and name, in which passes something listens. There are two
+// forms of registration, which one delivery serves: `__AddEventListener` with the
+// identity of the DOM standard, and `__AddEvent` with the forms of Lynx, filed as
+// web-core files them. An event has the members of its W3C interface on itself and
+// what Lynx adds in `detail`. No handler can cancel one, as in web-core, whose root
+// listeners are passive.
+//
+// Misuse is not checked: a value that is no handle has no node id, and the call
+// fails at the host.
+
+import type {
+  AnimationKeyframe,
+  AnimationTiming,
+  ElementAnimation,
+  WebCoreWasmNative,
+} from './native.js';
+import { splitRecord } from './record.js';
+
+/**
+ * The card's scope, as far as `runWorklet` goes: installed there by
+ * the card's own bundled worklet runtime, and only once a card actually
+ * compiles a main-thread function. `__AddEvent` reads it per delivery rather
+ * than capturing it, because this file runs first.
+ */
+interface WorkletGlobal {
+  runWorklet?: (worklet: unknown, params: unknown[]) => void;
+}
+
+const nodeIdSymbol = Symbol('nodeId');
+
+/** The standard's `Event.eventPhase` values. */
+const NONE = 0;
+const CAPTURING_PHASE = 1;
+const AT_TARGET = 2;
+const BUBBLING_PHASE = 3;
+
+/** What `__AddEventListener` reads of its options. */
+type ListenerOptions =
+  | { capture?: unknown; once?: unknown }
+  | null
+  | undefined;
+
+/**
+ * The passes of a dispatch, as bits: the listener table of the host holds, for
+ * an element and an event name, those something is filed for.
+ */
+const BUBBLE_PASS = 1;
+const CAPTURE_PASS = 2;
+/** After the path, for every event of the name on any path. */
+const GLOBAL_PASS = 4;
+
+/** web-core's `EVENT_TYPES`, in the order it lists them. No other type is ever delivered. */
+const EVENT_TYPES = [
+  'bindevent',
+  'capture-bind',
+  'catchevent',
+  'capture-catch',
+  'global-bindevent',
+];
+
+function passOfType(type: string): number {
+  switch (type) {
+    case 'bindevent':
+    case 'catchevent':
+      return BUBBLE_PASS;
+    case 'capture-bind':
+    case 'capture-catch':
+      return CAPTURE_PASS;
+    case 'global-bindevent':
+      return GLOBAL_PASS;
+    default:
+      return 0;
+  }
+}
+
+/**
+ * The `typeof` of the three kinds of handler, in the order web-core runs them on
+ * one element: the name of a background handler, a worklet, a callback of
+ * `__AddEventListener`.
+ */
+const HANDLER_KINDS = ['string', 'object', 'function'];
+
+/**
+ * What a handle files for its events, by event name. As in web-core there is one
+ * background handler and one worklet of a type, and any number of callbacks. A
+ * list is replaced and never changed, so a dispatch goes on over the one it began
+ * with.
+ *
+ * On the handle, not in a `Map` keyed by it: a callback often captures its own
+ * element, and a `Map` would hold both for the life of the realm.
+ */
+const handlersSymbol = Symbol('handlers');
+interface FiledHandler {
+  type: string;
+  handler: unknown;
+  once?: boolean;
+}
+
+/** The passes a list of handlers is for. */
+function passesOf(filed: FiledHandler[]): number {
+  return filed.reduce((passes, { type }) => passes | passOfType(type), 0);
+}
+
+/**
+ * The list callbacks `__CreateList` and `__UpdateListCallbacks` file.
+ *
+ * Their consumer is `__SetAttribute(element, "update-list-info", …)`, which
+ * reads them out of the handle it is given — see [`updateListInfo`]. They
+ * live on the handle because the list element is what a card names them for,
+ * and they are retained rather than dropped because a callback dropped at
+ * `__CreateList` time cannot be recovered later: the card hands each over
+ * exactly once. No cell is recycled.
+ *
+ * **Read at service time, not at the call.** ReactLynx's
+ * `ListUpdateInfoRecording.flush` writes the operations first and files the
+ * callbacks immediately after, so the pair a given batch runs against is the
+ * one in place when the microtask drains, never the one in place when the
+ * attribute was written.
+ */
+const listCallbacksSymbol = Symbol('listCallbacks');
+interface ListCallbacks {
+  componentAtIndex: unknown;
+  enqueueComponent: unknown;
+}
+/**
+ * The dataset's values as they were given, which is what `__GetDataset` and an
+ * event's `dataset` answer; the text on the node is what a selector matches. As
+ * in web-core, an object is the card's own and not a copy of it.
+ */
+const datasetSymbol = Symbol('dataset');
+/** The text of the `id` attribute, which each handler of an event is given. */
+const idSymbol = Symbol('id');
+
+/**
+ * The handles of a handle's children: an unordered strong set, which is what
+ * keeps a connected element's handle from being collected under it.
+ *
+ * Membership only. Order is the native tree's, and the six tree mutations
+ * that maintain this set never touch it — mirroring it here would be a second
+ * answer to a question the host already answers, and the two could disagree. For
+ * the same reason a component of the engine must not detach a child the card gave
+ * its element: the child would stay filed here under a parent it no longer has.
+ *
+ * Created on first use, because most elements are leaves.
+ */
+const ownedChildrenSymbol = Symbol('ownedChildren');
+type OwnedChildren = Set<Handle>;
+
+/** The parent's handle. As in the DOM, a child keeps its parent. */
+const parentSymbol = Symbol('parent');
+
+/** The unique id of the parent component of an element, unless that is the page. */
+const parentComponentSymbol = Symbol('parentComponent');
+
+/** What the component members and the config members keep of an element. */
+const componentSymbol = Symbol('component');
+interface ComponentRecord {
+  /** The component id an event's handler in the background is found by. */
+  id?: string | undefined;
+  /** The css id of the elements this component is the parent of. */
+  cssId?: number;
+  config?: Record<string, unknown>;
+}
+
+/**
+ * A handle as this file sees it: the node id, plus whatever it has filed
+ * on the handle under its own symbols.
+ */
+interface Handle {
+  readonly [nodeIdSymbol]: number;
+  [handlersSymbol]?: Map<string, FiledHandler[]>;
+  [listCallbacksSymbol]?: ListCallbacks;
+  [datasetSymbol]?: Map<string, unknown>;
+  [idSymbol]: string | null;
+  [ownedChildrenSymbol]?: OwnedChildren;
+  [parentSymbol]?: Handle | undefined;
+  [parentComponentSymbol]?: number;
+  [componentSymbol]?: ComponentRecord;
+  [unansweredSymbol]?: true | undefined;
+}
+
+function nodeIdOf(handle: unknown): number {
+  return (handle as Handle)[nodeIdSymbol];
+}
+
+/**
+ * The attribute a dataset key is reflected under: `data-<key>`, the key
+ * spelled as it was given except that ASCII uppercase is lowered.
+ *
+ * web-core writes `data-${key}` through `Element.setAttribute`
+ * (`createElementAPI.ts:481-492`, `dataset_apis.rs:44-49`), which lowercases
+ * the name of an HTML element's attribute, and a selector's attribute name is
+ * lowercased the same way before it is compared — by a browser and by this
+ * document's selector engine alike. So `fooBar` is `data-foobar`, and both
+ * `[data-fooBar]` and `[data-foobar]` match it. No camelCase-to-kebab
+ * conversion happens: a dataset key is not a `DOMStringMap` name.
+ */
+function datasetAttributeName(key: string): string {
+  return `data-${key.replace(/[A-Z]/g, (letter) => letter.toLowerCase())}`;
+}
+
+/**
+ * The text a dataset value is reflected as, or null for a value that is
+ * reflected as no attribute.
+ *
+ * web-core's `__AddDataset` rule (`createElementAPI.ts:481-492`), which is
+ * the member a compiled `data-*` JSX attribute reaches: a falsy value — null,
+ * undefined, `false`, `0`, `NaN`, `""` — has no attribute, an object is its
+ * JSON text, and anything else is its string. An object with no JSON text (a
+ * cycle, a BigInt) is the empty string, which is what `__SetDataset` writes for
+ * one there.
+ */
+function datasetAttributeText(value: unknown): string | null {
+  if (!value) return null;
+  if (typeof value !== 'object') return String(value);
+  try {
+    return String(JSON.stringify(value));
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * One callback slot as it is called: web-core reaches both through `?.`, so
+ * a nullish slot is a call that does not happen rather than a refusal.
+ */
+type ListCallback = ((...args: unknown[]) => unknown) | null | undefined;
+
+/** On a list's handle: the list carries [`LIST_UNANSWERED_ATTRIBUTE`]. */
+const unansweredSymbol = Symbol('unanswered');
+
+/**
+ * Written onto a list the first time a batch inserts placeholders into it,
+ * and never removed: the UA sheet's rules for a list whose cells are built
+ * lazily key on it (`web-core-engine/src/lynx/list.rs`). A built
+ * cell there carries no size estimate, because it is built only once its
+ * placeholder is relevant and so is laid out at its own size in the next
+ * commit; a list whose cells a card appends itself keeps the estimate for
+ * every cell. Written before the first placeholder goes in, so setting it
+ * restyles no cell.
+ */
+const LAZY_CELLS_ATTRIBUTE = 'l-lazy-cells';
+
+/**
+ * Written onto a list by [`buildCell`] the first time its `componentAtIndex`
+ * answers no number or throws, and never removed. The UA sheet holds a
+ * placeholder at its estimate with size containment only under a list
+ * without it (`web-core-engine/src/lynx/list.rs`), so under it a
+ * revealed placeholder collapses to 0, as before placeholders were
+ * size-contained, and the relevance region reaches the placeholders after
+ * it in the same commit: each of them is asked for its cell in turn.
+ * ReactLynx's `<list-item defer>` is such a cell: its `componentAtIndex`
+ * answers `undefined` (a `Promise` in ReactLynx's test build), throws when
+ * asked again while the item is pending, and, once the background thread
+ * has rendered the item, appends the cell to the list itself.
+ *
+ * It is the list's and not the placeholder's: a mark on each placeholder
+ * leaves the ones after it size-contained, so each would be revealed at its
+ * estimate, asked for its cell and marked before it collapsed, and a list
+ * whose items all defer would be revealed one region per commit and
+ * delivery. Under the list's mark a commit reveals one region per relevance
+ * pass, up to the pass limit.
+ */
+const LIST_UNANSWERED_ATTRIBUTE = 'l-list-unanswered';
+
+/**
+ * css-contain-2 §4.4's event, which tells this file a placeholder stopped
+ * skipping.
+ */
+const CONTENT_VISIBILITY_EVENT = 'contentvisibilityautostatechange';
+
+/**
+ * The platform info a placeholder carries as attributes: the keys
+ * ReactLynx writes onto a built cell's element (`platformInfoAttributes` in
+ * `snapshot/snapshot/platformInfo.ts`, less `reuse-identifier` and
+ * `recyclable`, which it never writes). They are what sizes and places a
+ * cell before it is built — `estimated-main-axis-size-px` its
+ * `contain-intrinsic-size`, `full-span` and the sticky pair its placement —
+ * and `item-key`, which `scrollToPosition` and `getVisibleCells` read.
+ *
+ * `item-key`, which every ReactLynx cell carries, crosses with the
+ * placeholder in `createPlaceholders`; the rest, which few carry, are
+ * written after it, in this order.
+ */
+const ITEM_KEY_ATTRIBUTE = 'item-key';
+const PLACEHOLDER_ATTRIBUTES = [
+  'full-span',
+  'sticky-top',
+  'sticky-bottom',
+  'estimated-height',
+  'estimated-height-px',
+  'estimated-main-axis-size-px',
+] as const;
+
+/**
+ * How many children before or after a revealed cell [`fillAround`] looks
+ * through for a built sibling to size its run by, in each direction.
+ */
+const FILL_REFERENCE_REACH = 64;
+
+/**
+ * How many children past the revealed cell a `span` of px covers at `size`
+ * px each, the revealed cell's own `size` taken off; not above 0 for a span the
+ * cell already covers.
+ */
+function runLength(span: number, size: number): number {
+  return Math.ceil((span - size) / size);
+}
+
+/** One UI method's answer: the status shape every `invoke` path reports. */
+interface InvokeResult {
+  code: number;
+  data: unknown;
+}
+
+/**
+ * The `{boundingRect, boxes}` of `getTextBoundingRect` and
+ * `setTextSelection` from their leading fields — the box count, then
+ * `left`, `top`, `width`, `height` per box — and the fields after the
+ * boxes. `boundingRect` is the boxes' union, as iOS's `CGRectUnion` builds
+ * it (`LynxUIText.m:867-887`), so one box is its own union.
+ */
+function textBoxes(fields: string[]) {
+  const count = Number(fields[0]);
+  const boxes = [];
+  for (let box = 0; box < count; box++) {
+    const [left, top, width, height] = fields
+      .slice(1 + box * 4, 5 + box * 4)
+      .map(Number) as [number, number, number, number];
+    boxes.push({
+      left,
+      top,
+      right: left + width,
+      bottom: top + height,
+      width,
+      height,
+    });
+  }
+  let boundingRect = boxes[0]
+    ?? { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+  for (const box of boxes.slice(1)) {
+    const left = Math.min(boundingRect.left, box.left);
+    const top = Math.min(boundingRect.top, box.top);
+    const right = Math.max(boundingRect.right, box.right);
+    const bottom = Math.max(boundingRect.bottom, box.bottom);
+    boundingRect = {
+      left,
+      top,
+      right,
+      bottom,
+      width: right - left,
+      height: bottom - top,
+    };
+  }
+  return {
+    boundingRect,
+    boxes,
+    rest: fields.slice(1 + count * 4),
+  };
+}
+
+// web-core's `AnimationOperation`: what an element animation call does with
+// the animation its name files.
+const ANIMATION_START = 0;
+const ANIMATION_PLAY = 1;
+const ANIMATION_PAUSE = 2;
+const ANIMATION_CANCEL = 3;
+const ANIMATION_FINISH = 4;
+
+/**
+ * The keyframes of a property-indexed object (`{opacity: [0, 1]}`), as
+ * web-animations-1 processes one: the values of each property are spaced evenly
+ * over `[0, 1]`, a single one at 1, and those at one position are one keyframe.
+ * The position is not the keyframe's offset; its offset and its easing come from
+ * the members of those names, and the easings repeat.
+ */
+function indexedKeyframes(
+  { offset, easing, composite: _, ...properties }: Record<string, unknown>,
+): Record<string, unknown>[] {
+  const frames = new Map<number, Record<string, unknown>>();
+  for (const [name, value] of Object.entries(properties)) {
+    const values = [value].flat();
+    values.forEach((entry, index) => {
+      const position = values.length === 1 ? 1 : index / (values.length - 1);
+      frames.set(position, { ...frames.get(position), [name]: entry });
+    });
+  }
+  const offsets = [offset].flat();
+  const easings = [easing].flat();
+  return [...frames].sort(([a], [b]) => a - b).map(([, frame], index) => ({
+    ...frame,
+    offset: offsets[index],
+    easing: easings[index % easings.length],
+  }));
+}
+
+/**
+ * The `keyframes` argument of `Element.animate()`, an iterable of keyframes, a
+ * property-indexed object or nothing, as a list of keyframes whose values are
+ * converted. Which property names count, how absent offsets are computed, and
+ * the `TypeError` for offsets out of order or outside `[0, 1]` are the host's.
+ */
+function keyframeList(
+  keyframes: Iterable<Record<string, unknown>> | Record<string, unknown> = [],
+): AnimationKeyframe[] {
+  const list = Symbol.iterator in keyframes
+    ? [...keyframes as Iterable<Record<string, unknown>>]
+    : indexedKeyframes(keyframes);
+  return list.map((given) => {
+    const { offset, easing, composite: _, ...properties } = given ?? {};
+    const keyframe: AnimationKeyframe = {};
+    if (offset !== undefined && offset !== null) {
+      keyframe['offset'] = Number(offset);
+    }
+    if (easing !== undefined && easing !== null) {
+      keyframe['easing'] = String(easing);
+    }
+    for (const [name, value] of Object.entries(properties)) {
+      keyframe[name] = String(value);
+    }
+    return keyframe;
+  });
+}
+
+/**
+ * The timing of `Element.animate()`, from the `options` of `__ElementAnimate`:
+ * the names web-core's `mapTimingOptions` reads, the CSS-shaped `iterationCount`,
+ * `fillMode` and `timingFunction` with `duration`, `delay` and `direction`, over
+ * the defaults of the standard. Every other name, `iterations` and `easing` among
+ * them, is not read, as web-core reads none. A number that is none is NaN, which
+ * the host refuses as web-animations-1 does.
+ */
+function effectTiming(options: unknown): AnimationTiming {
+  const source = (options || {}) as Record<string, unknown>;
+  const { direction = 'normal', fillMode = 'auto', timingFunction = 'linear' } =
+    source;
+  const numberOf = (name: string, absent: number) =>
+    name in source ? Number(source[name]) : absent;
+  return {
+    duration: numberOf('duration', 0),
+    delay: numberOf('delay', 0),
+    iterations: source['iterationCount'] === 'infinite'
+      ? Infinity
+      : numberOf('iterationCount', 1),
+    direction: String(direction),
+    fill: String(fillMode),
+    easing: String(timingFunction),
+  };
+}
+
+/** The mode bits of a call for a segment, as the host has them. */
+const DISPATCH_BEGIN = 1;
+const DISPATCH_END = 2;
+const DISPATCH_GLOBAL = 4;
+
+interface OpenDispatch {
+  name: string;
+  event: DispatchedEvent;
+  state: DispatchState;
+  /** The target a `global-bindEvent` handler is given, which is outside the path. */
+  target: Handle;
+}
+
+/** How an event names one element ([`targetInfo`]). */
+interface TargetInfo {
+  dataset: Record<string, unknown>;
+  id: string | null;
+  uid: number;
+  elementRefptr: object;
+}
+
+/**
+ * The event object one dispatch hands every listener it reaches.
+ *
+ * One object for the whole dispatch, mutated as the passes advance, which is
+ * both the standard's model and web-core's (`WASMJSBinding.ts` passes one
+ * `LynxCrossThreadEvent` down its per-element loop): a property one listener
+ * writes is there for the next. The host's dispatch mints one per dispatch
+ * ([`newEvent`]), reachable from nothing afterwards, so a listener that keeps
+ * one keeps only it.
+ */
+interface DispatchedEvent {
+  type: string;
+  eventPhase: number;
+  target: TargetInfo;
+  currentTarget: TargetInfo | null;
+  detail: EventDetail;
+  // Milliseconds on the view's timeline, which is this engine's time origin
+  // — the semantics DOM's `Event.timeStamp` has. Native Lynx reports epoch
+  // milliseconds instead.
+  timestamp: number;
+  // web-core gives every event one, and fills it for `transition*` and
+  // `animation*` events alone ([`membersOf`]); it is empty on every
+  // other event. One per dispatch, like the event.
+  params: Record<string, unknown>;
+  stopPropagation: () => void;
+  stopImmediatePropagation: () => void;
+  // The three lists a touch event carries; a `tap` or a `longpress` has the
+  // first and the last ([`pressMembers`]). Absent — not
+  // `undefined`-valued — on every other event, because the transport carries
+  // an `undefined`-valued key as one.
+  touches?: TouchPointValues[];
+  targetTouches?: TouchPointValues[];
+  changedTouches?: TouchPointValues[];
+  // The W3C `MouseEvent`, `PointerEvent` and `WheelEvent` members a pointer
+  // or wheel event carries on itself ([`positionMembers`]); a `tap` or a
+  // `longpress` has the four of its point ([`pressMembers`]). Absent on every
+  // other event.
+  button?: number;
+  buttons?: number;
+  clientX?: number;
+  clientY?: number;
+  pageX?: number;
+  pageY?: number;
+  x?: number;
+  y?: number;
+  pointerId?: number;
+  pointerType?: string;
+  // The W3C `KeyboardEvent` members only a key event carries, on the event
+  // itself as `KeyboardEvent` and web-core (`createCrossThreadEvent.ts`) put
+  // them. Absent on every other event, like the touch lists.
+  key?: string;
+  code?: string;
+  repeat?: boolean;
+  altKey?: boolean;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  shiftKey?: boolean;
+  // `ContentVisibilityAutoStateChangeEvent.skipped`, on
+  // `contentvisibilityautostatechange` alone.
+  skipped?: boolean;
+}
+
+/**
+ * The Lynx `detail` of one dispatched event.
+ *
+ * Every key is optional because what it holds depends on the dispatch: the
+ * host's extras when it sent any (an `<image>` `load`'s `width`/`height`, a
+ * `scroll`'s metrics, whatever names it chose), and otherwise this file's
+ * default shaping of the W3C payload — the device position in viewport CSS
+ * px for a pointer or touch event, the five exposure keys for `uiappear` or
+ * `uidisappear`, nothing for the rest. A key that is not written is absent,
+ * not `undefined`-valued: the transport carries an `undefined`-valued key as
+ * one. A listener may write into this object; it is minted per dispatch,
+ * like the event that carries it.
+ */
+interface EventDetail
+  extends
+    Partial<ExposureDetail>,
+    Partial<LayoutChangeDetail>,
+    Partial<TextLayoutDetail>
+{
+  x?: number;
+  y?: number;
+}
+
+/**
+ * `layoutchange`'s detail, native's `LayoutChangeDetailEvent`
+ * (`lynx/js_libraries/types/types/common/events.d.ts:419`;
+ * `LynxUI.m:3790-3802`, `LynxBaseUI.java:1023-1043`): the element's border
+ * box in the Lynx view's CSS px, with no transform applied, plus its `id` and
+ * `dataset`, which web-core's detail does not carry
+ * (`createCrossThreadEvent.ts:111-127`).
+ */
+interface LayoutChangeDetail {
+  id: string;
+  dataset: Record<string, unknown>;
+  width: number;
+  height: number;
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/**
+ * A `text`'s `layout` detail, native's `TextLayoutEventDetail`
+ * (`lynx/js_libraries/types/types/common/events.d.ts:385-398`): the lines
+ * its paragraph shows, each as a source range in UTF-16 units with the units
+ * a truncation cut removed, and its content box in CSS px.
+ */
+interface TextLayoutDetail {
+  lineCount: number;
+  lines: { start: number; end: number; ellipsisCount: number }[];
+  size: { width: number; height: number };
+}
+
+/** The two Lynx layout events whose `detail` `layoutDetailOf` builds. */
+const LAYOUT_CHANGE_EVENT = 'layoutchange';
+const TEXT_LAYOUT_EVENT = 'layout';
+
+/**
+ * web-core's `ExposureEventDetail` (`ExposureServices.ts:202-208`): an
+ * element's node id, which is its Lynx `unique-id`, and the `exposure-id`
+ * and `exposure-scene` it is exposed under, each under both spellings
+ * web-core reports them by. The id is null for an element that has no
+ * `exposure-id`, which only one with a listener can be; the scene is `""`
+ * when absent.
+ */
+interface ExposureDetail {
+  'unique-id': number;
+  exposureID: string | null;
+  exposureScene: string;
+  'exposure-id': string | null;
+  'exposure-scene': string;
+}
+
+/** The two attributes an exposure detail reads off its element. */
+const EXPOSURE_ID = 'exposure-id';
+const EXPOSURE_SCENE = 'exposure-scene';
+
+function exposureDetail(
+  uid: number,
+  exposureId: string | null,
+  scene: string,
+): ExposureDetail {
+  return {
+    'unique-id': uid,
+    exposureID: exposureId,
+    exposureScene: scene,
+    'exposure-id': exposureId,
+    'exposure-scene': scene,
+  };
+}
+
+/**
+ * The detail kinds the host discriminates with, mirroring its own `DETAIL_*`
+ * constants (`web-core-engine/src/lynx/page/dispatch.rs`). One per shape the
+ * values behind it make, so nothing here branches on the event's name:
+ *
+ * - `DETAIL_POSITION`: the position (two numbers), a wheel's delta (two), then
+ *   `button`, `buttons`, `pointerId` and `pointerType`, each `undefined` for a
+ *   shape without it, then four numbers per touch point (`identifier`, `x`, `y`
+ *   and the `TOUCH_*` flags).
+ * - `DETAIL_EXPOSURE`, and the host's `DETAIL_EMPTY` (2), which nothing here asks
+ *   for: nothing.
+ * - `DETAIL_KEY`: `key`, `code`, `repeat` and the `MODIFIER_*` bits.
+ * - `DETAIL_CLONED`: the `detail` as a structured clone.
+ * - `DETAIL_CONTENT_VISIBILITY`: `skipped`.
+ * - `DETAIL_ANIMATION`: the name of the keyframes or of the transitioned property.
+ * - `DETAIL_PRESS`: the position, the client position and the page position.
+ */
+const DETAIL_POSITION = 0;
+const DETAIL_EXPOSURE = 3;
+const DETAIL_KEY = 4;
+const DETAIL_CLONED = 8;
+const DETAIL_CONTENT_VISIBILITY = 10;
+const DETAIL_ANIMATION = 11;
+const DETAIL_PRESS = 12;
+
+/** The modifier bits a key event's last argument carries. */
+const MODIFIER_ALT = 1;
+const MODIFIER_CTRL = 2;
+const MODIFIER_META = 4;
+const MODIFIER_SHIFT = 8;
+
+/**
+ * The Lynx `detail` the host's extras make: one key per name, with the value
+ * the host sent. No rule here knows any name; what the host sends is what a
+ * Lynx handler reads (an `<image>` `load`'s `width`/`height`, a `scroll`'s
+ * metrics).
+ */
+function extrasOf(pairs: unknown[]): EventDetail {
+  const extras: Record<string, unknown> = {};
+  for (let at = 0; at < pairs.length; at += 2) {
+    extras[pairs[at] as string] = pairs[at + 1];
+  }
+  return extras as EventDetail;
+}
+
+/**
+ * The W3C members a position detail puts on the event object itself, by
+ * which shape the host's values make — never by the event's name, save the
+ * one `PointerEvent` pair. `clientX`/`clientY` and `pageX`/`pageY` are the
+ * viewport CSS px the host sends, which this runtime has no separate page
+ * space for; `x`/`y` are the same point.
+ *
+ * - A pointer shape (`button` sent): `x`, `y`, `clientX`, `clientY`, `pageX`,
+ *   `pageY`, `button` and `buttons` — `MouseEvent`'s, which every event a
+ *   pointer produces carries here (`pointer*`, `mouse*`, `click`, `dblclick`),
+ *   and a `pointer*` event `PointerEvent`'s `pointerId` and `pointerType`
+ *   besides.
+ * - A wheel shape (a delta sent): `WheelEvent`'s `deltaX` and `deltaY` with
+ *   the same six coordinates — where native Lynx puts them too.
+ * - A touch shape: nothing; its three lists carry the points.
+ */
+function positionMembers(
+  name: string,
+  values: unknown[],
+): Partial<DispatchedEvent> | undefined {
+  const [x, y, deltaX, deltaY, button, buttons, pointerId] = values as number[];
+  const coordinates = {
+    x,
+    y,
+    clientX: x,
+    clientY: y,
+    pageX: x,
+    pageY: y,
+  } as Partial<DispatchedEvent>;
+  if (deltaX !== undefined) {
+    return { ...coordinates, deltaX, deltaY } as Partial<DispatchedEvent>;
+  }
+  if (button === undefined) return undefined;
+  const members = { ...coordinates, button, buttons } as Partial<
+    DispatchedEvent
+  >;
+  return name.startsWith('pointer')
+    ? {
+      ...members,
+      pointerId,
+      pointerType: values[7],
+    } as Partial<DispatchedEvent>
+    : members;
+}
+
+/**
+ * The `KeyboardEvent` members one `DETAIL_KEY` dispatch puts on its event:
+ * the host's `key` and `code` strings, `repeat`, and the modifier bitmask
+ * unpacked into the four standard booleans.
+ */
+function keyMembers(values: unknown[]): Partial<DispatchedEvent> {
+  const [key, code, repeat, modifiers] = values as [
+    string,
+    string,
+    boolean,
+    number,
+  ];
+  return {
+    key,
+    code,
+    repeat,
+    altKey: (modifiers & MODIFIER_ALT) !== 0,
+    ctrlKey: (modifiers & MODIFIER_CTRL) !== 0,
+    metaKey: (modifiers & MODIFIER_META) !== 0,
+    shiftKey: (modifiers & MODIFIER_SHIFT) !== 0,
+  };
+}
+
+/**
+ * One entry of a touch event's lists.
+ *
+ * `clientX`/`clientY` and `pageX`/`pageY` are the viewport CSS px the raw
+ * pointer events report, and `x`/`y` the same point — web-core's
+ * lynx-view-local `x`/`y` rather than native Lynx's element-local. This
+ * runtime has no separate screen space to report. `identifier` is the host's
+ * pointer id. `screenX`/`screenY`, `radiusX`/`radiusY`, `force` and
+ * `rotationAngle` are recorded gaps, not values withheld.
+ */
+interface TouchPointValues {
+  identifier: number;
+  x: number;
+  y: number;
+  pageX: number;
+  pageY: number;
+  clientX: number;
+  clientY: number;
+}
+
+/** The three lists, as the host's flag bitmask names them. */
+const TOUCH_ACTIVE = 1;
+const TOUCH_TARGET = 2;
+const TOUCH_CHANGED = 4;
+
+/**
+ * Sorts the host's touch numbers into the three lists, or nothing when the
+ * event carries none.
+ *
+ * Four numbers per point, in order: `identifier`, `x`, `y`, flags. A point in
+ * more than one list is one object in each, so
+ * `event.touches[0] === event.targetTouches[0]` holds when both name the same
+ * finger — nothing observes the identity, and one object per finger is what
+ * the lists mean.
+ */
+function touchLists(numbers: number[]): {
+  touches: TouchPointValues[];
+  targetTouches: TouchPointValues[];
+  changedTouches: TouchPointValues[];
+} | undefined {
+  if (numbers.length === 0) {
+    return undefined;
+  }
+  const touches: TouchPointValues[] = [];
+  const targetTouches: TouchPointValues[] = [];
+  const changedTouches: TouchPointValues[] = [];
+  for (let at = 0; at < numbers.length; at += 4) {
+    const [identifier, x, y, flags] = numbers.slice(at, at + 4) as [
+      number,
+      number,
+      number,
+      number,
+    ];
+    const point: TouchPointValues = {
+      identifier,
+      x,
+      y,
+      pageX: x,
+      pageY: y,
+      clientX: x,
+      clientY: y,
+    };
+    if (flags & TOUCH_ACTIVE) {
+      touches.push(point);
+    }
+    if (flags & TOUCH_TARGET) {
+      targetTouches.push(point);
+    }
+    if (flags & TOUCH_CHANGED) {
+      changedTouches.push(point);
+    }
+  }
+  return { touches, targetTouches, changedTouches };
+}
+
+/** The `identifier` of the one touch of a press, which no other touch is told from. */
+const PRESS_IDENTIFIER = 0;
+
+/**
+ * What a `tap` or a `longpress` carries on itself, the union of the two
+ * references: native's `touches` and `changedTouches` of one touch, in the form
+ * [`touchLists`] gives a touch event's, and web-core's `clientX`, `clientY`,
+ * `pageX` and `pageY`, which are the browser's own, from its viewport and its
+ * document.
+ */
+function pressMembers(values: unknown[]): Partial<DispatchedEvent> {
+  const [x, y, clientX, clientY, pageX, pageY] = values as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  const { touches, changedTouches } = touchLists([
+    PRESS_IDENTIFIER,
+    x,
+    y,
+    TOUCH_ACTIVE | TOUCH_CHANGED,
+  ])!;
+  return { touches, changedTouches, clientX, clientY, pageX, pageY };
+}
+
+/** What a dispatch of one detail kind puts on its event beside the `detail`, or nothing. */
+function membersOf(
+  kind: unknown,
+  name: string,
+  values: unknown[],
+): Partial<DispatchedEvent> | undefined {
+  switch (kind) {
+    case DETAIL_POSITION:
+      return {
+        ...positionMembers(name, values),
+        ...touchLists(values.slice(8) as number[]),
+      };
+    case DETAIL_PRESS:
+      return pressMembers(values);
+    case DETAIL_KEY:
+      return keyMembers(values);
+    case DETAIL_CONTENT_VISIBILITY:
+      return { skipped: values[0] as boolean };
+    case DETAIL_ANIMATION:
+      // web-core's one `animation_type` for an animation and a transition;
+      // native Lynx tells them apart.
+      return {
+        params: {
+          animation_type: 'keyframe-animation',
+          animation_name: values[0],
+          new_animator: true,
+        },
+      };
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * One element as a global exposure record describes it: the background
+ * descriptor's shape, `{ dataset, id, uid }`, which is web-core's
+ * `generateTargetObject` (`WASMJSBinding.ts:64-74`).
+ */
+interface ExposureTarget {
+  dataset: Record<string, unknown>;
+  id: string | null;
+  uid: number;
+}
+
+/**
+ * What the main thread observed of one element, by its node id: the
+ * `exposure-id` and `exposure-scene` it was exposed under, and whether it
+ * appeared. One observed for its listener alone has a null `exposureID`.
+ */
+export interface ExposureChange {
+  target: number;
+  exposureID: string | null;
+  exposureScene: string;
+  appeared: boolean;
+}
+
+/** What the two stop methods of an event set, which no listener reads. */
+interface DispatchState {
+  /**
+   * Whether the rest of the walk is skipped: set by either stop method, and
+   * by a `catch` form before its handlers run.
+   */
+  stopped: boolean;
+  /**
+   * Whether the rest of the current node's registrations is skipped: set by
+   * `stopImmediatePropagation`, cleared as each delivery is aimed.
+   */
+  immediate: boolean;
+}
+
+/**
+ * The event of a dispatch before its first step: `eventPhase` `NONE`, no
+ * `currentTarget`, and the two stop methods, which set `state`.
+ */
+function newEvent(
+  name: string,
+  target: DispatchedEvent['target'],
+  detail: EventDetail,
+  timestamp: number,
+  state: DispatchState,
+): DispatchedEvent {
+  return {
+    type: name,
+    eventPhase: NONE,
+    target,
+    currentTarget: null,
+    detail,
+    timestamp,
+    params: {},
+    stopPropagation: () => {
+      state.stopped = true;
+    },
+    stopImmediatePropagation: () => {
+      state.stopped = true;
+      state.immediate = true;
+    },
+  };
+}
+
+export type ElementPapi = ReturnType<typeof createElementPapi>;
+
+/** The host members the PAPI is written over. */
+export type ElementHost = Pick<
+  WebCoreWasmNative,
+  | 'animateElement'
+  | 'attributeNames'
+  | 'background'
+  | 'callElementMethod'
+  | 'childElementIds'
+  | 'childIndex'
+  | 'createElement'
+  | 'createPage'
+  | 'createPlaceholders'
+  | 'createRawText'
+  | 'dropElement'
+  | 'flushElementTree'
+  | 'getAttribute'
+  | 'getComputedStyleMap'
+  | 'insertBefore'
+  | 'listenerClosed'
+  | 'listenerOpened'
+  | 'parentNode'
+  | 'releaseElement'
+  | 'removeAttribute'
+  | 'removeElement'
+  | 'reportScriptError'
+  | 'replaceElement'
+  | 'replaceElements'
+  | 'scrollRelevanceSpan'
+  | 'setAttribute'
+  | 'setCssIds'
+  | 'setInlineStyles'
+  | 'setInlineStyleProperty'
+  | 'queryElementIds'
+  | 'swapElement'
+  | 'tagName'
+>;
+
+/** The Element PAPI of one card, over the card's `scope` and `host`. */
+export function createElementPapi(scope: object, host: ElementHost) {
+  const {
+    animateElement,
+    attributeNames,
+    background,
+    callElementMethod,
+    childElementIds,
+    childIndex,
+    createElement,
+    createPage,
+    createPlaceholders,
+    createRawText,
+    dropElement,
+    flushElementTree,
+    getAttribute,
+    getComputedStyleMap,
+    insertBefore,
+    listenerClosed,
+    listenerOpened,
+    parentNode,
+    releaseElement,
+    removeAttribute,
+    removeElement,
+    reportScriptError,
+    replaceElement,
+    replaceElements,
+    scrollRelevanceSpan,
+    setAttribute,
+    setCssIds,
+    setInlineStyles,
+    setInlineStyleProperty,
+    queryElementIds,
+    swapElement,
+    tagName,
+  } = host;
+
+  /**
+   * The node ids with a `global-bindEvent` handler, per event name, in the order
+   * they were filed, which is that of delivery. Ids rather than handles, so this
+   * is not what keeps an element.
+   */
+  const globalNodes: Map<string, Set<number>> = new Map();
+
+  /**
+   * The reverse of a handle's `nodeIdSymbol`: dispatch arrives from the host
+   * naming a `NodeId`, and the handler store is keyed by handle.
+   *
+   * Held weakly, and cleared in the same sweep that releases the element, so
+   * this index cannot become the reference that keeps a handle — and through
+   * it an element — alive. The per-handle stores keep the same rule by living
+   * on the handle, and for the same reason: collection stays the only way a
+   * handle lets go.
+   */
+  const handlesByNodeId: Map<number, WeakRef<Handle>> = new Map();
+
+  /**
+   * The rows of each list whose cell is not built yet, by the node id of the list:
+   * the `list-item`s [`updateListInfo`] had the host create, its placeholders. A
+   * list has an entry from its first batch on.
+   *
+   * A placeholder is the engine's: the card does not create one, and most are
+   * replaced or removed without script ever seeing them. So it gets a handle only
+   * when script is given one ([`handleIn`]), and the replacement of one without a
+   * handle frees its element at once. Keyed by the list's id rather than kept on
+   * its handle because the registry's cleanup, which hands the host the ones left
+   * when the list goes, runs after that handle is gone.
+   */
+  const placeholders: Map<number, Set<number>> = new Map();
+
+  /**
+   * The list of each placeholder that was given a handle ([`handleIn`]), until that
+   * handle is collected: with it the cleanup finds the one set of `placeholders` the
+   * node may still be in.
+   */
+  const placeholderLists: Map<number, number> = new Map();
+
+  /**
+   * Frees the element of a handle that is gone, and gives up what that handle
+   * had registered.
+   *
+   * The host frees that element alone: its element children are unlinked into
+   * detached roots for their own handles, and only what no handle could name —
+   * the text node a `raw-text` reflects — goes with it. The element cannot
+   * still be connected, because a connected element's handle is held by its
+   * parent's, up to the permanent page handle. A list's placeholders that never
+   * got a handle have none to be held by, so the same call hands the host their
+   * ids, and it frees them with the list.
+   *
+   * Its registrations died with the handle. The host's listener table drops
+   * the element's rows itself when it frees the element, so nothing about them
+   * crosses; what is pruned here is this realm's own global-bind registry. The
+   * held value is the node id alone, because the cleanup runs when the handle — and every map on it — is
+   * already unreachable, and a held value that reached its target would keep
+   * it alive forever, which a `FinalizationRegistry` is specified to reject.
+   * No handle is ever unregistered, so none is registered with a token.
+   */
+  const registry = new FinalizationRegistry(
+    (nodeId: number) => {
+      handlesByNodeId.delete(nodeId);
+      for (const nodes of globalNodes.values()) nodes.delete(nodeId);
+      const listId = placeholderLists.get(nodeId);
+      if (listId !== undefined) {
+        placeholders.get(listId)?.delete(nodeId);
+        placeholderLists.delete(nodeId);
+      }
+      const rows = [...placeholders.get(nodeId) ?? []]
+        .filter((row) => !handlesByNodeId.has(row));
+      placeholders.delete(nodeId);
+      if (rows.length > 0) dropElement(nodeId, rows);
+      else dropElement(nodeId);
+    },
+  );
+
+  let pageHandle: Handle | undefined;
+  // The page's node id, from the first `__CreatePage` on. No unique id equals NaN,
+  // so before it none is the page's.
+  let pageNodeId = NaN;
+
+  function createHandle(nodeId: number): Handle {
+    const handle: Handle = { [nodeIdSymbol]: nodeId, [idSymbol]: null };
+    handlesByNodeId.set(nodeId, new WeakRef(handle));
+    registry.register(handle, nodeId);
+    return handle;
+  }
+
+  /**
+   * The live handle for a node id, or undefined once its handle is gone.
+   *
+   * A node of an event's path with no handle is skipped: what it had filed was on
+   * the handle. A connected element has one, but for a list's placeholder
+   * ([`handleIn`]), and no second one is ever made for a node whose first is gone.
+   */
+  function handleOf(nodeId: number): Handle | undefined {
+    return handlesByNodeId.get(nodeId)?.deref();
+  }
+
+  /** Takes `child` out of its parent's child set, if it has one. */
+  function disown(child: unknown): undefined {
+    const handle = child as Handle;
+    handle[parentSymbol]?.[ownedChildrenSymbol]?.delete(handle);
+    handle[parentSymbol] = undefined;
+    return undefined;
+  }
+
+  /**
+   * Files `child` in `parent`'s child set, taking it out of whichever set held
+   * it before. Called after the native mutation, so a call the host refuses
+   * leaves this side exactly as the tree it failed to change.
+   */
+  function adopt(parent: unknown, child: unknown): undefined {
+    disown(child);
+    const handle = parent as Handle;
+    (handle[ownedChildrenSymbol] ??= new Set()).add(child as Handle);
+    (child as Handle)[parentSymbol] = handle;
+    return undefined;
+  }
+
+  /** The record of an element, made at the first call. */
+  function componentRecordOf(element: unknown): ComponentRecord {
+    return (element as Handle)[componentSymbol] ??= {};
+  }
+
+  /** A css id as web-core reads one: an `i32`, 0 for a nullish value. */
+  function cssIdOf(value: unknown): number {
+    return Number(value ?? 0) | 0;
+  }
+
+  /** web-core's `Option<String>`: a nullish component id is none. */
+  function componentIdOf(value: unknown): string | undefined {
+    return value === null || value === undefined ? undefined : String(value);
+  }
+
+  /** The two arguments are the page's component id and css id, those of the first call. */
+  function __CreatePage(
+    componentID?: unknown,
+    componentCSSID?: unknown,
+  ): object {
+    if (pageHandle === undefined) {
+      pageNodeId = createPage();
+      pageHandle = createHandle(pageNodeId);
+      pageHandle[componentSymbol] = {
+        id: componentIdOf(componentID),
+        cssId: cssIdOf(componentCSSID),
+      };
+    }
+    return pageHandle;
+  }
+
+  /**
+   * The handle of an element just created in the component whose unique id is
+   * `parentComponentUniqueID`, as web-core's `create_element_common`: the element
+   * has that component's css id, as the attribute `l-css-id` when it is not 0, and
+   * its background handlers are that component's ([`parentComponentIdOf`]). An id
+   * that names no element gives neither.
+   */
+  function createHandleIn(
+    parentComponentUniqueID: unknown,
+    nodeId: number,
+  ): Handle {
+    const handle = createHandle(nodeId);
+    const inPage = parentComponentUniqueID === pageNodeId;
+    const component = inPage
+      ? pageHandle
+      : handleOf(parentComponentUniqueID as number);
+    if (component === undefined) return handle;
+    if (!inPage) handle[parentComponentSymbol] = nodeIdOf(component);
+    const cssId = component[componentSymbol]?.cssId;
+    if (cssId) setAttribute(nodeId, 'l-css-id', String(cssId));
+    return handle;
+  }
+
+  /** The id of an element's parent component, none when that is the page. */
+  function parentComponentIdOf(handle: Handle): string | undefined {
+    const parent = handle[parentComponentSymbol];
+    return parent === undefined
+      ? undefined
+      : handleOf(parent)?.[componentSymbol]?.id;
+  }
+
+  /**
+   * The unique id of the parent component is the last argument here and the first of
+   * every other creator but `__CreateRawText`, which has none ([`createHandleIn`]).
+   */
+  function __CreateElement(
+    tag: string,
+    parentComponentUniqueID?: unknown,
+  ): object {
+    return createHandleIn(parentComponentUniqueID, createElement(tag));
+  }
+
+  /**
+   * A `frame` element. The nested view that draws it renders the card its `src`
+   * names.
+   */
+  function __CreateFrame(parentComponentUniqueID?: unknown): object {
+    return createHandleIn(parentComponentUniqueID, createElement('frame'));
+  }
+
+  function __CreateWrapperElement(parentComponentUniqueID?: unknown): object {
+    return createHandleIn(parentComponentUniqueID, createElement('wrapper'));
+  }
+
+  function __CreateText(parentComponentUniqueID?: unknown): object {
+    return createHandleIn(parentComponentUniqueID, createElement('text'));
+  }
+
+  function __CreateImage(parentComponentUniqueID?: unknown): object {
+    return createHandleIn(parentComponentUniqueID, createElement('image'));
+  }
+
+  function __CreateView(parentComponentUniqueID?: unknown): object {
+    return createHandleIn(parentComponentUniqueID, createElement('view'));
+  }
+
+  function __CreateScrollView(parentComponentUniqueID?: unknown): object {
+    return createHandleIn(
+      parentComponentUniqueID,
+      createElement('scroll-view'),
+    );
+  }
+
+  /**
+   * A `view` that is a component: the elements created with its unique id have its
+   * css id, and their background handlers are found by its component id.
+   */
+  function __CreateComponent(
+    parentComponentUniqueID: unknown,
+    componentID: unknown,
+    componentCSSID: unknown,
+    entryName?: unknown,
+    name?: unknown,
+  ): object {
+    const nodeId = createElement('view');
+    const handle = createHandleIn(parentComponentUniqueID, nodeId);
+    const record = componentRecordOf(handle);
+    record.id = componentIdOf(componentID);
+    record.cssId = cssIdOf(componentCSSID);
+    if (entryName && entryName !== '__Card__') {
+      setAttribute(nodeId, 'l-e-name', String(entryName));
+    }
+    if (name) setAttribute(nodeId, 'name', String(name));
+    return handle;
+  }
+
+  function __GetComponentID(element: unknown): string | undefined {
+    return (element as Handle)[componentSymbol]?.id;
+  }
+
+  function __UpdateComponentID(element: unknown, componentID: unknown): void {
+    componentRecordOf(element).id = componentIdOf(componentID);
+  }
+
+  /** As in web-core, an absent `componentID` or `name` clears it, and `entry` is read only beside a `cssID`. */
+  function __UpdateComponentInfo(
+    element: unknown,
+    { componentID, cssID, entry, name }: Record<string, unknown>,
+  ): void {
+    const nodeId = nodeIdOf(element);
+    if (name) setAttribute(nodeId, 'name', String(name));
+    else removeAttribute(nodeId, 'name');
+    __UpdateComponentID(element, componentID);
+    if (cssID !== undefined) {
+      componentRecordOf(element).cssId = cssIdOf(cssID);
+      if (entry) setAttribute(nodeId, 'l-e-name', String(entry));
+    }
+  }
+
+  function __GetConfig(element: unknown): Record<string, unknown> {
+    return componentRecordOf(element).config ??= {};
+  }
+
+  function __SetConfig(
+    element: unknown,
+    config: Record<string, unknown>,
+  ): void {
+    componentRecordOf(element).config = config;
+  }
+
+  function __GetElementConfig(
+    element: unknown,
+  ): Record<string, unknown> | undefined {
+    return (element as Handle)[componentSymbol]?.config;
+  }
+
+  function __AddConfig(element: unknown, type: string, value: unknown): void {
+    __GetConfig(element)[type] = value;
+  }
+
+  function __CreateRawText(text: string): object {
+    return createHandle(createRawText(text));
+  }
+
+  /**
+   * List construction files the recycling callbacks the same way
+   * `__UpdateListCallbacks` does; [`updateListInfo`] is what reads them.
+   *
+   * Native's arguments 4 and 5, an unused options object and the
+   * `componentAtIndexes` callback, are not read, as in web-core.
+   */
+  function __CreateList(
+    parentComponentUniqueID: unknown,
+    componentAtIndex: unknown,
+    enqueueComponent: unknown,
+  ): object {
+    const handle = createHandleIn(
+      parentComponentUniqueID,
+      createElement('list'),
+    );
+    handle[listCallbacksSymbol] = {
+      componentAtIndex,
+      enqueueComponent,
+    };
+    return handle;
+  }
+
+  function __AppendElement(parent: unknown, child: unknown): object {
+    insertBefore(nodeIdOf(parent), nodeIdOf(child), null);
+    adopt(parent, child);
+    return child as object;
+  }
+
+  function __InsertElementBefore(
+    parent: unknown,
+    child: unknown,
+    reference?: unknown,
+  ): object {
+    if (reference === child) {
+      return child as object;
+    }
+    insertBefore(
+      nodeIdOf(parent),
+      nodeIdOf(child),
+      reference === undefined || reference === null
+        ? null
+        : nodeIdOf(reference),
+    );
+    adopt(parent, child);
+    return child as object;
+  }
+
+  function __RemoveElement(_parent: unknown, child: unknown): object {
+    removeElement(nodeIdOf(child));
+    disown(child);
+    return child as object;
+  }
+
+  /**
+   * web-core's algorithm: without old children this is a plain append; with
+   * them, every old child after the first is detached and the first is
+   * replaced in place — under its actual parent, a no-op when detached,
+   * exactly `ChildNode.replaceWith`.
+   */
+  function __ReplaceElements(
+    parent: unknown,
+    newChildren: unknown,
+    oldChildren?: unknown,
+  ): undefined {
+    const news = Array.isArray(newChildren) ? newChildren : [newChildren];
+    const olds =
+      !oldChildren || (Array.isArray(oldChildren) && oldChildren.length === 0)
+        ? []
+        : Array.isArray(oldChildren)
+        ? oldChildren
+        : [oldChildren];
+    const actualParent = olds.length === 0
+      ? parent
+      : (olds[0] as Handle)[parentSymbol];
+    replaceElements(
+      olds.length === 0 ? nodeIdOf(parent) : 0,
+      news.map(nodeIdOf),
+      olds.map(nodeIdOf),
+    );
+    olds.forEach(disown);
+    if (actualParent !== undefined) {
+      for (const child of news) adopt(actualParent, child);
+    }
+    return undefined;
+  }
+
+  /**
+   * web-core's algorithm with a marker: a detached operand takes the attached
+   * one's place and detaches it, and two detached ones are left alone.
+   */
+  function __SwapElement(childA: unknown, childB: unknown): undefined {
+    if (childA === childB) return undefined;
+    const parentA = (childA as Handle)[parentSymbol];
+    const parentB = (childB as Handle)[parentSymbol];
+    if (parentA !== undefined && parentB !== undefined) {
+      swapElement(nodeIdOf(childA), nodeIdOf(childB));
+      adopt(parentB, childA);
+      adopt(parentA, childB);
+    } else if (parentA !== undefined) {
+      __ReplaceElement(childB, childA);
+    } else if (parentB !== undefined) {
+      __ReplaceElement(childA, childB);
+    }
+    return undefined;
+  }
+
+  function __ReplaceElement(
+    newElement: unknown,
+    oldElement: unknown,
+  ): undefined {
+    if (newElement === oldElement) {
+      return undefined;
+    }
+    replaceElement(nodeIdOf(newElement), nodeIdOf(oldElement));
+    const parent = (oldElement as Handle)[parentSymbol];
+    if (parent !== undefined) {
+      adopt(parent, newElement);
+      disown(oldElement);
+    }
+    return undefined;
+  }
+
+  /**
+   * For an ordinary React-shaped property name, an uppercase letter becomes
+   * `-` plus its lowercase form, so `backgroundColor` reaches CSS as
+   * `background-color`. Custom-property names are case-sensitive CSS idents,
+   * so an authored `--accentColor` must pass through unchanged.
+   */
+  const hyphenated = new Map<string, string>();
+  function hyphenate(name: string): string {
+    if (name.startsWith('--')) {
+      return name;
+    }
+    let result = hyphenated.get(name);
+    if (result === undefined) {
+      result = name.replace(
+        /[A-Z]/g,
+        (character) => `-${character.toLowerCase()}`,
+      );
+      hyphenated.set(name, result);
+    }
+    return result;
+  }
+
+  /**
+   * web-core's truthiness test, not a null check: an empty class list removes
+   * the attribute, which is how ReactLynx clears one.
+   */
+  function __SetClasses(
+    element: unknown,
+    classNames: unknown,
+  ): undefined {
+    const nodeId = nodeIdOf(element);
+    if (classNames) {
+      setAttribute(nodeId, 'class', String(classNames));
+    } else {
+      removeAttribute(nodeId, 'class');
+    }
+    return undefined;
+  }
+
+  /** The class tokens as `classList` has them: each once, in the order written. */
+  function __GetClasses(element: unknown): string[] {
+    const classNames = getAttribute(nodeIdOf(element), 'class') ?? '';
+    return [
+      ...new Set(classNames.split(/[\t\n\f\r ]+/).filter(Boolean)),
+    ];
+  }
+
+  function __AddClass(element: unknown, className: unknown): void {
+    const classNames = new Set(__GetClasses(element)).add(String(className));
+    __SetClasses(element, [...classNames].join(' '));
+  }
+
+  function __SetID(element: unknown, id: unknown): undefined {
+    return __SetAttribute(element, 'id', id || null);
+  }
+
+  function __GetID(element: unknown): string | null {
+    return (element as Handle)[idSymbol];
+  }
+
+  /**
+   * The element's Lynx tag. web-core maps its HTML stand-in back
+   * (`x-view` -> `view`); this runtime creates elements under the Lynx tag
+   * itself, so the DOM's own local name is already the answer.
+   */
+  function __GetTag(element: unknown): string {
+    return tagName(nodeIdOf(element));
+  }
+
+  /** One attribute's value, or null when the element does not carry it. */
+  function __GetAttributeByName(
+    element: unknown,
+    name: unknown,
+  ): string | null {
+    return getAttribute(nodeIdOf(element), String(name));
+  }
+
+  /**
+   * Every attribute name the element carries, in the order it acquired them —
+   * `getAttributeNames()`' order, and the order `attributes()` reports.
+   *
+   * `class`, `id` and `style` are in it. They reach the DOM through paths of
+   * their own — a class list, an id atom, a parsed declaration block — but each
+   * of those paths also writes the attribute itself, so the list this reads is
+   * the whole list rather than the leftovers.
+   */
+  function __GetAttributeNames(element: unknown): string[] {
+    return splitRecord(attributeNames(nodeIdOf(element)));
+  }
+
+  /** Every attribute with its value, but for the empty ones, which web-core leaves out. */
+  function __GetAttributes(element: unknown): Record<string, string> {
+    return Object.fromEntries(
+      __GetAttributeNames(element)
+        .map((name) => [name, __GetAttributeByName(element, name)])
+        .filter(([, value]) => value) as [string, string][],
+    );
+  }
+
+  function __ElementIsEqual(left: unknown, right: unknown): boolean {
+    return left === right;
+  }
+
+  /**
+   * The handle of `nodeId`, an element child of `parentNodeId`. The parent's
+   * handle holds that of every child but a list's placeholder script was not given
+   * yet, which gets its handle here and is as any other child from then on. No
+   * element child is without both: the only elements the engine inserts itself
+   * outside a shadow tree are those placeholders
+   * (`web-core-engine/src/lynx/page/element.rs:516`), and what its components make
+   * is in their shadow trees (`lynx/overlay.rs:162`, `lynx/refresh_view.rs:368`,
+   * `lynx/swiper.rs:497`, `lynx/text_field.rs:419`), which neither
+   * `childElementIds` nor `queryElementIds` enters.
+   */
+  function handleIn(parentNodeId: number, nodeId: number): Handle | undefined {
+    const known = handleOf(nodeId);
+    if (known !== undefined || !placeholders.get(parentNodeId)?.has(nodeId)) {
+      return known;
+    }
+    const list = handleOf(parentNodeId);
+    if (list === undefined) return undefined;
+    const placeholder = createHandle(nodeId);
+    placeholderLists.set(nodeId, parentNodeId);
+    adopt(list, placeholder);
+    return placeholder;
+  }
+
+  function childHandle(parent: unknown, nodeId: number): Handle {
+    return handleIn(nodeIdOf(parent), nodeId)!;
+  }
+
+  /** The handle of the child at a place in `ids`, `null` past either end. */
+  function childAt(
+    parent: unknown,
+    ids: number[],
+    index: number,
+  ): object | null {
+    const nodeId = ids[index];
+    return nodeId === undefined ? null : childHandle(parent, nodeId);
+  }
+
+  /** The element's element children, in tree order. */
+  function __GetChildren(element: unknown): object[] {
+    return childElementIds(nodeIdOf(element))
+      .map((nodeId) => childHandle(element, nodeId));
+  }
+
+  function __FirstElement(element: unknown): object | null {
+    return childAt(element, childElementIds(nodeIdOf(element)), 0);
+  }
+
+  function __LastElement(element: unknown): object | null {
+    const ids = childElementIds(nodeIdOf(element));
+    return childAt(element, ids, ids.length - 1);
+  }
+
+  function __NextElement(element: unknown): object | null {
+    const parent = __GetParent(element);
+    if (parent === null) return null;
+    const ids = childElementIds(nodeIdOf(parent));
+    return childAt(parent, ids, ids.indexOf(nodeIdOf(element)) + 1);
+  }
+
+  /** The parent's handle, `null` for a detached element and for the page. */
+  function __GetParent(element: unknown): object | null {
+    return (element as Handle)[parentSymbol] ?? null;
+  }
+
+  /**
+   * The element's Lynx `unique_id`, which is the same number as its native
+   * node id — the handle carries one value and this reads it back, rather
+   * than mapping between two id spaces.
+   *
+   * The one query web-core answers instead of crashing: a falsy or foreign
+   * element reports `-1` rather than throwing, which is the contract its
+   * callers read. `-1` is safe as the sentinel precisely because real ids
+   * are issued from zero upward and never recycled.
+   */
+  function __GetElementUniqueID(element: unknown): number {
+    if (!element) {
+      return -1;
+    }
+    return nodeIdOf(element) ?? -1;
+  }
+
+  /**
+   * Files one dataset value and reflects it as the element's `data-<key>`
+   * attribute, which is what a `[data-<key>]` selector matches — in a
+   * `SelectorQuery`, in `__QuerySelector` and in a stylesheet.
+   *
+   * No host call for a primitive with the text the store already has:
+   * ReactLynx's spread update hands `__SetDataset` the whole dataset on every
+   * update, and an
+   * attribute write records a style invalidation whether or not the value
+   * moved. An object is written again, since the card may have changed it. A
+   * `data-*` attribute `__SetAttribute` wrote under the same name in between is
+   * left as it is by an equal dataset write, as web-core's `set_dataset` leaves
+   * it (`dataset_apis.rs:40-42`).
+   */
+  function setDatasetValue(
+    nodeId: number,
+    values: Map<string, unknown>,
+    key: string,
+    value: unknown,
+  ): void {
+    const known = values.has(key);
+    const previous = values.get(key);
+    values.set(key, value);
+    const text = datasetAttributeText(value);
+    const isObject = value !== null && typeof value === 'object';
+    if (known && !isObject && text === datasetAttributeText(previous)) return;
+    if (text === null) {
+      removeAttribute(nodeId, datasetAttributeName(key));
+    } else {
+      setAttribute(nodeId, datasetAttributeName(key), text);
+    }
+  }
+
+  /**
+   * Merges `dataset`'s keys into the element's typed dataset and reflects each
+   * as a `data-<key>` attribute ([`setDatasetValue`]).
+   *
+   * Native `SetDataSet` merges keys; it does not replace or clear prior keys
+   * (`attribute_holder.cc:229-234`). web-core replaces the dataset and removes
+   * the attribute of every key the new object lacks (`dataset_apis.rs:27-34`).
+   * The typed store follows native, and the attributes follow the typed store:
+   * a key absent from `dataset` keeps its value and its attribute.
+   */
+  function __SetDataset(element: unknown, dataset: unknown) {
+    const handle = element as Handle;
+    const values = handle[datasetSymbol] ??= new Map();
+    for (const [key, value] of Object.entries(dataset ?? {})) {
+      setDatasetValue(nodeIdOf(handle), values, key, value);
+    }
+  }
+
+  function __GetDataset(element: unknown) {
+    return Object.fromEntries((element as Handle)[datasetSymbol] ?? []);
+  }
+
+  function __GetDataByKey(element: unknown, key: unknown): unknown {
+    return (element as Handle)[datasetSymbol]?.get(String(key));
+  }
+
+  function __AddDataset(element: unknown, key: unknown, value: unknown) {
+    const handle = element as Handle;
+    const values = handle[datasetSymbol] ??= new Map();
+    setDatasetValue(nodeIdOf(handle), values, String(key), value);
+  }
+
+  /**
+   * A string is one complete style-attribute payload and is set verbatim. A
+   * record is still a complete replacement, and crosses in one call: the
+   * hyphenated names and stringified values are passed directly as alternating
+   * string arguments without UTF-16 length framing, and the native side builds
+   * the declaration block from empty.
+   *
+   * The fan-out used to live here, one CSSOM-like `setProperty` per value.
+   * That cost one crossing per property *and* made the native side clone and
+   * re-serialize the whole block for each one, so an `n`-property record was
+   * quadratic. Replacement semantics make the reset implicit: there is no
+   * old block to preserve, so there is nothing for the fan-out to mutate.
+   *
+   * A falsy value removes the attribute. The `rpx`/`vw`/`vh`/`rem` token
+   * rewriting web-core performs on the way through has no owner here yet, so
+   * declarations reach stylo as authored.
+   */
+  function __SetInlineStyles(element: unknown, value: unknown): undefined {
+    const nodeId = nodeIdOf(element);
+    if (!value) {
+      removeAttribute(nodeId, 'style');
+      return undefined;
+    }
+    if (typeof value === 'string') {
+      setAttribute(nodeId, 'style', value);
+      return undefined;
+    }
+    // Object enumeration order is the declaration order, so shorthand and
+    // longhand precedence within the record is kept. An empty or all-nullish
+    // record sends no pairs, which leaves an empty `style` attribute
+    // — observable, and what web-core's complete-record setter does.
+    const declarations: string[] = [];
+    const record = value as Record<string, unknown>;
+    for (const [key, declaration] of Object.entries(record)) {
+      if (declaration === null || declaration === undefined) {
+        continue;
+      }
+      declarations.push(hyphenate(key), String(declaration));
+    }
+    setInlineStyles(nodeId, declarations);
+    return undefined;
+  }
+
+  /**
+   * Mutates one named CSS property without replacing the remaining block.
+   * Empty/nullish values remove it; Stylo owns parsing and invalid-value handling.
+   */
+  function __AddInlineStyle(
+    element: unknown,
+    key: unknown,
+    value: unknown,
+  ) {
+    setInlineStyleProperty(
+      nodeIdOf(element),
+      String(key),
+      value == null ? '' : String(value),
+    );
+  }
+
+  /**
+   * One property's resolved value as text, or the empty string.
+   *
+   * The key crosses verbatim, which is web-core's contract — it is
+   * `getComputedStyle(element).getPropertyValue(key)`, and CSSOM takes CSS
+   * names, not IDL ones. So `margin-top` answers and `marginTop` is empty, and
+   * so is a shorthand (the host reports longhands and custom properties only)
+   * and anything the style system does not know. A non-string key is empty for
+   * the same reason: no property is named by one.
+   *
+   * Resolved rather than computed, as CSSOM's `getComputedStyle` is: `width`,
+   * `height`, `margin-*` and `padding-*` report the used px of the last layout
+   * pass when the element has a box. Nothing here flushes — an element that
+   * has never been through a flush reports nothing at all.
+   */
+  function __GetComputedStyleByKey(
+    element: unknown,
+    key: unknown,
+  ): string {
+    // Name then value, so the value is the second field; an unknown name
+    // answers an empty record and falls through to the empty string.
+    return splitRecord(
+      getComputedStyleMap(nodeIdOf(element), String(key)),
+    )[1] ?? '';
+  }
+
+  /**
+   * Marks each element with the css id whose scoped rules it matches: a
+   * non-zero id becomes the `l-css-id` attribute, which the selectors of the scoped
+   * rules ask for, and 0 — or a nullish id, which web-core turns into 0 —
+   * removes it, leaving the element to the unscoped rules alone. web-core's `set_css_id`
+   * (`web-core/src/main_thread/client/element_apis/style_apis.rs:16-52`); the
+   * id is an `i32` there, so it goes through the same `ToInt32` here.
+   *
+   * The third argument, an entry name, is not read. web-core writes it to `l-e-name`, which only its
+   * entry-name guard reads; that guard separates a lazy bundle's own
+   * `StyleInfo` from its host card's, and here a lazy bundle's `StyleInfo`
+   * applies to the whole page, as in native Lynx.
+   */
+  function __SetCSSId(
+    elements: unknown,
+    cssId: unknown,
+  ): undefined {
+    setCssIds((elements as unknown[]).map(nodeIdOf), cssIdOf(cssId));
+    return undefined;
+  }
+
+  /**
+   * Has the host create a placeholder for each entry of a batch, at the entry's
+   * position, and writes the entries' other platform info. The host reads each
+   * position as an index into the list's element children as the placeholders
+   * before it left them, and checks every argument before it creates the first.
+   */
+  function insertPlaceholders(
+    listNodeId: number,
+    insertions: Record<string, unknown>[],
+  ): void {
+    if (!placeholders.has(listNodeId)) {
+      setAttribute(listNodeId, LAZY_CELLS_ATTRIBUTE, '');
+      placeholders.set(listNodeId, new Set());
+    }
+    const ids = createPlaceholders(
+      listNodeId,
+      insertions.map((info) => info['position'] as number),
+      insertions.map((info) => {
+        const key = info[ITEM_KEY_ATTRIBUTE];
+        return key === undefined || key === null ? null : String(key);
+      }),
+    );
+    insertions.forEach((info, at) => {
+      placeholders.get(listNodeId)!.add(ids[at]!);
+      for (const name of PLACEHOLDER_ATTRIBUTES) {
+        const value = info[name];
+        if (value !== undefined && value !== null) {
+          setAttribute(ids[at]!, name, String(value));
+        }
+      }
+    });
+  }
+
+  /** Whether `nodeId`, a child of the list `listNodeId`, is one of its placeholders. */
+  function isPlaceholder(listNodeId: number, nodeId: number): boolean {
+    return placeholders.get(listNodeId)?.has(nodeId) === true;
+  }
+
+  /**
+   * Files [`buildRevealedCell`] as the list's listener while the list holds a
+   * placeholder, so a list whose cells are all built makes the host call this
+   * realm for none of its cells' state changes.
+   */
+  function watchPlaceholders(list: Handle): void {
+    const watch = placeholders.get(nodeIdOf(list))?.size
+      ? __AddEventListener
+      : __RemoveEventListener;
+    watch(list, CONTENT_VISIBILITY_EVENT, buildRevealedCell);
+  }
+
+  /**
+   * The list's listener for its cells' `contentvisibilityautostatechange`:
+   * when a placeholder stops skipping, `componentAtIndex` builds its cell and
+   * the cell takes the placeholder's place ([`buildCell`]), and then the run
+   * of placeholders after and before it that the relevance region covers is
+   * built in the same task ([`fillAround`]).
+   *
+   * A placeholder stops skipping when a commit finds it inside the relevance
+   * region — the encode window, one scrollport past the scrollport each way,
+   * stretched toward where a fling or a scroll request is carrying the list —
+   * so a cell is built before it scrolls into view, and in the commit after
+   * the one that found it, since the event is delivered by a task of its own.
+   * The index `componentAtIndex` is asked for is the placeholder's position
+   * among the list's children when it is built, which is the cell's index in
+   * the card's list as the batches so far have left it.
+   *
+   * The span [`fillAround`] sizes its run by is read here, on the
+   * placeholder's own box, before the cell replaces it: the cell has no box
+   * until the next layout, and the placeholder's start and end edges are
+   * where the cell's are measured from.
+   *
+   * A placeholder the event reaches from a nested list is that list's, and
+   * one already built — by an earlier event's fill in the same task, which
+   * is how most of a commit's reveals end — or moved out of the list is left
+   * alone before any host read. A list whose callbacks are cleared keeps its
+   * placeholders ([`buildCell`]).
+   */
+  function buildRevealedCell(event: DispatchedEvent): undefined {
+    if (event.skipped) return undefined;
+    const { elementRefptr, uid: listNodeId } = event.currentTarget!;
+    const list = elementRefptr as Handle;
+    const placeholder = event.target.elementRefptr as Handle;
+    const placeholderNodeId = event.target.uid;
+    if (
+      !isPlaceholder(listNodeId, placeholderNodeId)
+      || placeholder[parentSymbol] !== list
+    ) {
+      return undefined;
+    }
+    const span = scrollRelevanceSpan(listNodeId, placeholderNodeId);
+    const index = childIndex(placeholderNodeId);
+    const sign = buildCell(list, listNodeId, placeholderNodeId, index);
+    if (sign !== undefined) {
+      fillAround(list, listNodeId, sign, span);
+    }
+    return undefined;
+  }
+
+  /**
+   * Builds the cell for the placeholder at `index` of `list`'s children and
+   * puts it in the placeholder's place, answering the cell's sign, or
+   * undefined when the list has no `componentAtIndex` or it answered the sign
+   * of no element, in which case the placeholder stays. When `componentAtIndex`
+   * answers none, or throws, the list is marked
+   * [`LIST_UNANSWERED_ATTRIBUTE`] ([`markUnanswered`]) before this returns or
+   * the exception goes on, so none of its placeholders is held at its
+   * estimate any longer.
+   *
+   * `componentAtIndex` appends a cell it builds (ReactLynx's `list.ts:202`)
+   * and answers a reused one detached. A placeholder with a handle is replaced
+   * by it, and one with none has the cell inserted before it and is freed at once.
+   * Either way the list's children keep their
+   * positions, with the cell where the placeholder was, so a caller holding
+   * the list's children keeps them in step by writing the
+   * sign at `index`.
+   */
+  function buildCell(
+    list: Handle,
+    listNodeId: number,
+    placeholderNodeId: number,
+    index: number,
+  ): number | undefined {
+    const componentAtIndex = list[listCallbacksSymbol]
+      ?.componentAtIndex as ListCallback;
+    if (typeof componentAtIndex !== 'function') {
+      return undefined;
+    }
+    let sign: unknown;
+    try {
+      sign = componentAtIndex(
+        list,
+        listNodeId,
+        index,
+        // The operation id, which no readback here consumes, and
+        // `enableReuseNotification`, which needs the recycling pool this engine
+        // does not have. web-core passes the same two constants.
+        0,
+        false,
+      );
+    } catch (error) {
+      markUnanswered(list, listNodeId);
+      throw error;
+    }
+    const cell = handleOf(sign as number);
+    if (cell === undefined) {
+      markUnanswered(list, listNodeId);
+      return undefined;
+    }
+    const placeholder = handleOf(placeholderNodeId);
+    if (placeholder === undefined) {
+      insertBefore(listNodeId, nodeIdOf(cell), placeholderNodeId);
+      adopt(list, cell);
+      releaseElement(placeholderNodeId);
+    } else __ReplaceElement(cell, placeholder);
+    placeholders.get(listNodeId)?.delete(placeholderNodeId);
+    watchPlaceholders(list);
+    return nodeIdOf(cell);
+  }
+
+  /**
+   * Writes [`LIST_UNANSWERED_ATTRIBUTE`] onto the list the first time it is
+   * called for it; later calls cross nothing, so a `componentAtIndex` that
+   * answers no number for every item restyles the list's children once.
+   */
+  function markUnanswered(list: Handle, listNodeId: number): undefined {
+    if (list[unansweredSymbol] !== true) {
+      setAttribute(listNodeId, LIST_UNANSWERED_ATTRIBUTE, '');
+      list[unansweredSymbol] = true;
+    }
+    return undefined;
+  }
+
+  /**
+   * The list's preload: after the cell at `index` was built for a revealed
+   * placeholder, builds the placeholders after and before it whose count, at
+   * the size of a built sibling, covers the relevance region.
+   *
+   * Without it a commit reveals only the few placeholders the region holds
+   * at their estimate — a cell without `estimated-main-axis-size-px` stands
+   * at a whole scrollport (`100cqh`) — and each built cell's real size is
+   * known only a commit later, so one commit and one delivery build about a
+   * dozen cells. A list of short cells scrolled faster than that, a fling
+   * over a long feed, shows the list's background between the built cells
+   * and the scrollport's edge until the scroll slows. Building the run here
+   * fills the region in one delivery instead.
+   *
+   * The geometry is the engine's: `span` is `scrollRelevanceSpan`'s answer for
+   * the placeholder, read before it was replaced — how far the region the next
+   * commit decides relevance against reaches past the placeholder's start
+   * (`ahead`) and before its end (`behind`) on the list's axis, a fling's or a
+   * request's reach included. The count is this protocol's: the run is
+   * `ceil((ahead - size) / size)` children after the cell and
+   * `ceil((behind - size) / size)` before it, `size` being the border-box
+   * extent on the axis of the nearest built sibling with a box, looked for
+   * first before the cell, then after it, [`FILL_REFERENCE_REACH`] children
+   * each way. Every child of the run counts, built or not, and only its
+   * placeholders are built, each by its own index; a `componentAtIndex` that
+   * answers no number ends the run on that side. With no measured sibling —
+   * the list's first delivery — the cell is built alone, and the next
+   * delivery has one. The size is at least 1px, so a degenerate measurement
+   * cannot make the run longer than the span is in px.
+   *
+   * A cell this builds past the region carries no estimate under
+   * `l-lazy-cells`, so it skips and stands at 0 until the region reaches it;
+   * one inside it is laid out at its own size in the next commit. A run sized
+   * from a sibling of a different height under- or overshoots, and the next
+   * reveal corrects it from the cells then laid out.
+   *
+   * web-core has no such step, because it builds every cell inside the batch.
+   * Native's list lays cells out from an anchor until its visible area is
+   * filled, measuring each, and then builds `preload-buffer-count` more on the
+   * side it is moving to (`GetTargetIndexForPreloadBuffer` in
+   * `lynx/core/list/decoupled_linear_layout_manager.cc`); here the cells'
+   * sizes are known only after a commit, so the count comes from a sibling
+   * measured in the last one.
+   */
+  function fillAround(
+    list: Handle,
+    listNodeId: number,
+    sign: number,
+    span: string,
+  ): undefined {
+    if (span === '') {
+      return undefined;
+    }
+    const fields = splitRecord(span);
+    const horizontal =
+      getAttribute(listNodeId, 'scroll-orientation') === 'horizontal';
+    const ahead = Number(fields[horizontal ? 0 : 2]);
+    const behind = Number(fields[horizontal ? 1 : 3]);
+    const children = childElementIds(listNodeId);
+    const at = children.indexOf(sign);
+    const size = referenceSize(listNodeId, children, at, horizontal);
+    if (size === undefined) {
+      return undefined;
+    }
+    fillRun(list, listNodeId, children, at, 1, runLength(ahead, size));
+    fillRun(list, listNodeId, children, at, -1, runLength(behind, size));
+    return undefined;
+  }
+
+  /**
+   * The extent on the list's axis of the built child nearest `index`, looked
+   * for before it and then after it, or undefined when none within
+   * [`FILL_REFERENCE_REACH`] has a box with a positive extent in the last
+   * layout. A placeholder is no reference: it stands at its estimate, not at
+   * a cell's size.
+   */
+  function referenceSize(
+    listNodeId: number,
+    children: number[],
+    index: number,
+    horizontal: boolean,
+  ): number | undefined {
+    for (const step of [-1, 1]) {
+      for (let distance = 1; distance <= FILL_REFERENCE_REACH; distance += 1) {
+        const nodeId = children[index + step * distance];
+        if (nodeId === undefined) {
+          break;
+        }
+        if (isPlaceholder(listNodeId, nodeId)) {
+          continue;
+        }
+        const size = laidOutExtent(nodeId, horizontal);
+        if (size !== undefined) {
+          return Math.max(size, 1);
+        }
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * A child's border-box width or height in the last layout, from the base
+   * set's `boundingClientRect` (status code, `left`, `top`, `width`,
+   * `height`), or undefined for one with no box, which answers zeros.
+   */
+  function laidOutExtent(
+    nodeId: number,
+    horizontal: boolean,
+  ): number | undefined {
+    const fields = splitRecord(
+      callElementMethod(nodeId, 'boundingClientRect', '') as string,
+    );
+    const size = Number(fields[horizontal ? 3 : 4]);
+    return size > 0 ? size : undefined;
+  }
+
+  /**
+   * Builds the placeholders among the `count` children after (`step` 1) or
+   * before (`step` -1) the one at `index`, keeping `children` in step.
+   */
+  function fillRun(
+    list: Handle,
+    listNodeId: number,
+    children: number[],
+    index: number,
+    step: 1 | -1,
+    count: number,
+  ): undefined {
+    let remaining = count;
+    for (
+      let at = index + step;
+      remaining > 0 && at >= 0 && at < children.length;
+      at += step
+    ) {
+      remaining -= 1;
+      const nodeId = children[at]!;
+      if (!isPlaceholder(listNodeId, nodeId)) {
+        continue;
+      }
+      const sign = buildCell(list, listNodeId, nodeId, at);
+      if (sign === undefined) {
+        return undefined;
+      }
+      children[at] = sign;
+    }
+    return undefined;
+  }
+
+  /**
+   * `__SetAttribute(list, "update-list-info", operations)` — the list data
+   * protocol, which is how a compiled ReactLynx `<list>` gets its cells.
+   *
+   * The card never builds a list's children itself. It records a batch of
+   * insertions and removals against *indices*, writes the batch here, and
+   * files a fresh `componentAtIndex`/`enqueueComponent` pair immediately
+   * afterwards (`ListUpdateInfoRecording.flush`, ReactLynx's
+   * `snapshot/list/listUpdateInfo.ts`). This member replays the batch: each
+   * insertion is a placeholder `list-item` at its index, carrying the entry's
+   * platform info ([`insertPlaceholders`]), and each removal hands a built cell to
+   * `enqueueComponent` and removes it, or removes a placeholder. A placeholder
+   * becomes its cell only when it, or a placeholder near it, stops skipping
+   * ([`buildRevealedCell`], [`fillAround`]), so `componentAtIndex` runs for
+   * the cells a scroll reaches, as native's list calls it for the cells its
+   * layout and preload reach, and not for every cell up front.
+   *
+   * web-core's `client/mainthread/elementAPIs/createElementAPI.ts:505-552`
+   * builds every cell inside the batch instead, so its list's children are
+   * all built cells. Here a list's children are cells and placeholders, in
+   * the card's order; a placeholder is a plain `list-item` with no content,
+   * so `__GetChildren` answers it and a query by a cell's own id or class
+   * does not find a cell not yet built.
+   *
+   * **It runs in a microtask, and that is load-bearing.** `flush()` writes the
+   * operations *before* it files the callbacks, so a batch serviced
+   * synchronously would run against the previous render's pair — or, for a
+   * list's first batch, against no pair at all. Deferring to the end of the
+   * current task is what makes the two calls one operation. The payload is
+   * still read synchronously, as web-core's destructuring is; only the
+   * callbacks are read late.
+   *
+   * `queueMicrotask` is a WHATWG global the built-ins do not count on: no module
+   * installs one in the MTS realm (the BTS runtime's own `lynx.queueMicrotask` is
+   * written over `Promise.resolve().then`), so that is what this uses. The
+   * scheduling is the same — a promise job is a microtask — and the checkpoint
+   * ending the entry drains it. The one difference is where a throw lands: a
+   * `queueMicrotask` callback throws to the global error handler, a promise
+   * job leaves an unhandled rejection, which the realm reports through the
+   * runtime's rejection tracker.
+   *
+   * As in web-core, a batch serviced while the list has no `componentAtIndex`
+   * inserts nothing.
+   *
+   * `updateAction` is ignored: web-core's accepted payload type has only
+   * `insertAction` and `removeAction`, and what an update carries is the
+   * platform info of a cell that stayed where it was.
+   *
+   * The list's children are read once per batch with removals, where web-core
+   * reads its live collection at every step, which keeps a batch linear in the
+   * list's length. `removeAction` holds ascending indices into
+   * the pre-removal list, so the i-th removal's `position - i` in the list as
+   * it then stands is `position` in the list the batch started with. The
+   * insertions' positions are the host's to resolve, against the children the
+   * removals left.
+   */
+  function updateListInfo(list: unknown, operations: unknown): undefined {
+    const handle = list as Handle;
+    const listNodeId = nodeIdOf(handle);
+    const { insertAction, removeAction } = operations as {
+      insertAction?: Record<string, unknown>[] | null;
+      removeAction?: number[] | null;
+    };
+    void Promise.resolve().then(() => {
+      const callbacks = handle[listCallbacksSymbol];
+      const componentAtIndex = callbacks?.componentAtIndex as ListCallback;
+      const enqueueComponent = callbacks?.enqueueComponent as ListCallback;
+      const removals = removeAction ?? [];
+      const insertions = typeof componentAtIndex === 'function'
+        ? insertAction ?? []
+        : [];
+      if (removals.length === 0 && insertions.length === 0) {
+        return;
+      }
+      const rows = placeholders.get(listNodeId);
+      const children = removals.length > 0 ? childElementIds(listNodeId) : [];
+      for (const position of removals) {
+        const childNodeId = children[position];
+        if (childNodeId === undefined) continue;
+        // A placeholder is no cell the card built, so it has nothing to enqueue.
+        if (!rows?.delete(childNodeId)) {
+          enqueueComponent?.(handle, listNodeId, childNodeId);
+        }
+        const child = handleOf(childNodeId);
+        if (child === undefined) releaseElement(childNodeId);
+        else __RemoveElement(handle, child);
+      }
+      if (insertions.length > 0) insertPlaceholders(listNodeId, insertions);
+      watchPlaceholders(handle);
+    });
+    return undefined;
+  }
+
+  /**
+   * The attribute of `nodeId` a value that is no string, number or boolean is
+   * written to as its JSON text, or undefined where it is stringified as any other
+   * value. The name decides first; the tag is asked of the host only for one of the
+   * four names below.
+   *
+   * web-core assigns such a value to the property of that name when the element
+   * has one (`setElementPropertyOrAttribute.ts:15-24`), and two of its elements
+   * do: `x-markdown`, whose setters write the JSON text to `markdown-style`
+   * (`XMarkdown.ts:220-243`), and the nested view of a `frame`, which takes the
+   * object or its JSON text (`LynxView.ts:333-379`). `markdown` is native's tag
+   * for the first.
+   */
+  function structuredAttribute(
+    nodeId: number,
+    name: string,
+  ): string | undefined {
+    switch (name) {
+      case 'markdown-style':
+      case 'markdownStyle': {
+        const tag = tagName(nodeId);
+        return tag === 'x-markdown' || tag === 'markdown'
+          ? 'markdown-style'
+          : undefined;
+      }
+      case 'data':
+      case 'global-props':
+        return tagName(nodeId) === 'frame' ? name : undefined;
+      default:
+        return undefined;
+    }
+  }
+
+  /**
+   * `null`/`undefined` removes; anything else is stringified, which is what
+   * web-core's `setElementPropertyOrAttribute` does for every name that is not
+   * a live property of its HTML stand-in element. `id`, `class`, and `style`
+   * reach their specialized DOM paths inside the native `setAttribute` member.
+   *
+   * The exception is a value that is not a string, number or boolean under one
+   * of the element's structured properties ([`structuredAttribute`]) —
+   * `markdown-style={{link: {color: 'ff0000'}}}` on an `x-markdown` — which is
+   * written as its JSON text, to the attribute that property reflects to, as
+   * web-core's property setter writes it: `String(JSON.stringify(value))`, so a
+   * value JSON has no text for is `"undefined"` and one it refuses (a cycle, a
+   * BigInt) throws, as there.
+   *
+   * `update-list-info` is the one name that is not an attribute at all: it is
+   * the list data protocol's one command, and it goes to [`updateListInfo`]
+   * instead of being stringified onto the element.
+   */
+  function __SetAttribute(
+    element: unknown,
+    name: unknown,
+    value: unknown,
+  ): undefined {
+    if (name === 'update-list-info') {
+      return updateListInfo(element, value);
+    }
+    const nodeId = nodeIdOf(element);
+    let key = String(name);
+    // The text the attribute now holds, or `null` once it is removed.
+    let text: string | null = null;
+    if (value === null || value === undefined) {
+      removeAttribute(nodeId, key);
+    } else {
+      const structured = typeof value === 'string'
+          || typeof value === 'number' || typeof value === 'boolean'
+        ? undefined
+        : structuredAttribute(nodeId, key);
+      if (structured !== undefined) key = structured;
+      text = String(structured === undefined ? value : JSON.stringify(value));
+      setAttribute(nodeId, key, text);
+    }
+    if (key === 'id') (element as Handle)[idSymbol] = text;
+    return undefined;
+  }
+
+  /**
+   * Runs one UI method on one element and shapes its answer.
+   *
+   * The host asks the element's kind for the method by name, then the base set
+   * every element has, and answers a status code, or a record of fields for a
+   * method with data. The status codes are the table every `invoke` path
+   * reports:
+   *
+   * | Code | Name | Meaning |
+   * | --- | --- | --- |
+   * | 0 | `SUCCESS` | The method ran. |
+   * | 3 | `METHOD_NOT_FOUND` | Neither the element's kind nor the base set has a method of that name; web-core's code rather than native's generic 1. |
+   * | 4 | `PARAM_INVALID` | The method refused its params. |
+   * | 7 | `INVALID_STATE_ERROR` | The element is not in a state the method can run in, such as `show` on a modal `dialog`; native's code (web-core answers 4). |
+   * | 8 | `OPERATION_ERROR` | The method ran and its operation failed; native's code. |
+   *
+   * A method with nothing to report answers a bare code and no `data`. A
+   * method with data answers a record (`record.ts`) whose first field is
+   * the code and whose remaining fields are the method's own, which
+   * `decodeMethodData` turns into its `data`.
+   *
+   * `params` crosses as JSON text, and params that have none (a cycle, a
+   * BigInt, a function) as `null`, which a method that needs params refuses.
+   *
+   * The host may answer a promise of the finished result, which is returned
+   * as it is: its `data` is already the object the caller receives.
+   */
+  function invokeUIMethod(
+    handle: Handle,
+    method: string,
+    params: unknown,
+  ): InvokeResult | Promise<InvokeResult> {
+    let text = 'null';
+    try {
+      text = JSON.stringify(params ?? {}) ?? text;
+    } catch {
+      // Params with no JSON text.
+    }
+    const answer = callElementMethod(nodeIdOf(handle), method, text);
+    if (answer instanceof Promise) return answer;
+    if (typeof answer === 'number') {
+      return { code: answer, data: undefined };
+    }
+    const fields = splitRecord(answer);
+    return {
+      code: Number(fields[0]),
+      data: decodeMethodData(handle, method, fields.slice(1)),
+    };
+  }
+
+  /**
+   * The `data` of a UI method that answered a record, from the fields the
+   * method wrote after the status code.
+   *
+   * The host passes those fields through unread, so the object a caller receives is built here, one arm
+   * per method name, each field a number in CSS px:
+   *
+   * - `boundingClientRect`, the base set's:
+   *   `{id, dataset, left, top, right, bottom, width, height}`. The host sends
+   *   `left`, `top`, `width`, `height`; `right` and `bottom` are derived here
+   *   rather than sent, because they are sums. `id` and `dataset` ride along
+   *   as native iOS does (`LynxUI.m:1491`; web-core reports the id only):
+   *   `id` is the attribute, empty when the element carries none, the way
+   *   `element.id` is, and `dataset` is the copy `__GetDataset` hands out, so
+   *   what the caller receives is the caller's own. The rect is the last
+   *   completed layout pass's, in viewport CSS px with ancestor scroll offsets
+   *   applied and transforms ignored — native's own conversion has no
+   *   transform support either. Nothing here flushes: a job that mutates and
+   *   measures sees the pre-mutation geometry until it calls
+   *   `__FlushElementTree`, which is also the order ReactLynx's
+   *   `Element.invoke` uses.
+   * - `scrollBy`, a `scroll-view`'s and a `list`'s: `{consumedX, consumedY,
+   *   unconsumedX, unconsumedY}`, what the scrolling axis moved and what
+   *   neither axis did. The base set's `scrollBy` answers no data.
+   * - `getScrollInfo`, a `scroll-view`'s: `{scrollX, scrollY, scrollRange,
+   *   maxScrollOffset}`, the offset and the scrolling axis's maximum offset,
+   *   under both names.
+   * - `getScrollContainerInfo`, a `list`'s: `{scrollTop, scrollLeft,
+   *   scrollHeight, scrollWidth}`, web-core's names and order.
+   * - `getVisibleCells`, a `list`'s: an array of `{id, itemKey, index, left,
+   *   top, right, bottom}`, one per cell in the scrollport, in child order.
+   *   The host writes the cell count first and then seven fields per cell in
+   *   that order; `id` and `itemKey` are strings (empty when the cell carries
+   *   no such attribute), the rest numbers, the rect relative to the list's
+   *   scrollport rather than web-core's viewport.
+   * - `getTextBoundingRect`, a `text`'s: `{boundingRect, boxes}`, each rect
+   *   `{left, top, right, bottom, width, height}` in viewport CSS px, the
+   *   space `boundingClientRect` answers in. The host writes the box count
+   *   and then `left`, `top`, `width`, `height` per box, one box per line the
+   *   range shows content on; `boundingRect` is their union, built here as
+   *   iOS's `CGRectUnion` builds it (`LynxUIText.m:867-887`), so one box is
+   *   its own union. No `id` or `dataset` rides along: the natives send only
+   *   the two keys. A `markdown`'s answers in the same record and shape, its
+   *   offsets the rendered text's.
+   * - `setTextSelection`, a `text`'s: `getTextBoundingRect`'s `{boundingRect,
+   *   boxes}` over the range it selected, plus `handles`, two `{x, y,
+   *   radius}` in viewport CSS px: the start handle at the first box's
+   *   bottom-left, the end handle at the last box's bottom-right. The host
+   *   writes the boxes as `getTextBoundingRect` does and then the six handle
+   *   numbers. A call that cleared the selection (a negative coordinate)
+   *   answers a bare code and no `data`.
+   * - `getSelectedText`, a `text`'s: `{selectedText}`, one string field,
+   *   `""` when nothing in the element is selected.
+   * - `getValue`, an `x-input`'s and an `x-textarea`'s: `{value,
+   *   selectionStart, selectionEnd, isComposing}`, the typings' members, plus
+   *   `selectionBegin`, web-core's name for the start (`XInput.ts`), so a
+   *   card written against either reads it. The host writes the value, the
+   *   two UTF-16 offsets and `1` or `0` for composing.
+   * - `startAnimate`, `pauseAnimation`, `resumeAnimation` and
+   *   `stopAnimation`, an `image`'s: native's message as a bare string
+   *   (`"Animation restarted."`, `"Animation paused."`, `"Animation
+   *   resumed."`, `"Animation stopped."`), whether or not anything plays.
+   * - `play` and `pause`, a `video`'s: `{success: true}`, what Android and iOS
+   *   both answer a call that succeeded with. The host writes one field, `1`.
+   *
+   * A method without an arm gets the fields themselves.
+   */
+  function decodeMethodData(
+    handle: Handle,
+    method: string,
+    fields: string[],
+  ): unknown {
+    switch (method) {
+      case 'boundingClientRect': {
+        const [left, top, width, height] = fields.map(Number) as [
+          number,
+          number,
+          number,
+          number,
+        ];
+        return {
+          id: handle[idSymbol] ?? '',
+          dataset: __GetDataset(handle),
+          left,
+          top,
+          right: left + width,
+          bottom: top + height,
+          width,
+          height,
+        };
+      }
+      case 'scrollBy': {
+        const [consumedX, consumedY, unconsumedX, unconsumedY] = fields.map(
+          Number,
+        );
+        return { consumedX, consumedY, unconsumedX, unconsumedY };
+      }
+      case 'getScrollInfo': {
+        const [scrollX, scrollY, scrollRange, maxScrollOffset] = fields.map(
+          Number,
+        );
+        return { scrollX, scrollY, scrollRange, maxScrollOffset };
+      }
+      case 'getScrollContainerInfo': {
+        const [scrollTop, scrollLeft, scrollHeight, scrollWidth] = fields.map(
+          Number,
+        );
+        return { scrollTop, scrollLeft, scrollHeight, scrollWidth };
+      }
+      case 'getVisibleCells': {
+        const count = Number(fields[0]);
+        const cells = [];
+        for (let cell = 0; cell < count; cell++) {
+          const [id, itemKey, ...numbers] = fields.slice(
+            1 + cell * 7,
+            8 + cell * 7,
+          );
+          const [index, left, top, right, bottom] = numbers.map(Number);
+          cells.push({ id, itemKey, index, left, top, right, bottom });
+        }
+        return cells;
+      }
+      case 'getTextBoundingRect': {
+        const { boundingRect, boxes } = textBoxes(fields);
+        return { boundingRect, boxes };
+      }
+      case 'setTextSelection': {
+        const { boundingRect, boxes, rest } = textBoxes(fields);
+        const handles = [0, 1].map((handle) => {
+          const [x, y, radius] = rest.slice(
+            handle * 3,
+            handle * 3 + 3,
+          ).map(Number);
+          return { x, y, radius };
+        });
+        return { boundingRect, boxes, handles };
+      }
+      case 'getSelectedText':
+        return { selectedText: fields[0] };
+      case 'startAnimate':
+      case 'pauseAnimation':
+      case 'resumeAnimation':
+      case 'stopAnimation':
+        return fields[0];
+      case 'play':
+      case 'pause':
+        return { success: fields[0] === '1' };
+      case 'getValue': {
+        const [value, start, end, composing] = fields;
+        const selectionStart = Number(start);
+        return {
+          value,
+          selectionStart,
+          selectionEnd: Number(end),
+          isComposing: composing === '1',
+          selectionBegin: selectionStart,
+        };
+      }
+      default:
+        return fields;
+    }
+  }
+
+  /**
+   * The MTS UI-method call. `params` goes to the method as JSON text; see
+   * `invokeUIMethod`. `boundingClientRect` reads none of it: the options it
+   * takes on the platforms — `relativeTo`, `androidEnableTransformProps`,
+   * `iOSEnableAnimationProps` — each name behavior this engine does not have.
+   *
+   * The callback runs synchronously inside the call, exactly once, as
+   * web-core's does: the answer is already in hand when the host returns, and
+   * a card that measures and then acts in the same job depends on it. A
+   * `selectTab`, a `scrollTo` or a `scrollIntoView` answers as soon as the
+   * scroll is requested, not when a smooth one ends, as web-core's does.
+   * Where the host answers a promise, the callback runs, exactly once, when
+   * that settles.
+   */
+  function __InvokeUIMethod(
+    element: unknown,
+    method: unknown,
+    params: unknown,
+    callback: (result: InvokeResult) => void,
+  ): undefined {
+    const result = invokeUIMethod(element as Handle, String(method), params);
+    if (result instanceof Promise) void result.then(callback);
+    else callback(result);
+    return undefined;
+  }
+
+  /** The animations `__ElementAnimate` started, by the name it was given. */
+  const animations = new Map<unknown, ElementAnimation>();
+
+  /**
+   * web-core's `__ElementAnimate` (`createElementAPI.ts`), as ReactLynx's worklet
+   * `Animation` calls it: `args` is `[operation, name, keyframes?, options?]`.
+   * START cancels the animation the name already files and starts a new one, PLAY,
+   * PAUSE, CANCEL and FINISH act on the one the name files, and CANCEL and FINISH
+   * let go of the name. A natural finish keeps it, so a PLAY runs the animation
+   * again. A name that files nothing does nothing. What the standard throws is
+   * the host's to throw.
+   */
+  function __ElementAnimate(element: unknown, args: unknown): undefined {
+    const [operation, name, keyframes, options] = args as [
+      number,
+      unknown,
+      Parameters<typeof keyframeList>[0] | null,
+      unknown,
+    ];
+    const current = animations.get(name);
+    switch (operation) {
+      case ANIMATION_START:
+        current?.cancel();
+        animations.delete(name);
+        animations.set(
+          name,
+          animateElement(
+            nodeIdOf(element),
+            keyframeList(keyframes ?? undefined),
+            effectTiming(options),
+          ),
+        );
+        break;
+      case ANIMATION_PLAY:
+        current?.play();
+        break;
+      case ANIMATION_PAUSE:
+        current?.pause();
+        break;
+      case ANIMATION_CANCEL:
+        current?.cancel();
+        animations.delete(name);
+        break;
+      case ANIMATION_FINISH:
+        current?.finish();
+        animations.delete(name);
+        break;
+    }
+    return undefined;
+  }
+
+  /**
+   * The dispatch the host has open. There is never a second one: the host
+   * begins each in an entry of its own, and a card cannot dispatch an event.
+   */
+  let openDispatch: OpenDispatch | undefined;
+
+  /** What `handle` has filed for the event `name`. */
+  function filedFor(handle: Handle, name: string): FiledHandler[] {
+    return handle[handlersSymbol]?.get(name) ?? [];
+  }
+
+  /**
+   * Files `filed` as all that `handle` has for the event `name`, and tells the
+   * host when the passes it is for are others than before. What the host does
+   * with its listener table is its own: which elements a dispatch calls for,
+   * which events the view listens for, whether a component's event is made at
+   * all.
+   */
+  function fileHandlers(
+    handle: Handle,
+    name: string,
+    filed: FiledHandler[],
+  ): void {
+    const before = passesOf(filedFor(handle, name));
+    (handle[handlersSymbol] ??= new Map()).set(name, filed);
+    const passes = passesOf(filed);
+    if (passes === before) return;
+    const nodeId = nodeIdOf(handle);
+    if (passes === 0) listenerClosed(nodeId, name);
+    else listenerOpened(nodeId, name, passes);
+    if ((passes & GLOBAL_PASS) === 0) {
+      globalNodes.get(name)?.delete(nodeId);
+    } else {
+      const nodes = globalNodes.get(name) ?? new Set();
+      globalNodes.set(name, nodes.add(nodeId));
+    }
+  }
+
+  /**
+   * `addEventListener`, with the standard's identity of a listener: a second add
+   * of the same callback for the same name and `capture` is ignored, its options
+   * too. web-core files a callback under the type of the pass, and ignores what
+   * is no function. Its options `closure_type`, for the name of a background
+   * handler, and `bind_type`, for the `catch` forms, are not read: `__AddEvent`
+   * files either.
+   */
+  function __AddEventListener(
+    element: unknown,
+    eventName: unknown,
+    callback: unknown,
+    options?: ListenerOptions,
+  ): undefined {
+    if (typeof callback !== 'function') return undefined;
+    const handle = element as Handle;
+    const name = String(eventName).toLowerCase();
+    const type = options?.capture ? 'capture-bind' : 'bindevent';
+    const filed = filedFor(handle, name);
+    if (
+      !filed.some((entry) => entry.type === type && entry.handler === callback)
+    ) {
+      const entry = { type, handler: callback, once: Boolean(options?.once) };
+      fileHandlers(handle, name, [...filed, entry]);
+    }
+    return undefined;
+  }
+
+  /** `removeEventListener`, with the same identity. */
+  function __RemoveEventListener(
+    element: unknown,
+    eventName: unknown,
+    callback: unknown,
+    options?: ListenerOptions,
+  ): undefined {
+    if (typeof callback !== 'function') return undefined;
+    const handle = element as Handle;
+    const name = String(eventName).toLowerCase();
+    const type = options?.capture ? 'capture-bind' : 'bindevent';
+    fileHandlers(
+      handle,
+      name,
+      filedFor(handle, name)
+        .filter((entry) => entry.type !== type || entry.handler !== callback),
+    );
+    return undefined;
+  }
+
+  /**
+   * Files one handler for one element, event name and type, as web-core does: a
+   * string, which names a background handler, and a worklet
+   * (`{ type: 'worklet', value }`, what `main-thread:bind*` compiles to) each
+   * take the place of their own kind, and a nullish handler removes both. One of
+   * any other type, a function among them, is ignored.
+   */
+  function __AddEvent(
+    element: unknown,
+    eventType: unknown,
+    eventName: unknown,
+    handler: unknown,
+  ): undefined {
+    const handle = element as Handle;
+    const type = String(eventType).toLowerCase();
+    const name = String(eventName).toLowerCase();
+    const filed = filedFor(handle, name);
+    if (handler === null || handler === undefined) {
+      fileHandlers(
+        handle,
+        name,
+        filed.filter((entry) =>
+          entry.type !== type || typeof entry.handler === 'function'
+        ),
+      );
+    } else if (typeof handler === 'string' || typeof handler === 'object') {
+      const at = filed.findIndex((entry) =>
+        entry.type === type && typeof entry.handler === typeof handler
+      );
+      const entry = { type, handler };
+      fileHandlers(
+        handle,
+        name,
+        at === -1 ? [...filed, entry] : filed.with(at, entry),
+      );
+    }
+    return undefined;
+  }
+
+  /**
+   * The *string* handler filed for one name and type. As in web-core a worklet is
+   * not answered here; `__GetEvents` has both.
+   *
+   * The arguments are (name, type), the reverse of `__AddEvent`'s.
+   */
+  function __GetEvent(
+    element: unknown,
+    eventName: unknown,
+    eventType: unknown,
+  ): unknown {
+    const type = String(eventType).toLowerCase();
+    return filedFor(element as Handle, String(eventName).toLowerCase())
+      .find((entry) => entry.type === type && typeof entry.handler === 'string')
+      ?.handler;
+  }
+
+  /**
+   * Every handler `__AddEvent` filed on one element, in the form and the order of
+   * web-core's `get_events`: by type, then by name, the string before the worklet.
+   */
+  function __GetEvents(
+    element: unknown,
+  ): { type: string; name: string; function: unknown }[] {
+    const byName = [...(element as Handle)[handlersSymbol] ?? []];
+    return EVENT_TYPES.flatMap((type) =>
+      byName.flatMap(([name, filed]) =>
+        ['string', 'object'].flatMap((kind) =>
+          filed
+            .filter((entry) =>
+              entry.type === type && typeof entry.handler === kind
+            )
+            .map(({ handler }) => ({ type, name, function: handler }))
+        )
+      )
+    );
+  }
+
+  /** Files each handler of a list. As in web-core, a name the list does not have keeps its handler. */
+  function __SetEvents(
+    element: unknown,
+    events: Iterable<{ type: unknown; name: unknown; function: unknown }>,
+  ): undefined {
+    for (const event of events) {
+      __AddEvent(element, event.type, event.name, event.function);
+    }
+    return undefined;
+  }
+
+  /**
+   * Files a list element's recycling callbacks, replacing whatever
+   * `__CreateList` or an earlier call left. ReactLynx passes null for all
+   * three when it tears a list down.
+   *
+   * Storage only; [`updateListInfo`] is the reader, and it reads the handle
+   * fresh in its microtask, so a call landing after the operations were
+   * written is the one that serves them.
+   */
+  function __UpdateListCallbacks(
+    list: unknown,
+    componentAtIndex: unknown,
+    enqueueComponent: unknown,
+  ): undefined {
+    (list as Handle)[listCallbacksSymbol] = {
+      componentAtIndex,
+      enqueueComponent,
+    };
+    return undefined;
+  }
+
+  /**
+   * An event's `target`/`currentTarget`: web-core's descriptor shape,
+   * `{ dataset, id, uid }` plus the live handle.
+   *
+   * An empty `id` is reported as none. `dataset` is what
+   * `__SetDataset` and `__AddDataset` filed, as in web-core: a `data-*`
+   * attribute `__SetAttribute` wrote is not in it. Every worklet and every
+   * `__AddEventListener` closure sees it, which is what web-core's
+   * `generateTargetObject` gives them; publishing to the background thread
+   * reads the same object.
+   *
+   * `elementRefptr` is the handle itself, which a main-thread callback is
+   * entitled to — it is in the same realm and already holds one. Background
+   * delivery drops it, since no handle crosses a thread.
+   *
+   * The one node kind that is connected and yet unnameable is a UA component's
+   * shadow content, which script never sees. The host never sends one: it
+   * drops every step at shadow content from the path, so an event at a shadow
+   * node starts at its host, retargeted, which is also what a browser reports
+   * as the target to every listener outside the shadow tree.
+   */
+  function targetInfo(handle: Handle): TargetInfo {
+    return {
+      dataset: __GetDataset(handle),
+      id: handle[idSymbol] || null,
+      uid: nodeIdOf(handle),
+      elementRefptr: handle,
+    };
+  }
+
+  /**
+   * The Lynx `detail` of a dispatch that carries extras: the extras
+   * themselves, except for the two Lynx layout events, whose detail has a
+   * shape the extras channel's one primitive per key cannot carry, so it is
+   * built here from what the host sent (`web-core-engine/src/lynx/layout_change.rs`).
+   *
+   * - `layoutchange`: the host sends `left`, `top`, `width` and `height` of the
+   *   element's border box. `right` and `bottom` are their sums, derived here
+   *   as `boundingClientRect`'s answer derives them; `id` is the attribute,
+   *   `""` when the element carries none (native's `_idSelector ?: @""`), and
+   *   `dataset` the copy `__GetDataset` hands out, as `boundingClientRect`'s
+   *   answer carries it.
+   *   Read from the target at each dispatch, so a background handler receives
+   *   values only.
+   * - `layout`, a `text`'s: the host sends `lineCount`, `lines` — JSON text of
+   *   one flat array, `start, end, ellipsisCount` per line — and the content
+   *   box's `width` and `height`, which become `{lineCount, lines: [{start,
+   *   end, ellipsisCount}, ...], size: {width, height}}`.
+   */
+  function layoutDetailOf(
+    name: string,
+    extras: EventDetail,
+    handle: Handle,
+  ): EventDetail {
+    const values = extras as Record<string, unknown>;
+    if (name === LAYOUT_CHANGE_EVENT) {
+      const { left, top, width, height } = values as Record<
+        'left' | 'top' | 'width' | 'height',
+        number
+      >;
+      return {
+        id: handle[idSymbol] ?? '',
+        dataset: __GetDataset(handle),
+        width,
+        height,
+        left,
+        top,
+        right: left + width,
+        bottom: top + height,
+      };
+    }
+    if (name === TEXT_LAYOUT_EVENT && 'lines' in values) {
+      const { lineCount, width, height } = values as Record<string, number>;
+      const flat = JSON.parse(values['lines'] as string) as number[];
+      const lines = [];
+      for (let at = 0; at < flat.length; at += 3) {
+        lines.push({
+          start: flat[at],
+          end: flat[at + 1],
+          ellipsisCount: flat[at + 2],
+        });
+      }
+      return { lineCount, lines, size: { width, height } } as EventDetail;
+    }
+    return extras;
+  }
+
+  /**
+   * The `detail` object one kind's numbers make, for an event at `target`.
+   *
+   * `DETAIL_EXPOSURE` is web-core's exposure detail, read off `target` itself —
+   * the event's own target, which the host resolved before it called, so its
+   * attributes answer — and is the only kind that reads the target at all.
+   * `DETAIL_CLONED` is the value the host sent.
+   * `DETAIL_PRESS` is `{x, y}`, and so is `DETAIL_POSITION` for a pointer or
+   * touch shape; for a wheel it is `{}`, native's. Every other kind has `{}`:
+   * what it carries is on the event itself ([`membersOf`]). Extras, when the
+   * host sends any, replace all of this.
+   */
+  function detailOf(
+    kind: unknown,
+    values: unknown[],
+    target: number,
+  ): EventDetail {
+    if (kind === DETAIL_CLONED) return values[0] as EventDetail;
+    if (kind === DETAIL_EXPOSURE) {
+      return exposureDetail(
+        target,
+        getAttribute(target, EXPOSURE_ID),
+        getAttribute(target, EXPOSURE_SCENE) ?? '',
+      );
+    }
+    const isPoint = kind === DETAIL_PRESS
+      || (kind === DETAIL_POSITION && values[2] === undefined);
+    return isPoint ? { x: values[0], y: values[1] } as EventDetail : {};
+  }
+
+  /**
+   * The background event target: the descriptor minus the realm-local element
+   * handle, which no thread but this one could name.
+   *
+   * Derived from the descriptor rather than recomputed from the element, so a
+   * background handler is told exactly what the local listeners of the same
+   * step were.
+   */
+  function backgroundTargetInfo(
+    { elementRefptr: _handle, ...values }: TargetInfo,
+  ): ExposureTarget {
+    return values;
+  }
+
+  /**
+   * What is published in place of the event: values only.
+   *
+   * The two stop methods are destructured out rather than overwritten with
+   * `undefined`, because the transport carries an `undefined`-valued key as one
+   * rather than dropping it — and the handles in `target` and `currentTarget`
+   * are replaced with the values that describe them. A touch event's three lists
+   * are values already, so they cross with the rest. The copy itself is the
+   * transport's, taken at send time: a new object here is only what keeps this
+   * event's own later mutations, and the walk clearing `currentTarget`, out of
+   * what was published.
+   */
+  function backgroundEvent(event: DispatchedEvent): Record<string, unknown> {
+    const {
+      stopPropagation: _stop,
+      stopImmediatePropagation: _stopImmediate,
+      ...rest
+    } = event;
+    return {
+      ...rest,
+      target: backgroundTargetInfo(event.target),
+      currentTarget: backgroundTargetInfo(event.currentTarget!),
+    };
+  }
+
+  /**
+   * Sends the background web-core's global `exposure` event and then its
+   * `disexposure` event (`ExposureServices.ts:221-271`), each with the list of
+   * its entries as the one argument, and none for an empty list. The entries of
+   * one call have one time.
+   */
+  function sendExposureRecords(changes: ExposureChange[]): void {
+    const timestamp = Date.now();
+    for (const type of ['exposure', 'disexposure']) {
+      const list = changes
+        .filter(({ appeared }) => appeared === (type === 'exposure'))
+        .flatMap(({ target: uid, exposureID, exposureScene }) => {
+          const handle = handleOf(uid);
+          if (handle === undefined) return [];
+          const target = backgroundTargetInfo(targetInfo(handle));
+          const detail = exposureDetail(uid, exposureID, exposureScene);
+          return [{
+            dataset: target.dataset,
+            ...detail,
+            type,
+            target,
+            currentTarget: target,
+            detail: { ...detail, 'unique-id': 0 },
+            timestamp,
+          }];
+        });
+      if (list.length > 0) background().sendGlobalEvent(type, [list]);
+    }
+  }
+
+  /**
+   * Runs one handler of the element `handle` names. What it throws is reported
+   * and the dispatch goes on, as in web-core.
+   *
+   * A string goes to the background, to the element's parent component when that
+   * has an id and is not the page, as in web-core's `dispatch_event_by_path`.
+   * `runWorklet` is read off the scope per delivery: the card's own worklet
+   * runtime installs it long after this file runs, or never.
+   */
+  function runHandler(
+    handle: Handle,
+    handler: unknown,
+    event: DispatchedEvent,
+  ): undefined {
+    try {
+      if (typeof handler === 'function') {
+        handler(event);
+      } else if (typeof handler === 'string') {
+        const componentId = parentComponentIdOf(handle);
+        const published = backgroundEvent(event);
+        if (componentId) {
+          background().publicComponentEvent(componentId, handler, published);
+        } else background().publishEvent(handler, published);
+      } else {
+        (scope as WorkletGlobal).runWorklet?.(
+          (handler as { value: unknown }).value,
+          [event],
+        );
+      }
+    } catch (error) {
+      reportScriptError('error', error);
+    }
+    return undefined;
+  }
+
+  /**
+   * Resolves this realm's initial retargeted `event.target` from the
+   * `(candidateId, parentIdOrZero)` pairs the host sent in innermost-first
+   * order. A list's placeholder with no handle yet gets its first handle here
+   * using the DOM parent id the host read directly from `Node::parent_id`,
+   * independent of shadow `<slot>` nodes on the event path. A candidate in the
+   * shadow tree of a component has no handle, and its host comes after it.
+   */
+  function resolveFirstTarget(
+    pairs: number[],
+  ): Handle | undefined {
+    for (let at = 0; at < pairs.length; at += 2) {
+      const handle = handleIn(pairs[at + 1]!, pairs[at]!);
+      if (handle !== undefined) return handle;
+    }
+    return undefined;
+  }
+
+  /**
+   * Runs what `handle` has filed for one pass, in web-core's order. The event
+   * names its target and its current target anew for each handler, and a handler
+   * an earlier one removed does not run.
+   */
+  function runPass(
+    { event, name, state }: OpenDispatch,
+    handle: Handle,
+    target: Handle,
+    pass: number,
+    phase: number,
+  ): void {
+    const inPass = filedFor(handle, name)
+      .filter(({ type }) => passOfType(type) === pass)
+      .sort((a, b) =>
+        HANDLER_KINDS.indexOf(typeof a.handler)
+          - HANDLER_KINDS.indexOf(typeof b.handler)
+        || EVENT_TYPES.indexOf(a.type) - EVENT_TYPES.indexOf(b.type)
+      );
+    state.immediate = false;
+    for (const filed of inPass) {
+      if (state.immediate) return;
+      if (!filedFor(handle, name).includes(filed)) continue;
+      if (filed.once) {
+        fileHandlers(
+          handle,
+          name,
+          filedFor(handle, name).filter((entry) => entry !== filed),
+        );
+      }
+      if (filed.type === 'catchevent' || filed.type === 'capture-catch') {
+        state.stopped = true;
+      }
+      event.eventPhase = phase;
+      event.target = targetInfo(target);
+      event.currentTarget = targetInfo(handle);
+      runHandler(handle, filed.handler, event);
+    }
+  }
+
+  /**
+   * Runs one segment of a dispatch: the steps at which this realm has something
+   * filed for the name, in the order the host planned them.
+   *
+   * An event that does not bubble runs no `global-bindEvent` handler, as in
+   * web-core's `common_event_handler`
+   * (`web-core/src/main_thread/client/element_apis/event_apis.rs`), and the host
+   * plans no bubble step of it but the target's. A global
+   * handler runs after the path, whether or not the walk was stopped, with
+   * `eventPhase` `NONE`.
+   *
+   * Answers whether the propagation was stopped.
+   */
+  function walkSegment(
+    session: OpenDispatch,
+    steps: number[],
+    bubbles: boolean,
+    mode: number,
+  ): boolean {
+    const { event, name, state } = session;
+    for (let at = 0; at < steps.length && !state.stopped; at += 3) {
+      const node = steps[at]!;
+      const handle = handleOf(node);
+      const target = handleOf(steps[at + 1]!);
+      if (handle === undefined || target === undefined) continue;
+      const capture = steps[at + 2] === 1;
+      runPass(
+        session,
+        handle,
+        target,
+        capture ? CAPTURE_PASS : BUBBLE_PASS,
+        handle === target
+          ? AT_TARGET
+          : (capture ? CAPTURING_PHASE : BUBBLING_PHASE),
+      );
+    }
+    if (bubbles && (mode & DISPATCH_GLOBAL) !== 0) {
+      for (const node of [...globalNodes.get(name) ?? []]) {
+        const handle = handleOf(node);
+        if (handle !== undefined) {
+          runPass(session, handle, session.target, GLOBAL_PASS, NONE);
+        }
+      }
+    }
+    event.eventPhase = NONE;
+    event.currentTarget = null;
+    if ((mode & DISPATCH_END) !== 0) openDispatch = undefined;
+    return state.stopped;
+  }
+
+  /**
+   * One host-planned segment of a dispatch in this realm. Answers whether the
+   * propagation was stopped.
+   *
+   * Arguments:
+   * `(mode, eventName, bubbles, timestamp, targetCount, ...targetParentPairs,
+   *   stepCount, ...nodeTargetPassTriples, [extraCount, ...extras, detailKind,
+   *   ...detailValues])`
+   *
+   * The third number of a step is its pass: 1 for the capture pass, 0 for the
+   * bubble pass.
+   *
+   * `extras` and `detail*` are present only when `mode & DISPATCH_BEGIN` is set;
+   * continuation and closing segments reuse the open `DispatchedEvent` stored at
+   * [`openDispatch`], and find none where the opening one had no target with a
+   * handle: an element whose handle was collected and which the cleanup has not
+   * freed yet. It is out of the page, and nothing on its path has a handle either.
+   */
+  function dispatchHostEvent(
+    mode: number,
+    eventName: string,
+    bubbles: boolean,
+    timestamp: number,
+    ...rest: unknown[]
+  ): boolean {
+    const name = eventName.toLowerCase();
+    const targetsEnd = 1 + (rest[0] as number) * 2;
+    const stepsAt = targetsEnd + 1;
+    const stepsEnd = stepsAt + (rest[targetsEnd] as number) * 3;
+    const steps = rest.slice(stepsAt, stepsEnd) as number[];
+    if ((mode & DISPATCH_BEGIN) === 0) {
+      return openDispatch === undefined
+        ? false
+        : walkSegment(openDispatch, steps, bubbles, mode);
+    }
+
+    const target = resolveFirstTarget(rest.slice(1, targetsEnd) as number[]);
+    if (target === undefined) return false;
+    const detailAt = stepsEnd + 1 + (rest[stepsEnd] as number) * 2;
+    const extras = rest.slice(stepsEnd + 1, detailAt);
+    const kind = rest[detailAt];
+    const values = rest.slice(detailAt + 1);
+    const state: DispatchState = { stopped: false, immediate: false };
+    const event = newEvent(
+      name,
+      targetInfo(target),
+      extras.length > 0
+        ? layoutDetailOf(name, extrasOf(extras), target)
+        : detailOf(kind, values, nodeIdOf(target)),
+      timestamp,
+      state,
+    );
+    Object.assign(event, membersOf(kind, name, values));
+    openDispatch = { name, event, state, target };
+    return walkSegment(openDispatch, steps, bubbles, mode);
+  }
+
+  /**
+   * The page handle, or undefined before `__CreatePage` minted one.
+   *
+   * web-core's is `() => page`, the same binding its `__CreatePage` assigns, so
+   * a card that asks before it has rendered gets nothing rather than an error.
+   * ReactLynx's worklet runtime caches the answer and tests it for truth, which
+   * is the contract that shape serves.
+   */
+  function __GetPageElement(): object | undefined {
+    return pageHandle;
+  }
+
+  /**
+   * The handles of `selector`'s matches under `element`, **excluding**
+   * `element` itself.
+   *
+   * A selector the host refuses throws its error, as `querySelector` throws a
+   * `SyntaxError` for one. The parent is read only for a match with no handle, a
+   * list's placeholder.
+   */
+  function queryHandles(
+    element: unknown,
+    selector: unknown,
+    firstOnly: 0 | 1,
+  ): Handle[] {
+    return queryElementIds(nodeIdOf(element), String(selector), firstOnly)
+      .map((id) => handleOf(id) ?? handleIn(parentNode(id)!, id)!);
+  }
+
+  /**
+   * The first match of `selector` under `element`, or undefined.
+   *
+   * A third argument, web-core's `{ onlyCurrentComponent? }`, is not read, as in
+   * web-core.
+   */
+  function __QuerySelector(
+    element: unknown,
+    selector: unknown,
+  ): object | undefined {
+    return queryHandles(element, selector, 1)[0];
+  }
+
+  /** Every match of `selector` under `element`, in tree order. */
+  function __QuerySelectorAll(
+    element: unknown,
+    selector: unknown,
+  ): object[] {
+    return queryHandles(element, selector, 0);
+  }
+
+  /**
+   * Commits the tree. `element` is accepted and ignored: a flush commits the
+   * whole document, as native's does for the page. `options` is ReactLynx's
+   * flush options, of which `listID` alone is read.
+   *
+   * A list cell's flush commits nothing. `componentAtIndex` flushes each cell
+   * it builds with the cell's `listID` (`snapshot/list/list.ts`), which native
+   * answers by laying that one cell out for the list to measure; here a commit
+   * lays out the whole document, so a list of a thousand cells would commit a
+   * thousand times in one task. Nothing reads the cell back before the task
+   * ends, and the entry's epilogue commits whatever the task left, once — as a
+   * browser renders web-core's cells at its next frame.
+   */
+  function __FlushElementTree(
+    _element?: unknown,
+    options?: { listID?: unknown } | null,
+  ): undefined {
+    if (options?.listID === undefined) flushElementTree();
+    return undefined;
+  }
+
+  /** Gesture recognition is not implemented; web-core's two members do nothing either. */
+  function __SetGestureDetector(): undefined {
+    return undefined;
+  }
+
+  function __RemoveGestureDetector(): undefined {
+    return undefined;
+  }
+
+  return {
+    __AddClass,
+    __AddConfig,
+    __AddDataset,
+    __AddEvent,
+    __GetEvent,
+    __GetEvents,
+    __SetEvents,
+    __AddEventListener,
+    __AddInlineStyle,
+    __AppendElement,
+    __CreateComponent,
+    __CreateElement,
+    __CreateFrame,
+    __CreateImage,
+    __CreateList,
+    __CreatePage,
+    __CreateRawText,
+    __CreateScrollView,
+    __CreateText,
+    __CreateView,
+    __CreateWrapperElement,
+    __ElementAnimate,
+    __ElementIsEqual,
+    __FirstElement,
+    __FlushElementTree,
+    __GetAttributeByName,
+    __GetAttributeNames,
+    __GetAttributes,
+    __GetChildren,
+    __GetClasses,
+    __GetComponentID,
+    __GetComputedStyleByKey,
+    __GetConfig,
+    __GetDataByKey,
+    __GetDataset,
+    __GetElementConfig,
+    __GetElementUniqueID,
+    __GetPageElement,
+    __GetParent,
+    __GetTag,
+    __InsertElementBefore,
+    __InvokeUIMethod,
+    __LastElement,
+    __NextElement,
+    __QuerySelector,
+    __QuerySelectorAll,
+    __RemoveElement,
+    __RemoveEventListener,
+    __RemoveGestureDetector,
+    __ReplaceElement,
+    __ReplaceElements,
+    __SwapElement,
+    __SetAttribute,
+    __SetCSSId,
+    __SetClasses,
+    __SetConfig,
+    __SetDataset,
+    __SetID,
+    __GetID,
+    __SetGestureDetector,
+    __SetInlineStyles,
+    __UpdateComponentID,
+    __UpdateComponentInfo,
+    __UpdateListCallbacks,
+    __WebCoreWasmDispatchEvent: dispatchHostEvent,
+    __WebCoreWasmSendExposureRecords: sendExposureRecords,
+  };
+}

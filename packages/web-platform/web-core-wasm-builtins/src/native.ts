@@ -1,0 +1,481 @@
+// Copyright 2026 The Lynx Authors. All rights reserved.
+// Licensed under the Apache License Version 2.0 that can be found in the
+// LICENSE file in the root directory of this source tree.
+//
+// The host of a card's realm, as the built-ins call it. The runtime that uses
+// this package (`@lynx-js/web-core-wasm`) makes it. Its error texts name it
+// `web-core-wasm-internal:host`.
+
+/** One keyframe: its `offset` and `easing` where the card gave them, and its properties. */
+export type AnimationKeyframe = Record<string, string | number>;
+
+/** The timing dictionary of `Element.animate()`, every member converted. */
+export interface AnimationTiming {
+  duration: number;
+  delay: number;
+  iterations: number;
+  direction: string;
+  fill: string;
+  easing: string;
+}
+
+/**
+ * What a card does with an animation it started. Nothing is called after
+ * `cancel`, nor after a `finish` that did not throw.
+ */
+export interface ElementAnimation {
+  play(): void;
+  pause(): void;
+  cancel(): void;
+  /** Throws the `InvalidStateError` of the standard for an animation that repeats forever. */
+  finish(): void;
+}
+
+/**
+ * The members of the host. They speak DOM vocabulary over numeric `NodeId`s and
+ * own the document and style/layout commit; misuse crashes at this boundary
+ * instead of being validated.
+ */
+export interface WebCoreWasmNative {
+  /** Returns the `NodeId` of the document's permanent `page`. */
+  createPage(): number;
+  /** Creates a detached element and returns its `NodeId`. */
+  createElement(tag: string): number;
+  /**
+   * Creates a detached `raw-text` element with its initial `text` attribute
+   * in one call, validating `text` before allocating the node.
+   */
+  createRawText(text: string): number;
+  setAttribute(nodeId: number, name: string, value: string): void;
+  /**
+   * Sets (`cssId !== 0`) or removes (`cssId === 0`) the `l-css-id` attribute
+   * on every element of `nodeIds`, validating all of them first.
+   */
+  setCssIds(nodeIds: number[], cssId: number): void;
+  /**
+   * Replaces the whole inline declaration block from alternating property
+   * name and value strings. Passing no pairs leaves an empty `style`
+   * attribute.
+   */
+  setInlineStyles(nodeId: number, declarations: string[]): void;
+  setInlineStyleProperty(nodeId: number, name: string, value: string): void;
+  /**
+   * The `NodeId`s matching `selector` under `root`, which is not itself
+   * considered, as in `Element.querySelector`.
+   */
+  queryElementIds(
+    root: number,
+    selector: string,
+    firstOnly: 0 | 1,
+  ): number[];
+  removeAttribute(nodeId: number, name: string): void;
+  /** The attribute's value, or null when the element does not carry it. */
+  getAttribute(nodeId: number, name: string): string | null;
+  /** The element's local name, verbatim as it was created. */
+  tagName(nodeId: number): string;
+  /**
+   * Every attribute name the element carries, in acquisition order, as one
+   * record payload: a flat sequence of `<utf16Length>:<text>` fields, one per
+   * name. Empty when the element carries none.
+   */
+  attributeNames(nodeId: number): string;
+  /**
+   * Dispatches one Lynx UI method by name on the element, with `params` as
+   * JSON text — the empty string for `boundingClientRect`, which reads
+   * none — and answers either a status code or the method's data as a
+   * record. Every name is asked of the element's kind first (its
+   * component's `CustomElement::invoke`) and, when the kind has no
+   * method of that name, of the base set every element has
+   * (`boundingClientRect`, `scrollIntoView`, `scrollTo`, `scrollBy`,
+   * `focus`, `blur`); the host matches no name itself. The base `focus` and
+   * `blur` answer `0` on every element and change nothing on one that is
+   * not a `contenteditable` editing host:
+   *
+   * - `3` (`METHOD_NOT_FOUND`): neither the element's kind nor the base set
+   *   has a method of that name. `takeScreenshot` is among them.
+   * - `4` (`PARAM_INVALID`): the method refused `params` and did nothing.
+   * - `7` (`INVALID_STATE_ERROR`): the element's state refused the method
+   *   (a dialog's `InvalidStateError`), and it did nothing.
+   * - `8` (`OPERATION_ERROR`): the method ran and its operation failed.
+   * - `0` (`SUCCESS`): the method ran and has no data to answer.
+   * - a string: a record (`record.ts`) whose first field is the status
+   *   code `0` and whose remaining fields are the method's data, as the
+   *   method wrote them. Six methods answer one: `boundingClientRect`,
+   *   whose fields are `left`, `top`, `width`, `height` in that order, the
+   *   border box in viewport CSS px as of the last completed layout pass,
+   *   ancestor scroll offsets applied, transforms ignored (native's own
+   *   conversion ignores them too), zeros for an element with no box; a
+   *   `scroll-view`'s and a `list`'s `scrollBy`, whose fields are
+   *   `consumedX`, `consumedY`, `unconsumedX`, `unconsumedY` in that order;
+   *   a `scroll-view`'s `getScrollInfo`, whose fields are `scrollX`,
+   *   `scrollY`, `scrollRange`, `maxScrollOffset` in that order; a `list`'s
+   *   `getScrollContainerInfo`, whose fields are `scrollTop`, `scrollLeft`,
+   *   `scrollHeight`, `scrollWidth` in that order; a `list`'s
+   *   `getVisibleCells`, whose first field is the number of cells, followed
+   *   by seven fields per cell: `id`, `itemKey` (both strings, empty when
+   *   the cell carries no such attribute), `index`, `left`, `top`, `right`,
+   *   `bottom`; and a `text`'s `getTextBoundingRect`, whose first field is
+   *   the number of boxes, followed by `left`, `top`, `width`, `height` per
+   *   box. Every numeric field is CSS px but `index` and the counts.
+   *
+   * `selectTab({index, smooth = true})` exists on `viewpager` and
+   * `x-viewpager-ng` only: it scrolls the pager's element child number
+   * `index` (truncated) into view at the pager's inline start edge,
+   * smoothly unless `smooth` is falsy; an `index` that is not a number, is
+   * negative, or names no page is code 4 and moves nothing.
+   *
+   * `scrollTo({index, smooth = true})` on `x-swiper` is the swiper's own
+   * overload: it scrolls the swiper's element child number `index`
+   * (truncated) into view in its shadow `#content`, at the item's snap
+   * position, smoothly unless `smooth` is falsy; an `index` that is not a
+   * number, is negative, or names no item is code 4 and moves nothing.
+   * Android's `direction` is not read.
+   *
+   * `scrollTo({index?, offset = 0, smooth = false})`, `scrollBy({offset})`
+   * and `getScrollInfo()` exist on `scroll-view` only, on the axis its
+   * `scroll-x` / `scroll-orientation` attributes scroll. `scrollTo` scrolls
+   * to the `index`th element child's position plus `offset` (a number in
+   * px, or a `px`/`rpx`/`ppx` string), or to `offset` alone without an
+   * `index`, clamped to the range, smoothly when `smooth` is truthy; an
+   * index naming no child is code 4. `scrollBy` scrolls by a numeric
+   * `offset` at once and answers what it consumed; `getScrollInfo` answers
+   * the offset and the axis's maximum offset.
+   *
+   * `autoScroll({rate, start = false, autoStop = true})` exists on
+   * `scroll-view` and `list`, on the axis the tag scrolls. With a truthy
+   * `start` it moves that axis at `rate` CSS px per second (a number, or a
+   * `px`/`rpx`/`ppx` string; negative toward the start edge) until the edge
+   * it moves toward, where it ends unless `autoStop` is `false`, in which
+   * case it goes on when the content grows; a zero, missing or unreadable
+   * `rate` is code 4 and changes nothing. Without `start` it ends the
+   * auto-scroll where it stands. It yields to a finger and to every other
+   * scroll and goes on afterwards; `scrollTo` and `scrollBy` do not end it.
+   * Always `0` and no data otherwise.
+   *
+   * `scrollToPosition({position, index?, itemKey?, offset = 0, alignTo =
+   * "top", smooth = false})`, `scrollBy({offset})`,
+   * `getScrollContainerInfo()` and `getVisibleCells()` exist on `list`
+   * only, on the axis its `scroll-orientation` attribute scrolls.
+   * `scrollToPosition` scrolls to the list's cell named by a
+   * string `itemKey` that equals a cell's `item-key`, else by `index`, else
+   * by `position` (truncated), aligned by `alignTo` (`"middle"`,
+   * `"bottom"`, anything else `"top"`), plus `offset` (read as
+   * `scroll-view`'s `scrollTo` reads it), clamped to the range, smoothly
+   * when `smooth` is truthy; a missing, non-numeric, negative or
+   * out-of-range number is code 4. The cells are the list's element
+   * children, a `wrapper` standing for its own. `scrollBy` is
+   * `scroll-view`'s. `getVisibleCells` reports the `list-item` cells whose
+   * border box overlaps the scrollport, `index` counting `list-item` cells,
+   * the rect relative to the scrollport. `autoScroll` is `scroll-view`'s and
+   * `getScrollInfo` is code 3. A `list` has no `scrollTo` of its own: the
+   * base set's answers.
+   *
+   * `finishRefresh()`, `finishLoadMore()` and `autoStartRefresh()` exist on
+   * `x-refresh-view` only, `params` unread, and always answer `0` and no
+   * data. The first two smoothly scroll the view's shadow `#container` so
+   * its `#content` is back at the scrollport's center, the position the
+   * view opens on; `autoStartRefresh` instantly scrolls it so the first
+   * header's start is at the scrollport's start, and records nothing when
+   * no header has a box. `autoStartRefresh` is instant where web-core's is
+   * smooth: a smooth request's target is settled onto the
+   * snap positions when it is received, and the header is a snap position
+   * only once it is at least 90% visible, so from rest a smooth request to
+   * it would be settled back to `#content`.
+   *
+   * `setFoldExpanded({offset, smooth = true})` exists on
+   * `scroll-coordinator` and `x-foldview-ng` only: it scrolls the
+   * coordinator to `offset` (a number in px, or a `px`/`rpx`/`ppx` string)
+   * clamped to its range, the header height less the toolbar height,
+   * smoothly unless `smooth` is falsy, and answers `0` and no data; a
+   * missing or unreadable `offset` is code 4. iOS's `getScrollInfo` is
+   * code 3; its `scrollBy({offset})` is not built, so the name reaches the
+   * base set's `scrollBy`, which reads no `offset`.
+   *
+   * `scrollIntoView({scrollIntoViewOptions: {behavior?, block?, inline?}})`
+   * exists on every element: CSSOM-View's `scrollIntoView` on the nearest
+   * scroll container above the element alone (`container: "nearest"`),
+   * smoothly when `behavior` is `"smooth"`, with `block` (default `"start"`)
+   * and `inline` (default `"nearest"`) each one of `"start"`, `"center"`,
+   * `"end"` and `"nearest"`, any other value reading as `"start"`. A
+   * missing `scrollIntoViewOptions` object is code 4; an element with no
+   * box or no scroll container above it is code 8. It answers no data.
+   *
+   * `scrollTo({left?, top?, behavior?})` and `scrollBy({left?, top?,
+   * behavior?})` exist on every element whose kind has no method of the
+   * name: CSSOM-View's `Element.scrollTo`/`Element.scrollBy` with a
+   * `ScrollToOptions` dictionary. `left` and `top` are CSS px, a value that
+   * is not a finite number after Web IDL's conversion reading as 0; a
+   * missing one keeps that axis for `scrollTo` and adds 0 for `scrollBy`.
+   * The target clamps to the scroll range; `behavior: "smooth"` is smooth,
+   * and `"auto"` and `"instant"` are instant, since there is no
+   * `scroll-behavior`. A `behavior` that is present and not one of those
+   * three strings, or params that are a JSON number, string or boolean, is
+   * code 4 and nothing moves (web-core's answer to Web IDL's `TypeError`);
+   * `null` and an array read as `{}`. An element with no box or that is no
+   * scroll container does nothing. Otherwise both answer `0` and no data. A `scroll-view`'s and an `x-swiper`'s own `scrollTo`, and a
+   * `scroll-view`'s own `scrollBy`, are asked first and answer instead.
+   *
+   * `getTextBoundingRect({start, end})` exists on `text` only: the boxes
+   * the source range `[start, end)` of the paragraph the element
+   * establishes occupies, in UTF-16 units of its text (an inline image or
+   * view counting one), one box per line the range shows content on, from
+   * the first selected glyph's left edge to the last one's right edge with
+   * the line's top and height, in viewport CSS px (the space
+   * `boundingClientRect` answers in; `relativeTo` is not read). `start`
+   * and `end` must be numbers, are truncated toward zero, and must then be
+   * non-negative with `start <= end`, else code 4. `start == end` answers
+   * one zero-width box at the content box's origin, as tall as the line
+   * holding `start`. A range past the text's end, a range that shows no
+   * content (text past a truncation cut, the whitespace a soft wrap
+   * consumed), a nested `text` (a run of its ancestor's paragraph) and an
+   * element with no box are code 8. `getSelectedText` and
+   * `setTextSelection` are code 3: there is no text selection model.
+   *
+   * `show`, `showModal`, `close` and `requestClose` exist on `dialog` only:
+   * HTML's `HTMLDialogElement` methods, `params` unread. `close` and
+   * `requestClose` queue their events for an entry of their own.
+   *
+   * Runs no style, layout or paint: it reads the last completed pass, and
+   * user code decides when to flush.
+   *
+   * The host may answer a `Promise` of the finished
+   * `{code, data}` instead, whose codes and data are that host's: `data` goes
+   * to the caller as it is, and the caller hears of it when the promise
+   * settles. Inside a listener of the document's own events the host answers
+   * `boundingClientRect` with its record at once: a list sizing its next run
+   * (`element-papi.ts`) reads the rectangle there in the same call.
+   */
+  callElementMethod(
+    nodeId: number,
+    method: string,
+    params: string,
+  ): string | number | Promise<{ code: number; data: unknown }>;
+  /**
+   * web-animations-1's `Element.animate()` over the element. The keyframes name
+   * their properties by IDL attribute (`backgroundColor`). It throws the
+   * `TypeError` the standard throws for the call, and flushes nothing: the
+   * animation starts at the next style flush, on the document timeline.
+   */
+  animateElement(
+    nodeId: number,
+    keyframes: AnimationKeyframe[],
+    timing: AnimationTiming,
+  ): ElementAnimation;
+  /**
+   * The element's computed style as one record payload: a flat sequence of
+   * `<utf16Length>:<text>` fields, name then value, two per property.
+   *
+   * The whole style is every author-facing longhand followed by every custom
+   * property present, each group sorted by code point; a non-empty
+   * `properties` — a comma-separated name list — asks for those names only,
+   * in which case an unknown or shorthand name is simply absent from the
+   * answer rather than an error.
+   *
+   * The values are CSSOM's resolved ones: `width`, `height`, `margin-*` and
+   * `padding-*` are the used px of the last layout pass when the element has
+   * a box. Empty before the first flush. Runs no flush.
+   */
+  getComputedStyleMap(nodeId: number, properties: string): string;
+  /**
+   * The `NodeId`s of the element's element children, in tree order. Child
+   * *nodes* that are not elements, such as the text node a `raw-text`
+   * reflects, are not in it.
+   */
+  childElementIds(nodeId: number): number[];
+  /** The parent's `NodeId`, or null for a detached element. */
+  parentNode(nodeId: number): number | null;
+  /**
+   * The node's position in its parent's child list, nodes of every kind
+   * counted, or -1 for a detached element. Kept on the node, so O(1).
+   */
+  childIndex(nodeId: number): number;
+  /**
+   * How far the scroller's `content-visibility: auto` relevance region
+   * reaches past one of its children, as one record payload of four decimal
+   * numbers in CSS px: `ahead_x`, `behind_x`, `ahead_y`, `behind_y`. The
+   * region is the offset range the next commit decides relevance against —
+   * the encode window around the scroller's offset, stretched toward where a
+   * fling, a glide or a pending scroll request is carrying it — and `ahead`
+   * is the distance from the child's start edge to the region's far edge,
+   * `behind` from the region's near edge to the child's end edge, both read
+   * on the child's border box in the scroller's unscrolled coordinates.
+   * Empty when the scroller is no rendered scroll container or the child has
+   * no rendered box. A stale or non-element id on either side throws.
+   *
+   * Runs no style, layout or paint: it reads the last completed pass, as
+   * `boundingClientRect` does.
+   */
+  scrollRelevanceSpan(scrollerId: number, childId: number): string;
+  /** Reparenting insert; appends when `reference` is null. */
+  insertBefore(parent: number, child: number, reference: number | null): void;
+  /**
+   * Detaches `child` from its parent; a no-op when already detached. Frees
+   * nothing: the handle that names the child still holds it.
+   */
+  removeElement(child: number): void;
+  /**
+   * Replaces `oldElement` in place, leaving it detached — and live, held by
+   * its handle.
+   */
+  replaceElement(newElement: number, oldElement: number): void;
+  /**
+   * Coalesced `ChildNode.replaceWith`: without `oldIds`, validates `parent` and
+   * all `newIds` and appends all `newIds` under `parent`; with `oldIds`, ignores `parent`, validates all `oldIds` (unique,
+   * removable) and `newIds` before mutating, detaches `oldIds[1..]`, inserts
+   * `newIds` where `oldIds[0]` stands under its actual parent, if it has one,
+   * and detaches `oldIds[0]`. A new id may be an old one, which then stays.
+   */
+  replaceElements(parent: number, newIds: number[], oldIds: number[]): void;
+  /** Exchanges two distinct attached elements, in or across parents. */
+  swapElement(childA: number, childB: number): void;
+  /**
+   * Creates one placeholder `list-item` per position under `list`, carrying
+   * `l-list-placeholder` and, where its key is a string, `item-key`, and
+   * answers their `NodeId`s, in order.
+   *
+   * `positions` holds one number per placeholder, each an index into `list`'s element children as the placeholders before it have
+   * left them: the placeholder goes before the child there, or last when the
+   * position is no such index. `itemKeys` holds one string or `null` per
+   * position. Every argument is validated before the first
+   * placeholder is created.
+   */
+  createPlaceholders(
+    list: number,
+    positions: number[],
+    itemKeys: (string | null)[],
+  ): number[];
+  /**
+   * Detaches `nodeId` when it is attached and frees it, as `dropElement`
+   * frees a collected handle's element: for an element no handle names, a
+   * list's placeholder that script is done with. Owes no collection. Throws
+   * for any other element: one that is not a `list-item` carrying
+   * `l-list-placeholder`, or one with element children. The check cannot
+   * tell whether a handle names the placeholder, so the caller passes only
+   * one it holds no handle for.
+   */
+  releaseElement(nodeId: number): void;
+  /**
+   * Frees the element of a collected handle. Outside a shadow tree only it
+   * is freed and its element children are unlinked into detached roots;
+   * inside one its element children are freed with it. What no handle could
+   * name — the text node a
+   * `raw-text` reflects — goes with it. `placeholders` names element children no handle names, a list's placeholders;
+   * each has to be a child of `nodeId`, and each that `nodeId`'s drop left a
+   * detached root is freed after it.
+   */
+  dropElement(nodeId: number, placeholders?: number[]): void;
+  /**
+   * Commits pending mutations through style and layout.
+   *
+   * The first call waits for every author stylesheet the view listed and
+   * mounts them in listed order before anything is styled; a sheet that
+   * failed to load throws `loading stylesheet <url>: <reason>`.
+   */
+  flushElementTree(): void;
+  /**
+   * Records that this realm listens for `eventName` on the element in the
+   * passes `kinds` names, replacing what it reported there before: the or of
+   * 1 (the bubble pass: `__AddEventListener`'s bubble list, `bindEvent`,
+   * `catchEvent`), 2 (the capture pass: the capture list, `capture-bind`,
+   * `capture-catch`) and 4 (`global-bindEvent`), at least one. Called on a
+   * change of that union alone. The host keeps it in the document's listener
+   * table, which decides which realms a dispatch calls, keeps the set of names the view
+   * listens for, and detects an element with any registration for
+   * `uiappear` or `uidisappear` for exposure. A node that is no longer live
+   * registers nothing.
+   */
+  listenerOpened(nodeId: number, eventName: string, kinds: number): void;
+  /**
+   * The reverse: the realm's last registration for `eventName` on the
+   * element went away. A collected element's rows leave with it, so a
+   * collection calls nothing.
+   */
+  listenerClosed(nodeId: number, eventName: string): void;
+
+  /**
+   * `lynx.stopExposure({sendEvent})` (`on` false) and `lynx.resumeExposure()`
+   * (`on` true) for every element of the view. A stop with `sendEvent` sends
+   * each element that is exposed under an `exposure-id` one `disexposure`
+   * record, which arrives through `__WebCoreWasmSendExposureRecords`.
+   * A resume exposes the visible ones again.
+   */
+  switchExposure(on: boolean, sendEvent: boolean): void;
+  /**
+   * The browser's four timer functions, whose timers end with the card. What
+   * `handler` changes is committed after it, and what it throws is reported.
+   */
+  setTimeout(
+    handler: (...args: unknown[]) => void,
+    delay?: number,
+    ...args: unknown[]
+  ): number;
+  setInterval(
+    handler: (...args: unknown[]) => void,
+    delay?: number,
+    ...args: unknown[]
+  ): number;
+  clearTimeout(id?: number): void;
+  clearInterval(id?: number): void;
+  /**
+   * The custom sections of the card's own bundle by name, `undefined` when it has
+   * no such section. They are parsed at the first call, and every call answers the
+   * same object.
+   */
+  customSections(): Record<string, { content?: unknown }> | undefined;
+  /**
+   * The browser's function of that name, whose frames end with the card. What
+   * `callback` changes is committed after it, and what it throws is reported.
+   */
+  requestAnimationFrame(callback: (milliseconds: number) => void): number;
+  cancelAnimationFrame(id: number): void;
+  /**
+   * Whether the view's fetcher holds a stylesheet at `url` (as the realm
+   * names it, unresolved), answered synchronously from what is registered:
+   * no request, no wait, no network. `true` for a fetcher that cannot tell.
+   * `__LoadStyleSheet` answers `null` when this is `false`.
+   */
+  hasStyleSheet(url: string): boolean;
+  /**
+   * Requests the stylesheet at `url`, waits for it inside the job and mounts
+   * it on the document, behind the view's listed sheets. Throws for a sheet
+   * that fails.
+   */
+  adoptStyleSheet(url: string): void;
+  /**
+   * Reports one diagnostic to the page,
+   * named by this realm. `_ReportError` passes `"warn"` or `"error"`
+   * as `level`. The host sends it itself and relays it through no
+   * other realm; nothing is thrown and nothing ends.
+   */
+  reportScriptError(level: string, error: unknown): void;
+  /** The `release` the page names with every later error of this thread. */
+  setSourceMapRelease(release: string | undefined): void;
+  /**
+   * The CSS hot update of the bundle `entry` names, the card's when there is
+   * none: the page decodes `bundle`, a whole bundle in base64, and changes the
+   * view after the call has returned.
+   */
+  replaceStyleSheet(
+    bundle: string,
+    entry: string | undefined,
+  ): void;
+  /** The card's background thread, as functions of the host (`background-calls.ts`). */
+  background(): import('./background-calls.js').BackgroundCalls;
+  /**
+   * Has the container at `url` fetched and installed for the later loads by URL:
+   * `true` when this view has it already, which `wait` of a bundle answers from,
+   * or else the promise of it, whose reactions a commit follows.
+   */
+  fetchResource(url: string): true | Promise<void>;
+  /**
+   * The function body an installed container has at `url`, compiled with the
+   * parameter list `parameters`, or `undefined` when there is none: nothing is
+   * requested. A relative `url` is resolved against the page's base URL. The
+   * body is compiled at each call and named by its URL, which a `SyntaxError`
+   * and every frame beneath it show.
+   */
+  loadModuleSync(
+    url: string,
+    parameters: string,
+  ): ((...values: unknown[]) => unknown) | undefined;
+}
