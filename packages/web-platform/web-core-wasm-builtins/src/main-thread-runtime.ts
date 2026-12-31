@@ -431,9 +431,10 @@ export function createMainThreadRuntime(
   }
 
   /**
-   * web-core's `__QueryComponent`: answers `null`, and calls `callback` in a later
-   * job with the component's value once its container is there. A component that
-   * cannot be loaded or evaluated is reported and `callback` is not called.
+   * web-core's `__QueryComponent`: answers `null`, and in a later job, once the
+   * container is there, evaluates the component and calls `callback`, if one is
+   * given, with its value. A component that cannot be loaded or evaluated is
+   * reported and `callback` is not called.
    */
   function __QueryComponent(
     url: string,
@@ -442,10 +443,8 @@ export function createMainThreadRuntime(
     ) => void,
   ): null {
     Promise.resolve(fetchResource(url)).then(() => {
-      callback?.({
-        code: 0,
-        data: { url, evalResult: evaluateComponent(url) },
-      });
+      const evalResult = evaluateComponent(url);
+      callback?.({ code: 0, data: { url, evalResult } });
     }).catch(_ReportError);
     return null;
   }

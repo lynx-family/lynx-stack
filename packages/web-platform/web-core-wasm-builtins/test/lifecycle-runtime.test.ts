@@ -848,4 +848,23 @@ describe('the names a card reads', () => {
       delete global['componentRuns'];
     }
   });
+
+  it('__QueryComponent evaluates a component without a callback', async () => {
+    const url = 'https://cdn.test/no-callback.bundle';
+    hostFiles.set(`${url}/root.js`, 'module.exports = "component";');
+    const process = rstest.fn();
+    global['processEvalResult'] = process;
+    try {
+      expect(card.__QueryComponent(url)).toBeNull();
+      expect(process).not.toHaveBeenCalled();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(moduleLoads.at(-1)).toEqual([
+        `${url}/root.js`,
+        'module, exports',
+      ]);
+      expect(process).toHaveBeenCalledExactlyOnceWith('component', url);
+    } finally {
+      delete global['processEvalResult'];
+    }
+  });
 });
