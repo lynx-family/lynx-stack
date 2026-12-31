@@ -149,6 +149,12 @@ describe('buildLynxXmlSystemPrompt', () => {
       );
       expect(prompt).toContain('__CreateElement(tag: string, pageId: number)');
       expect(prompt).toContain('__CreateElement(tag, pageId)');
+      expect(prompt).toContain('built-in <svg> leaf element');
+      expect(prompt).toContain('#### SVG Graphics');
+      expect(prompt).toContain('<x-input>/<x-textarea>');
+      expect(prompt).toContain('text-maxline="N"');
+      expect(prompt).toContain('never as XML attributes');
+      expect(prompt).toContain('must use position: fixed');
       expect(prompt).not.toMatch(
         /__CreateEvent|__DispatchEvent|__StopPropagation|__StopImmediatePropagation/u,
       );

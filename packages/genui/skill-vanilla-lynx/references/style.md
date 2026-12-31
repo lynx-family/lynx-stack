@@ -23,7 +23,7 @@ Use this reference when writing or reviewing Vanilla Lynx styles. Treat the rule
 - The default `position` is `relative`. Do not use `position: static`.
 - Set `white-space: normal` to allow wrapping or `white-space: nowrap` to keep text on one line.
 - Do not use `text-transform`; output the final text casing directly.
-- For ellipsis, use exactly `white-space: nowrap; overflow: hidden; text-overflow: ellipsis`.
+- For single-line ellipsis, use `white-space: nowrap; overflow: hidden; text-overflow: ellipsis`. For multi-line clamping, set the `text-maxline` attribute on `<text>` (for example `<text text-maxline="2">`) with `text-overflow: ellipsis`; never emit CSS `lines` or `-webkit-line-clamp`.
 
 ## Web Margin Collapse Migration — High Priority
 
@@ -87,3 +87,10 @@ When that pattern does not fit the layout, use `vw` or `vh` directly, or calcula
 
 - Set explicit `width` and `height` on every image.
 - To crop an image, give its wrapper explicit dimensions and `overflow: hidden`. Do not use `object-fit` or `object-position`.
+
+## SVG Graphics
+
+- Use Lynx's built-in `<svg>` leaf element for crisp icons, small illustrations, and vector indicators such as circular progress rings or charts.
+- Never nest HTML-style child elements (`<path>`, `<circle>`, `<rect>`) inside `<svg>` in `<page>` markup. Pass the full SVG XML string via the `content` attribute (or a URL via `src`) and set explicit CSS `width` and `height` (rendered size comes from CSS rather than `viewBox`).
+- To avoid XML entity escaping errors in `<page>` attributes and support dynamic updates (such as `stroke-dashoffset`), declare `<svg id="icon" class="icon" />` or call `__CreateElement("svg", pageId)` and set `__SetAttribute(el, "content", '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">...</svg>')` in `<script thread="main">`.
+- Supported SVG subset: `svg`, `g`, `path`, `circle`, `ellipse`, `rect`, `line`, `polyline`, `polygon`, `defs`, `linearGradient`, `radialGradient`, `stop`, `clipPath`, `use`, `image` (overlay dynamic labels with Lynx `<text>` instead of SVG `<text>`).

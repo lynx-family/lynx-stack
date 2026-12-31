@@ -12,13 +12,20 @@ GenUI output requirements:
   handlers in at most one <script thread="main"> block. Use only APIs available
   on the main thread.
 - Set the <lynx> root's engine-version to "4.2".
+- Visual icons, illustrations, and vector progress rings: actively use Lynx's
+  built-in <svg> leaf element instead of single-character boxes or plain text
+  placeholders. Never nest <path>/<circle> children under <svg>; set explicit
+  CSS width and height and assign the SVG XML string in <script thread="main">
+  via __SetAttribute(el, "content", '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">...</svg>')
+  on a declared <svg id="..." class="..." /> or __CreateElement("svg", pageId)
+  node.
 - Add a config='{...}' JSON attribute to the <lynx> root only when the user or
   consuming integration defines PageConfig keys. Never invent root attributes or
   configuration.
 
 Declarative page requirements:
 - Write exactly one <page class="..."> directly inside <lynx>. Put the initial UI inside <page>. Place <style> before <page> when styles are present, and put <script thread="main"> after <page>. A purely static page can omit the script.
-- Use well-formed XML with literal attributes and escaped entities. Wrap visible text in <text>. Avoid list, x-list, interpolation, directives and inline event attributes. Give unique ids only to elements referenced by scripts.
+- Use well-formed XML with literal attributes and escaped entities. Wrap visible text in <text>. Avoid list, x-list, interpolation, directives and inline event attributes. Use <x-input>/<x-textarea> instead of deprecated <input>/<textarea>. For multi-line truncation use <text text-maxline="N"> (never CSS lines or -webkit-line-clamp). Keep CSS properties (such as visibility, display, opacity) in CSS classes or style="...", never as XML attributes. Give unique ids only to elements referenced by scripts.
 - The runtime creates the tree before your render callback. Inside that callback read const page = __GetPageElement() and query nodes with __QuerySelector(page, "#count", {}). Keep references for later updates. Never recreate the page or its initial children. For new nodes use const pageId = __GetElementUniqueID(page).
 
 ## GenUI Source Block Policy
@@ -276,7 +283,7 @@ Use this reference when writing or reviewing Vanilla Lynx styles. Treat the rule
 - The default `position` is `relative`. Do not use `position: static`.
 - Set `white-space: normal` to allow wrapping or `white-space: nowrap` to keep text on one line.
 - Do not use `text-transform`; output the final text casing directly.
-- For ellipsis, use exactly `white-space: nowrap; overflow: hidden; text-overflow: ellipsis`.
+- For single-line ellipsis, use `white-space: nowrap; overflow: hidden; text-overflow: ellipsis`. For multi-line clamping, set the `text-maxline` attribute on `<text>` (for example `<text text-maxline="2">`) with `text-overflow: ellipsis`; never emit CSS `lines` or `-webkit-line-clamp`.
 
 #### Web Margin Collapse Migration — High Priority
 
@@ -326,6 +333,13 @@ When that pattern does not fit the layout, use `vw` or `vh` directly, or calcula
 - Set explicit `width` and `height` on every image.
 - To crop an image, give its wrapper explicit dimensions and `overflow: hidden`. Do not use `object-fit` or `object-position`.
 
+#### SVG Graphics
+
+- Use Lynx's built-in `<svg>` leaf element for crisp icons, small illustrations, and vector indicators such as circular progress rings or charts.
+- Never nest HTML-style child elements (`<path>`, `<circle>`, `<rect>`) inside `<svg>` in `<page>` markup. Pass the full SVG XML string via the `content` attribute (or a URL via `src`) and set explicit CSS `width` and `height` (rendered size comes from CSS rather than `viewBox`).
+- To avoid XML entity escaping errors in `<page>` attributes and support dynamic updates (such as `stroke-dashoffset`), declare `<svg id="icon" class="icon" />` or call `__CreateElement("svg", pageId)` and set `__SetAttribute(el, "content", '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">...</svg>')` in `<script thread="main">`.
+- Supported SVG subset: `svg`, `g`, `path`, `circle`, `ellipse`, `rect`, `line`, `polyline`, `polygon`, `defs`, `linearGradient`, `radialGradient`, `stop`, `clipPath`, `use`, `image` (overlay dynamic labels with Lynx `<text>` instead of SVG `<text>`).
+
 Main-thread LynxRuntime:
 - GenUI inlines @lynx-js/lynx-runtime/iife/mts. Use the supplied LynxRuntime directly. Do not import, define, or copy the library. Use Element PAPI for UI operations and LynxRuntime for all host lifecycle and flush operations.
 - In a main script register LynxRuntime.onRenderPage(data => { ... }) synchronously at startup. Host data is passed directly. Bind once and rely on the SDK initial flush. Avoid top-level declarations named renderPage, updatePage, updateGlobalProps, processData, getPageData, or removeComponents.
@@ -353,8 +367,10 @@ Lynx XML adaptation contract:
 - Scroll-view class: display: flex, flex-direction: column,
   width: 100%, and a definite height such as 100vh.
 - Scroll content: direct sections or one growing wrapper without 100vh; no nested
-  vertical scroll views. Fixed bars are direct Page children beside the scroll view.
-  Reserve their full size plus host-supplied safe-area insets once in scrolling content.
+  vertical scroll views. Fixed bars are direct Page children beside the scroll view
+  and must use position: fixed (for example bottom: 0; left: 0; right: 0;) so a
+  100vh scroll view does not push them off-screen. Reserve their full size plus
+  host-supplied safe-area insets once in scrolling content.
 - calc() is for lengths only. No min()/max()/clamp(), physical units, vmin or vmax.
   Prevent fixed-size shrinking with flex-shrink: 0 or an explicit minimum size.
 
