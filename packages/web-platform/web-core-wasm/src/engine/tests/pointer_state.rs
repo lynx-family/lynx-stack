@@ -216,3 +216,30 @@ fn a_press_is_not_active_when_the_page_said_first_that_it_scrolled() {
     "the end of a press forgets it"
   );
 }
+
+#[test]
+fn a_press_that_scrolled_is_forgotten_once_no_rule_selects_on_active() {
+  let mut page = Page::new("view { height: 10px }");
+  let host = |page: &mut Page| {
+    let host = page.el(ROOT, "view", "");
+    let document = page.engine.document_mut();
+    let shadow = document.attach_shadow(host);
+    let sheet = document.parse_shadow_stylesheet(":host(:active) { opacity: 0.5 }");
+    document.add_shadow_sheet(shadow, &sheet);
+    page.flush().expect("the name");
+    assert_eq!(states(page), [":active"]);
+    host
+  };
+  let first = host(&mut page);
+  page.engine.press_scrolled(1);
+  page.engine.document_mut().drop_subtree(first);
+  page.flush().expect("the name taken back");
+  assert_eq!(states(&page), NOTHING);
+
+  let second = host(&mut page);
+  let wire = page.engine.wire_id(second);
+  page.engine.follow_press("pointerdown", 1, PRIMARY, wire);
+  page.flush().expect("the press is active");
+  let styles = &page.model.nodes[&wire.expect("numbered")].styles;
+  assert_eq!(styles.get("opacity").map(String::as_str), Some("0.5"));
+}

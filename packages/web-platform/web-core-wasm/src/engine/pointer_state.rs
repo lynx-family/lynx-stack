@@ -22,7 +22,8 @@
 //! The page says so once (`press_scrolled`), as its scroll machine answers the
 //! event, which can be before the view's report of the `pointerdown` is
 //! handled: then there is no press to end yet, and `scrolled` keeps the pointer
-//! for that report or for the end of the press.
+//! for that report or for the end of the press, or until no style data selects on
+//! `:active` any more.
 //!
 //! The browser decides what a pointer is over: the view names the node with
 //! each `pointerover` and `pointerout`. There is one hovered node per document
@@ -54,6 +55,7 @@ impl Engine {
       if active {
         self.writer.enable_event(NONE, ACTIVE);
       } else {
+        self.pointer_states.scrolled = None;
         self.writer.disable_event(NONE, ACTIVE);
         self.document.set_active_target(None);
       }
