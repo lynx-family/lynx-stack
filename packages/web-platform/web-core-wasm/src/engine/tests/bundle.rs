@@ -104,16 +104,30 @@ fn every_fixture_bundle_loads() {
 
 #[test]
 fn named_sheets_wait_for_a_script_to_ask() {
-  let mut engine = engine();
-  let loaded = engine
+  let mut page = Page::new("");
+  let loaded = page
+    .engine
     .load_bundle(&fixtures::sections("config-css-custom-sections"))
     .expect("decodes");
-  let sheet = loaded
-    .named_style_sheets
-    .values()
-    .next()
-    .expect("a named sheet");
-  engine.mount_style_sheet(sheet);
+  let view = page.el(ROOT, "view", "");
+  page
+    .engine
+    .document_mut()
+    .set_classes(view, "from-css-section");
+  let width = |page: &Page| {
+    page
+      .engine
+      .document()
+      .computed_style_text(view, "width", false)
+      .expect("a computed value")
+  };
+  page.flush().expect("the first screen");
+  assert_eq!(width(&page), "auto");
+  page
+    .engine
+    .mount_style_sheet(&loaded.named_style_sheets["CSS"]);
+  page.flush().expect("the change");
+  assert_eq!(width(&page), "80px");
 }
 
 #[test]
