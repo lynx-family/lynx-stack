@@ -15,6 +15,10 @@
       "types": "./lib/parser/index.d.ts",
       "default": "./lib/parser/index.js"
     },
+    "./serializer": {
+      "types": "./lib/serializer/index.d.ts",
+      "default": "./lib/serializer/index.js"
+    },
     "./transform": {
       "types": "./lib/transform/index.d.ts",
       "default": "./lib/transform/index.js"

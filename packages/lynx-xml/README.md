@@ -5,6 +5,24 @@ declarative `<page>` element tree, main-thread script (optional when `<page>`
 is present), optional background script, and optional stylesheet. Works in
 Node.js, browsers, and workers.
 
+## Serialize a page
+
+Use `serializeLynxXML` to wrap already rendered children in a single `<page>` and
+write the document settings, styles, and scripts. The serializer inserts the
+markup verbatim. Use trusted markup and inline code, and pass ordinary unescaped
+strings for page attributes and resource URLs.
+
+```ts
+import { serializeLynxXML } from '@lynx-js/lynx-xml/serializer';
+
+const xml = serializeLynxXML({
+  page: '<text>Tea &amp; coffee</text>',
+  pageAttributes: { id: 'menu' },
+  config: { enableCSSSelector: true },
+  styles: ['text { color: red; }'],
+});
+```
+
 ## Validate a document
 
 Use `lynxml check` to validate `.lynxml` syntax and declarative `<page>` rules
