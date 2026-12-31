@@ -80,6 +80,16 @@ function viewportArguments(
   ];
 }
 
+/** Whether the page's configuration has `enableJSDataProcessor`, which is on for the string `'true'` alone, as in web-core. */
+function hasJSDataProcessor(config: string | undefined): boolean {
+  if (config === undefined) return false;
+  const { enableJSDataProcessor } = JSON.parse(config) as Record<
+    string,
+    unknown
+  >;
+  return enableJSDataProcessor === 'true';
+}
+
 type Queued = Exclude<
   ProgramMessage,
   ElementRectResultMessage | MethodAnsweredMessage | RequestMessage
@@ -276,21 +286,18 @@ export const createCard: CreateCard = (scope, cardHost) => {
     context.baseUrl = message.baseUrl;
     context.customSections = bundle.customSections;
     installI18n(message.i18nResources);
-    const text = created.bootText(
-      message.screen.pixelRatio,
-      message.screen.pixelWidth,
-      message.screen.pixelHeight,
-    );
     const made = createRealm(scope, cardHost, realmContext, host, {
       cardUrl: message.cardUrl,
       initData: message.initData ?? {},
       globalProps: (message.globalProps ?? {}) as Record<string, unknown>,
       initialProcessor: message.processorName ?? '',
+      screen: message.screen,
+      enableJSDataProcessor: hasJSDataProcessor(bundle.config),
     });
     await cardHost.modulesLoaded();
     if (ended) return;
     realm = made;
-    await realm.boot(text);
+    await realm.boot();
   }
 
   /** Answers once the BTS has taken the data, which what comes after this message does not wait for. */

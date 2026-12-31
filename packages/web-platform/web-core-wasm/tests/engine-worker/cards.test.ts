@@ -196,6 +196,57 @@ globalThis.renderPage = () => { __CreatePage('0', 0) }`,
   expect(none.errors).toEqual([]);
 });
 
+test('the card\'s processData is not called when its bundle has enableJSDataProcessor', async () => {
+  const processed = async (
+    pageConfig: Record<string, string>,
+  ): Promise<unknown> => {
+    const card = await program.show(
+      encodeBundle({
+        styleInfo: {},
+        manifest: {},
+        cardType: 'react',
+        appType: 'card',
+        pageConfig,
+        lepusCode: {
+          root: `
+globalThis.processData = (data) => ({ processed: data })
+globalThis.renderPage = (data) => { globalThis.rendered = data; __CreatePage('0', 0) }`,
+        },
+        customSections: {},
+        elementTemplates: {},
+      }),
+      { initData: { seed: 1 } },
+    );
+    expect(card.errors).toEqual([]);
+    return card.run('rendered');
+  };
+  expect(await processed({})).toEqual({ processed: { seed: 1 } });
+  expect(await processed({ enableJSDataProcessor: 'true' }))
+    .toEqual({ seed: 1 });
+});
+
+test('a bundle without an entry ends the card with an error', async () => {
+  const card = program.open();
+  card.start(encodeBundle({
+    styleInfo: {},
+    manifest: {},
+    cardType: 'react',
+    appType: 'card',
+    pageConfig: {},
+    lepusCode: {},
+    customSections: {},
+    elementTemplates: {},
+  }));
+  await eventually(() => card.received).toContainEqual(
+    expect.objectContaining({
+      type: 'error',
+      message: expect.stringContaining('has no main-thread entry (`root`)'),
+    }),
+  );
+  await turn();
+  expect(card.ops).toEqual([]);
+});
+
 test('a script walks the tree and makes a component', async () => {
   const card = await program.show(scriptCard(`
 globalThis.renderPage = () => {

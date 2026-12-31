@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// Compiles a function body of the card, or the text of its boot.
+// Compiles a function body of the card.
 //
 // The cards of a page share the Worker's global object, so a card's body is
 // compiled inside a `with` of the object that stands for the card's global
@@ -13,9 +13,6 @@
 //
 // The body begins on the third line of the text, as in a function `Function`
 // makes of it alone, which is where the `error` event says it begins.
-//
-// The boot text takes everything it reads from `require` and is compiled
-// without the scope.
 
 /** Compiles over the `scope` of one card. */
 export function createCompileFunction(
@@ -28,13 +25,3 @@ export function createCompileFunction(
       `with (__WebCoreWasmScope) return function (${parameters}) {${body}\n}`,
     )(scope);
 }
-
-const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor as new(
-  parameters: string,
-  body: string,
-) => unknown;
-
-export const compileAsyncFunction = (
-  parameters: string,
-  body: string,
-): unknown => new AsyncFunction(parameters, body);

@@ -53,6 +53,10 @@ export interface Startup {
   globalProps: Record<string, unknown>;
   /** The processor of the init data; empty for the default one. */
   initialProcessor: string;
+  /** The screen `SystemInfo` reports. */
+  screen: { pixelRatio: number; pixelWidth: number; pixelHeight: number };
+  /** Whether the page has its data processed in the background, so that the card's `processData` is not called. */
+  enableJSDataProcessor: boolean;
 }
 
 /** What the runtime of a card is made over: the card's host, the built-ins made before it, and what the page gave. */
@@ -136,13 +140,6 @@ export function createMainThreadRuntime(
 
   const __Card__ = startup.cardUrl;
 
-  /** Runs the card's entry. It throws what the entry throws, and a `SyntaxError` for one that does not compile; boot raises either again. */
-  function __WebCoreWasmRunEntry(url: string): void {
-    const body = loadModuleSync(url, '');
-    if (!body) throw new Error(`the card has no main-thread script: ${url}`);
-    body();
-  }
-
   function cardURL(bundleName: string): string {
     return bundleName === '__Card__' ? __Card__ : bundleName;
   }
@@ -171,16 +168,6 @@ export function createMainThreadRuntime(
   /** The card's background thread, `undefined` once the card is being let go of. */
   function toBackground(): BackgroundCalls | undefined {
     return disposed ? undefined : background();
-  }
-
-  /**
-   * Called by boot once the MTS entry has run and `data` has been through the
-   * card's processor: starts the BTS with it, as web-core posts its worker's
-   * start message. Boot renders the page synchronously right after this call,
-   * and what the render sends reaches the BTS before its script runs.
-   */
-  function __WebCoreWasmConnectBackground(data: unknown): void {
-    toBackground()?.start(data, SystemInfo);
   }
 
   /**
@@ -220,37 +207,19 @@ export function createMainThreadRuntime(
     },
   };
 
-  let SystemInfo: Readonly<Record<string, unknown>> = Object.freeze({});
+  const SystemInfo: Readonly<Record<string, unknown>> = Object.freeze({
+    platform: 'web',
+    lynxSdkVersion: '4.1.0',
+    ...startup.screen,
+  });
 
   /** One object for the host, `lynx` and the scope, as in web-core. */
   let { globalProps: __globalProps } = startup;
-  let jsDataProcessor = false;
-
-  function __WebCoreWasmInitializeMTS(options: {
-    systemInfo: Record<string, unknown>;
-    enableJSDataProcessor: boolean;
-  }) {
-    SystemInfo = Object.freeze({
-      platform: 'web',
-      lynxSdkVersion: '4.1.0',
-      ...options.systemInfo,
-    });
-    lynx.SystemInfo = SystemInfo;
-    jsDataProcessor = options.enableJSDataProcessor;
-    scope['SystemInfo'] = SystemInfo;
-  }
-
-  function __WebCoreWasmProcessInitData(data: unknown) {
-    return __WebCoreWasmProcessData(data, startup.initialProcessor);
-  }
 
   /** What the card's `processData` makes of `data`, as in web-core, or `data` itself where the page has it processed in the background or the processor throws. */
-  function __WebCoreWasmProcessData(
-    data: unknown,
-    processorName: string,
-  ): unknown {
+  function runProcessor(data: unknown, processorName: string): unknown {
     const processData = scope['processData'] as Function | undefined;
-    if (jsDataProcessor || !processData) return data;
+    if (startup.enableJSDataProcessor || !processData) return data;
     try {
       return processData.call(scope, data, processorName);
     } catch (error) {
@@ -270,8 +239,31 @@ export function createMainThreadRuntime(
     }
   }
 
-  function __WebCoreWasmRenderPage(data: unknown) {
+  /**
+   * Boots the card: its entry, its processor, the start of the BTS and the
+   * render. It settles once the first screen is flushed.
+   *
+   * What the entry throws is reported and boot goes on past it, as a native MTS
+   * renders a page whose script threw. A card without an entry is not booted.
+   *
+   * The init data is what the page gave and not `lynx.__initData`, which React's
+   * entry clears.
+   */
+  async function __WebCoreWasmBoot(): Promise<void> {
+    if (!__LoadLepusChunk('root')) {
+      throw new Error(
+        `the bundle at ${__Card__} has no main-thread entry (\`root\`)`,
+      );
+    }
+    // The jobs the entry queued run before the card's processor.
+    await Promise.resolve().then(() => {});
+    const data = runProcessor(startup.initData, startup.initialProcessor);
+    toBackground()?.start(data, SystemInfo);
+    // In the same job as the start, so what the render sends reaches the BTS
+    // before its script runs.
     tellCard('__RenderPage', 'renderPage', [data]);
+    // The flush comes after the jobs the card's hooks queued.
+    await Promise.resolve().then(() => papi.__FlushElementTree());
   }
 
   /**
@@ -283,7 +275,7 @@ export function createMainThreadRuntime(
     processorName: string,
   ): Promise<void> | undefined {
     // The compiled MTS entry owns processData/updatePage and its data model.
-    const processed = __WebCoreWasmProcessData(data, processorName);
+    const processed = runProcessor(data, processorName);
     tellCard('__UpdatePage', 'updatePage', [processed, { processorName }]);
     // React's BTS registerDataProcessors is a no-op: its hook must receive
     // the same processed data as MTS, even if the MTS update reported an error.
@@ -508,8 +500,7 @@ export function createMainThreadRuntime(
    * The names a card has as globals of its realm from the start: every Element
    * PAPI member and the Lynx names, as in web-core and on native.
    *
-   * `SystemInfo` is assigned by `__WebCoreWasmInitializeMTS` before the entry
-   * runs, and `_I18nResourceTranslation` by the runtime that uses this package.
+   * `_I18nResourceTranslation` is assigned by the runtime that uses this package.
    * `console` is the realm's own.
    */
   for (const [name, member] of Object.entries(papi)) {
@@ -517,6 +508,7 @@ export function createMainThreadRuntime(
   }
   Object.assign(scope, {
     lynx,
+    SystemInfo,
     __Card__,
     __globalProps,
     NativeModules: undefined,
@@ -537,13 +529,8 @@ export function createMainThreadRuntime(
   });
 
   return {
-    _ReportError,
-    __WebCoreWasmConnectBackground,
+    __WebCoreWasmBoot,
     __WebCoreWasmDispose,
-    __WebCoreWasmInitializeMTS,
-    __WebCoreWasmProcessInitData,
-    __WebCoreWasmRenderPage,
-    __WebCoreWasmRunEntry,
     __WebCoreWasmUpdateData,
     __WebCoreWasmUpdateGlobalProps,
     lynx,

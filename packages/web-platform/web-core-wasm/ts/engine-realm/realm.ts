@@ -16,12 +16,8 @@
 // the `LynxViewElement` element. The realm adds web-core's, which answers from
 // those the Worker has imported (`ts/engine-worker/main-thread-modules.ts`).
 //
-// Boot is a text the engine writes (`Engine.bootText`,
-// `web-core-engine/src/lynx/page/script.rs`). It runs as the body of an async
-// function with `require` and `exports`: `require` answers the one module the
-// text names, the main-thread built-ins as one object. The card's entry is a
-// function body the realm loads through `loadModuleSync`
-// (`__WebCoreWasmRunEntry`), out of the bundle the engine holds already.
+// Boot is a function of the runtime (`__WebCoreWasmBoot`). It loads the card's
+// entry through `loadModuleSync`, out of the bundle the engine holds already.
 
 import {
   createElementPapi,
@@ -30,20 +26,12 @@ import {
   type Startup,
 } from '@lynx-js/web-core-wasm-builtins';
 import type { CardCalls, CardHost } from './card-host.js';
-import { compileAsyncFunction } from './compile.js';
 import type { EngineContext, RealmContext } from './host/context.js';
 import type { RealmHost } from './host/host.js';
 
-type Module = Readonly<Record<string, unknown>>;
-
-type AsyncBody = (
-  requireModule: (name: string) => Module,
-  exports: Record<string, unknown>,
-) => Promise<void>;
-
 export interface Realm {
-  /** Runs the boot text; settles when boot has rendered and flushed its first screen. */
-  boot(text: string): Promise<void>;
+  /** Settles when boot has rendered and flushed its first screen. */
+  boot(): Promise<void>;
   /** Answers what settles once the BTS has taken the data, if the realm's own part went through. */
   updateData(
     data: unknown,
@@ -80,19 +68,8 @@ export function createRealm(
     module: (name: string): unknown => cardHost.mainThreadModule(name),
   });
 
-  /** What the boot text requires, by the name it is written with. */
-  const modules: Record<string, Module> = {
-    'web-core-wasm:main-thread': { ...papi, ...runtime },
-  };
-
   return {
-    async boot(text) {
-      const body = compileAsyncFunction(
-        'require, exports',
-        `${text}\n//# sourceURL=web-core-wasm:boot`,
-      ) as AsyncBody;
-      await body((name) => modules[name]!, {});
-    },
+    boot: runtime.__WebCoreWasmBoot,
     updateData: (data, processorName) =>
       host.enter(() =>
         runtime.__WebCoreWasmUpdateData(data ?? {}, processorName ?? '')
