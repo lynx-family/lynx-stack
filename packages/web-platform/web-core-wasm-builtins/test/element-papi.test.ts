@@ -1867,7 +1867,7 @@ function dispatch(
   payload: DispatchPayload = {},
   targets?: object[],
   bubbles: boolean = true,
-): number {
+): boolean {
   const nodes = path.map((handle) => __GetElementUniqueID(handle));
   const targeted = targets === undefined
     ? nodes.map(() => nodes[0]!)
@@ -2331,7 +2331,7 @@ describe('event listeners', () => {
     __AddEventListener(inner, 'tap', () => order.push('inner'), {});
     __AddEventListener(outer, 'tap', () => order.push('outer'), {});
 
-    expect(dispatch([inner, outer], 'tap')).toBe(0);
+    expect(dispatch([inner, outer], 'tap')).toBe(false);
 
     expect(order).toEqual(['inner', 'outer']);
     expect(mock.named('reportScriptError')).toEqual(
@@ -4107,7 +4107,7 @@ describe('editing events', () => {
       DETAIL_EMPTY,
     );
 
-    expect(answer).toBe(0);
+    expect(answer).toBe(false);
     expect(seen).toHaveLength(1);
     for (const member of ['preventDefault', 'cancelable', 'defaultPrevented']) {
       expect(member in seen[0]!, member).toBe(false);
@@ -6769,7 +6769,7 @@ describe('element animations', () => {
 });
 
 describe('segmented dispatch protocol', () => {
-  it('reports propagation outcome bits to the host', () => {
+  it('tells the host whether the propagation was stopped', () => {
     const { outer, inner } = tree();
     let mode: 'none' | 'stop' | 'immediate' = 'none';
     __AddEventListener(inner, 'tap', (event: ListenerEvent) => {
@@ -6781,13 +6781,13 @@ describe('segmented dispatch protocol', () => {
     }, {});
     __AddEventListener(outer, 'tap', () => {}, {});
 
-    expect(dispatch([inner, outer], 'tap')).toBe(0);
+    expect(dispatch([inner, outer], 'tap')).toBe(false);
 
     mode = 'stop';
-    expect(dispatch([inner, outer], 'tap')).toBe(1);
+    expect(dispatch([inner, outer], 'tap')).toBe(true);
 
     mode = 'immediate';
-    expect(dispatch([inner, outer], 'tap')).toBe(1);
+    expect(dispatch([inner, outer], 'tap')).toBe(true);
   });
 
   it('reuses one DispatchedEvent across DISPATCH_BEGIN and DISPATCH_END segments', () => {
@@ -6804,7 +6804,7 @@ describe('segmented dispatch protocol', () => {
       seen.push(event);
     }, {});
 
-    const firstOutcome = elementModule.__WebCoreWasmDispatchEvent(
+    const firstStopped = elementModule.__WebCoreWasmDispatchEvent(
       DISPATCH_BEGIN,
       'tap',
       true,
@@ -6819,9 +6819,9 @@ describe('segmented dispatch protocol', () => {
       0,
       DETAIL_EMPTY,
     );
-    expect(firstOutcome).toBe(0);
+    expect(firstStopped).toBe(false);
 
-    const secondOutcome = elementModule.__WebCoreWasmDispatchEvent(
+    const secondStopped = elementModule.__WebCoreWasmDispatchEvent(
       DISPATCH_END | DISPATCH_GLOBAL,
       'tap',
       true,
@@ -6832,7 +6832,7 @@ describe('segmented dispatch protocol', () => {
       innerId,
       4 << 1,
     );
-    expect(secondOutcome).toBe(0);
+    expect(secondStopped).toBe(false);
     expect(seen).toHaveLength(2);
     expect(seen[1]).toBe(seen[0]);
     expect(seen[1]!.marker).toBe('carried');
@@ -6850,8 +6850,8 @@ describe('segmented dispatch protocol', () => {
 
     expect(
       segment(DISPATCH_BEGIN, 1, 999, 0, 1, 999, 999, 1, 0, DETAIL_EMPTY),
-    ).toBe(0);
-    expect(segment(DISPATCH_END | DISPATCH_GLOBAL, 0, 0)).toBe(0);
+    ).toBe(false);
+    expect(segment(DISPATCH_END | DISPATCH_GLOBAL, 0, 0)).toBe(false);
     expect(heard).toEqual([]);
   });
 
@@ -6904,7 +6904,7 @@ describe('segmented dispatch protocol', () => {
     // the event path and only `listId` has a listener step, the target pair
     // `(second, listId)` carries the DOM parent directly so the placeholder gets
     // its first handle cleanly.
-    const outcome = elementModule.__WebCoreWasmDispatchEvent(
+    const stopped = elementModule.__WebCoreWasmDispatchEvent(
       DISPATCH_FULL,
       'tap',
       true,
@@ -6923,7 +6923,7 @@ describe('segmented dispatch protocol', () => {
       ...detailArguments({}),
     );
 
-    expect(outcome).toBe(0);
+    expect(stopped).toBe(false);
     expect(targets).toHaveLength(1);
     expect(__GetChildren(list)[1]).toBe(targets[0]);
   });

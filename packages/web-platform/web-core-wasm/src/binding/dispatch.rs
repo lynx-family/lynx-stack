@@ -61,7 +61,7 @@ use web_core_engine::link::{
   AnimationEvent, CONTENT_VISIBILITY_AUTO_STATE_CHANGE, ContentVisibilityChange, NodeId, Point2D,
   Vector2D,
 };
-use web_core_engine::lynx::page::dispatch::{DISPATCH_BEGIN, decode_outcome};
+use web_core_engine::lynx::page::dispatch::DISPATCH_BEGIN;
 use web_core_engine::lynx::page::element::{parse_node_id_f64, validate_live_element};
 use web_core_engine::lynx::page::value::HostArgument;
 use web_core_engine::lynx::{ComponentEvent, Components, LAYOUT_CHANGE_EVENT};
@@ -497,20 +497,14 @@ impl Engine {
   }
 
   #[wasm_bindgen(js_name = answerDispatchCall)]
-  pub fn answer_dispatch_call(&mut self, outcome: Option<f64>) {
-    let outcome = outcome.map(decode_outcome);
-    self.realm.dispatches().answer(outcome);
+  pub fn answer_dispatch_call(&mut self, stopped: bool) {
+    self.realm.dispatches().answer(stopped);
   }
 
   #[wasm_bindgen(js_name = endDispatch)]
   pub fn end_dispatch(&mut self) {
     self.realm.dispatches().end();
     self.details.pop();
-  }
-
-  #[wasm_bindgen(js_name = listenerErrorStop)]
-  pub fn listener_error_stop(&mut self, immediate: bool) {
-    self.realm.dispatches().error_stop(immediate);
   }
 
   #[wasm_bindgen(js_name = adoptSelection)]

@@ -18,7 +18,7 @@ use web_core_engine::link::event::{EventDetail, ListenerKinds};
 use web_core_engine::link::input::Modifiers;
 use web_core_engine::link::{Document, NodeId, Point2D};
 use web_core_engine::lynx::page::PageConfig;
-use web_core_engine::lynx::page::dispatch::{DISPATCH_BEGIN, OUTCOME_STOPPED};
+use web_core_engine::lynx::page::dispatch::DISPATCH_BEGIN;
 use web_core_engine::lynx::page::value::HostArgument;
 use web_core_style_info::css_property::CSSPropertyEnum;
 use web_core_style_info::css_tokenizer::token_types::IDENT_TOKEN;
@@ -338,11 +338,11 @@ fn mode(call: &[Value]) -> u32 {
   }
 }
 
-fn drain(document: &mut Document, realm: &mut Realm, answer: u32) -> Vec<Vec<Value>> {
+fn drain(document: &mut Document, realm: &mut Realm, stopped: bool) -> Vec<Vec<Value>> {
   let mut calls = Vec::new();
   while let Some(call) = realm.dispatches().next_call(document, values) {
     calls.push(call);
-    realm.dispatches().answer(Some(answer));
+    realm.dispatches().answer(stopped);
   }
   realm.dispatches().end();
   calls
@@ -368,7 +368,7 @@ fn a_tap_calls_the_realm_once_with_its_point() {
   document.add_listener(tree.outer, "tap", ListenerKinds::from_bits(1));
   let mut realm = Realm::default();
   assert!(realm.dispatches().begin(document, tap(tree.inner)));
-  let calls = drain(document, &mut realm, 0);
+  let calls = drain(document, &mut realm, false);
   assert_eq!(calls.len(), 1, "{calls:?}");
   let call = &calls[0];
   assert_eq!(mode(call), DISPATCH_BEGIN | DISPATCH_END);
@@ -391,7 +391,7 @@ fn long_press(target: NodeId) -> Event {
 fn run_long_press(document: &mut Document, realm: &mut Realm, target: NodeId) {
   assert!(realm.dispatches().admits_press(LONG_PRESS, false, false));
   if realm.dispatches().begin(document, long_press(target)) {
-    drain(document, realm, 0);
+    drain(document, realm, false);
   }
 }
 
@@ -467,7 +467,7 @@ fn a_long_press_the_card_dispatches_leaves_the_tap() {
     ..long_press(tree.inner)
   };
   assert!(realm.dispatches().begin(document, event));
-  drain(document, &mut realm, 0);
+  drain(document, &mut realm, false);
   assert!(realm.dispatches().admits_press("tap", true, false));
 }
 
@@ -495,11 +495,11 @@ fn a_listener_may_dispatch_while_its_event_is_open() {
     detail: Payload::Dispatched,
   };
   assert!(realm.dispatches().begin(document, nested));
-  let calls = drain(document, &mut realm, 0);
+  let calls = drain(document, &mut realm, false);
   assert!(calls.iter().all(|call| mode(call) >> 3 == 1), "{calls:?}");
   assert_eq!(realm.dispatches().depth(), 1);
-  realm.dispatches().answer(Some(OUTCOME_STOPPED));
-  let rest = drain(document, &mut realm, 0);
+  realm.dispatches().answer(true);
+  let rest = drain(document, &mut realm, false);
   assert!(
     rest.iter().all(|call| mode(call) & DISPATCH_BEGIN == 0),
     "the stopped event is not opened again: {rest:?}"
@@ -524,7 +524,7 @@ fn a_component_event_hands_its_detail_over_and_stays_at_its_target() {
     detail: Payload::Cloned,
   };
   assert!(realm.dispatches().begin(document, event));
-  let calls = drain(document, &mut realm, 0);
+  let calls = drain(document, &mut realm, false);
   assert_eq!(calls.len(), 1, "{calls:?}");
   let call = &calls[0];
   assert_eq!(
@@ -565,7 +565,7 @@ fn a_key_event_reaches_a_global_listener_anywhere() {
     }),
   };
   assert!(realm.dispatches().begin(document, event));
-  let calls = drain(document, &mut realm, 0);
+  let calls = drain(document, &mut realm, false);
   assert_eq!(calls.len(), 1, "{calls:?}");
   let call = &calls[0];
   assert_eq!(mode(call) & DISPATCH_GLOBAL, DISPATCH_GLOBAL);

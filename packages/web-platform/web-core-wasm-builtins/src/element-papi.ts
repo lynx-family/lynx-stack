@@ -500,12 +500,10 @@ function effectTiming(options: unknown): AnimationTiming {
   };
 }
 
-/** The mode bits of a call for a segment, and those of its answer, as the host has them. */
+/** The mode bits of a call for a segment, as the host has them. */
 const DISPATCH_BEGIN = 1;
 const DISPATCH_END = 2;
 const DISPATCH_GLOBAL = 4;
-
-const OUTCOME_STOPPED = 1;
 
 interface OpenDispatch {
   name: string;
@@ -3130,13 +3128,15 @@ export function createElementPapi(scope: object, host: ElementHost) {
    * plans no bubble step of it but the target's. A global
    * handler runs after the path, whether or not the walk was stopped, with
    * `eventPhase` `NONE`.
+   *
+   * Answers whether the propagation was stopped.
    */
   function walkSegment(
     session: OpenDispatch,
     steps: number[],
     bubbles: boolean,
     mode: number,
-  ): number {
+  ): boolean {
     const { event, name, state } = session;
     for (let at = 0; at < steps.length && !state.stopped; at += 3) {
       const node = steps[at]!;
@@ -3165,11 +3165,12 @@ export function createElementPapi(scope: object, host: ElementHost) {
     event.eventPhase = NONE;
     event.currentTarget = null;
     if ((mode & DISPATCH_END) !== 0) openDispatch = undefined;
-    return state.stopped ? OUTCOME_STOPPED : 0;
+    return state.stopped;
   }
 
   /**
-   * One host-planned segment of a dispatch in this realm.
+   * One host-planned segment of a dispatch in this realm. Answers whether the
+   * propagation was stopped.
    *
    * Arguments:
    * `(mode, eventName, bubbles, timestamp, targetCount, ...targetParentPairs,
@@ -3188,7 +3189,7 @@ export function createElementPapi(scope: object, host: ElementHost) {
     bubbles: boolean,
     timestamp: number,
     ...rest: unknown[]
-  ): number {
+  ): boolean {
     const name = eventName.toLowerCase();
     const targetsEnd = 1 + (rest[0] as number) * 2;
     const stepsAt = targetsEnd + 1;
@@ -3196,12 +3197,12 @@ export function createElementPapi(scope: object, host: ElementHost) {
     const steps = rest.slice(stepsAt, stepsEnd) as number[];
     if ((mode & DISPATCH_BEGIN) === 0) {
       return openDispatch === undefined
-        ? 0
+        ? false
         : walkSegment(openDispatch, steps, bubbles, mode);
     }
 
     const target = resolveFirstTarget(rest.slice(1, targetsEnd) as number[]);
-    if (target === undefined) return 0;
+    if (target === undefined) return false;
     const detailAt = stepsEnd + 1 + (rest[stepsEnd] as number) * 2;
     const extras = rest.slice(stepsEnd + 1, detailAt);
     const kind = rest[detailAt];

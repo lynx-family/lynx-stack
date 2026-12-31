@@ -127,13 +127,7 @@ export function createHost(
       for (;;) {
         const call = wasm.nextDispatchCall();
         if (call === undefined) break;
-        let outcome: number | undefined;
-        try {
-          outcome = context.dispatchEvent(...(call as unknown[]));
-        } catch (error) {
-          reportThrown(error);
-        }
-        wasm.answerDispatchCall(outcome);
+        wasm.answerDispatchCall(context.dispatchEvent(...(call as unknown[])));
       }
     } finally {
       wasm.endDispatch();

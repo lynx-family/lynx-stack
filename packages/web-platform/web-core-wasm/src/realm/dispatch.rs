@@ -6,7 +6,8 @@
 //!
 //! The module never calls JavaScript (every call goes from JavaScript into
 //! wasm and returns), so the engine's program drives each dispatch: it begins one, asks for the next call's arguments, calls the
-//! realm's `__WebCoreWasmDispatchEvent` with them, and hands back the outcome.
+//! realm's `__WebCoreWasmDispatchEvent` with them, and hands back whether the
+//! propagation was stopped.
 //! Between two of those wasm calls the realm runs listeners, which call host
 //! members, so nothing here borrows the document across a call: every
 //! method takes it as an argument, as `web_core_engine::lynx::page::dispatch::DispatchRun`
@@ -40,13 +41,11 @@
 //!
 //! After the segments run out, the realm is called once more when it still
 //! has the event open or a `global-bindEvent` listener to run (`post_call`).
-//! A call that threw is answered with the stop the throwing listener asked
-//! for (`listenerErrorStop`), which is kept per entry.
 
 use web_core_engine::link::NodeId;
 use web_core_engine::link::event::EventDetail;
 use web_core_engine::lynx::page::dispatch::{
-  Dispatch, DispatchDetail, DispatchPlan, DispatchRun, OUTCOME_IMMEDIATE, OUTCOME_STOPPED, Segment,
+  Dispatch, DispatchDetail, DispatchPlan, DispatchRun, Segment,
 };
 use web_core_engine::lynx::page::value::HostArgument;
 use web_core_engine::lynx::{ComponentEvent, Components, LynxDocument};
@@ -172,7 +171,6 @@ self_cell::self_cell!(
 #[derive(Debug)]
 struct Entry {
   cell: OpenDispatch,
-  error_stop: u32,
   long_press: bool,
 }
 
@@ -240,11 +238,7 @@ impl DispatchStack {
         finished: false,
       }
     });
-    self.open.push(Entry {
-      cell,
-      error_stop: 0,
-      long_press,
-    });
+    self.open.push(Entry { cell, long_press });
     true
   }
 
@@ -272,30 +266,18 @@ impl DispatchStack {
     })
   }
 
-  pub(crate) fn answer(&mut self, outcome: Option<u32>) {
+  pub(crate) fn answer(&mut self, stopped: bool) {
     let Some(entry) = self.open.last_mut() else {
       return;
     };
-    let stop = &mut entry.error_stop;
     entry.cell.with_dependent_mut(|_, open| {
       let Some(segment) = open.pending.take() else {
         return;
       };
-      let outcome = outcome.ok_or_else(|| std::mem::take(stop));
-      if open.run.answer(&segment, outcome) {
+      if open.run.answer(&segment, stopped) {
         open.finished = true;
       }
     });
-  }
-
-  pub(crate) fn error_stop(&mut self, immediate: bool) {
-    if let Some(entry) = self.open.last_mut() {
-      entry.error_stop = if immediate {
-        OUTCOME_IMMEDIATE
-      } else {
-        OUTCOME_STOPPED
-      };
-    }
   }
 
   pub(crate) fn end(&mut self) {

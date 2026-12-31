@@ -13,8 +13,8 @@
 //! JavaScript runs, and its listeners call back into the host: they add and
 //! remove listeners, dispatch nested events and change the tree. So the run
 //! cannot hold the document across a call. A [`DispatchRun`] holds what lives
-//! across the calls (the steps, the walk, whether the realm has the event open
-//! and whether it threw), and borrows the document only inside
+//! across the calls (the steps, the walk, whether the realm has the event
+//! open), and borrows the document only inside
 //! [`DispatchRun::next_segment`] and [`DispatchRun::post_call`]; the runtime
 //! that owns the document drives it and makes the calls.
 //!
@@ -22,13 +22,9 @@
 //! has no event open for this dispatch yet, `DISPATCH_END` when the call is
 //! its last (a segment folds the end in when nothing comes after it),
 //! `DISPATCH_GLOBAL` when the call also runs the realm's global listeners,
-//! and the nesting depth above those bits. The realm answers a number whose
-//! low bits stop propagation, stop it immediately, or ask the walk to be
-//! planned again after a given step (the step index above those bits),
-//! because a listener added a listener the walk had not seen. A realm that
-//! threw has unwound its event; it is never opened again in the same
-//! dispatch, and the stop its listener requested before throwing is what
-//! the runtime hands [`DispatchRun::answer`] for it.
+//! and the nesting depth above those bits. The realm answers whether the
+//! propagation was stopped, which ends the walk; the call that ends the
+//! dispatch is still made then.
 //!
 //! The detail encoding gives each kind of `EventDetail` that a card's
 //! listener can hear a tag number and a fixed field order, which
@@ -68,10 +64,6 @@ pub const DISPATCH_BEGIN: u32 = 1;
 const DISPATCH_END: u32 = 2;
 const DISPATCH_GLOBAL: u32 = 4;
 
-pub const OUTCOME_STOPPED: u32 = 1;
-pub const OUTCOME_IMMEDIATE: u32 = 2;
-const OUTCOME_REPLAN: u32 = 4;
-
 type Extras<'a> = &'a [(&'static str, HostArgument<'a>)];
 
 type Arguments<'a> = SmallVec<[HostArgument<'a>; 32]>;
@@ -93,20 +85,6 @@ pub enum DispatchDetail<'a> {
   },
   Cloned,
   Dispatched,
-}
-
-#[must_use]
-pub fn decode_outcome(number: f64) -> u32 {
-  if !number.is_finite() || number < 0.0 {
-    return 0;
-  }
-  #[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "JS dispatch outcome is a non-negative 32-bit bitmask"
-  )]
-  let outcome = number as u32;
-  outcome
 }
 
 #[must_use]
@@ -225,7 +203,6 @@ impl<'a> DispatchPlan<'a> {
       detail,
       walk,
       opened: false,
-      failed: false,
     }
   }
 }
@@ -247,44 +224,27 @@ pub struct DispatchRun<'p> {
   detail: DispatchDetail<'p>,
   walk: EventWalk<'p>,
   opened: bool,
-  failed: bool,
 }
 
 impl<'p> DispatchRun<'p> {
   pub fn next_segment(&mut self, document: &mut Document) -> Option<Segment<'p>> {
-    loop {
-      let segment = document.advance_segment(&mut self.walk)?;
-      if !self.failed {
-        return Some(self.encode_segment(document, &segment));
-      }
-    }
+    let segment = document.advance_segment(&mut self.walk)?;
+    Some(self.encode_segment(document, &segment))
   }
 
-  pub fn answer(&mut self, segment: &Segment<'_>, outcome: Result<u32, u32>) -> bool {
-    let bits = match outcome {
-      Ok(bits) => {
-        if bits & OUTCOME_REPLAN == 0 && segment.folds_end {
-          return true;
-        }
-        self.opened = true;
-        bits
-      }
-      Err(stop) => {
-        self.opened = false;
-        self.failed = true;
-        stop
-      }
-    };
-    if bits & (OUTCOME_IMMEDIATE | OUTCOME_STOPPED) != 0 {
+  pub fn answer(&mut self, segment: &Segment<'_>, stopped: bool) -> bool {
+    if segment.folds_end {
+      return true;
+    }
+    self.opened = true;
+    if stopped {
       self.walk.stop();
-    } else if bits & OUTCOME_REPLAN != 0 {
-      self.walk.rewind_after((bits >> 3) as usize);
     }
     false
   }
 
   pub fn post_call(&self, document: &Document) -> Option<Arguments<'p>> {
-    let needs_global = !self.failed && self.hears_globally(document);
+    let needs_global = self.hears_globally(document);
     if !self.opened && !needs_global {
       return None;
     }
@@ -372,12 +332,7 @@ fn encode_segment_call<'a>(
   for step in steps {
     arguments.push(HostArgument::Number(packed_node_id(step.node)));
     arguments.push(HostArgument::Number(packed_node_id(step.target)));
-    let packed = (step.step_index << 1) | usize::from(step.capture);
-    #[expect(
-      clippy::cast_precision_loss,
-      reason = "step index and phase bit are well inside an f64's exact integers"
-    )]
-    arguments.push(HostArgument::Number(packed as f64));
+    arguments.push(HostArgument::Number(f64::from(u8::from(step.capture))));
   }
   if let Some(detail) = detail {
     match detail {

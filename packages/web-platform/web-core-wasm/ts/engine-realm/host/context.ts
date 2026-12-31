@@ -27,7 +27,7 @@ export interface EngineContext {
   /** The bundle's `CustomSections` section: UTF-16 JSON text. */
   customSections: Uint8Array | undefined;
   /** The realm's own entry points, which it hands over as it is made. */
-  dispatchEvent(...args: unknown[]): number;
+  dispatchEvent(...args: unknown[]): boolean;
   sendExposureRecords(records: ExposureRecord[]): void;
   timeOrigin: number;
   commitScheduled: boolean;
@@ -60,7 +60,7 @@ export function createContext(
     baseUrl: '',
     fetched: new Set(),
     customSections: undefined,
-    dispatchEvent: () => 0,
+    dispatchEvent: () => false,
     sendExposureRecords: () => undefined,
     timeOrigin: performance.now(),
     commitScheduled: false,

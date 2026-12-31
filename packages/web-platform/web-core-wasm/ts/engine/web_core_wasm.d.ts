@@ -35,7 +35,7 @@ export class Engine {
     adoptScrollReports(reports: Float64Array): boolean;
     adoptSelection(target: number | null | undefined, anchor_run: number, anchor_offset: number, focus_run: number, focus_offset: number): void;
     adoptStyleSheet(url: string): void;
-    answerDispatchCall(outcome?: number | null): void;
+    answerDispatchCall(stopped: boolean): void;
     attributeNames(node_id: number): string;
     beginClonedEvent(name: string, target: number, bubbles: boolean, detail: any, timestamp: number): boolean;
     beginDocumentEvent(timestamp: number): boolean | undefined;
@@ -80,7 +80,6 @@ export class Engine {
     invokeElementMethod(node_id: number, method: string, params: string): any;
     laidOutRect(node_id: number): string;
     listenerClosed(node_id: number, name: string): void;
-    listenerErrorStop(immediate: boolean): void;
     listenerOpened(node_id: number, name: string, kinds: number): void;
     loadBundle(url: string, config?: string | null, style_info?: Uint8Array | null, custom_sections_style_info?: Uint8Array | null, lepus_code?: Uint8Array | null, custom_sections?: Uint8Array | null): void;
     mainThreadBody(url: string): string | undefined;
@@ -136,7 +135,7 @@ export interface InitOutput {
     readonly engine_adoptScrollReports: (a: number, b: number, c: number) => number;
     readonly engine_adoptSelection: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly engine_adoptStyleSheet: (a: number, b: number, c: number) => [number, number];
-    readonly engine_answerDispatchCall: (a: number, b: number, c: number) => void;
+    readonly engine_answerDispatchCall: (a: number, b: number) => void;
     readonly engine_attributeNames: (a: number, b: number) => [number, number, number, number];
     readonly engine_beginClonedEvent: (a: number, b: number, c: number, d: number, e: number, f: any, g: number) => number;
     readonly engine_beginDocumentEvent: (a: number, b: number) => number;
@@ -181,7 +180,6 @@ export interface InitOutput {
     readonly engine_invokeElementMethod: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
     readonly engine_laidOutRect: (a: number, b: number) => [number, number, number, number];
     readonly engine_listenerClosed: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly engine_listenerErrorStop: (a: number, b: number) => void;
     readonly engine_listenerOpened: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly engine_loadBundle: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => [number, number];
     readonly engine_mainThreadBody: (a: number, b: number, c: number) => [number, number];
