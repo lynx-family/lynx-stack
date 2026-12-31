@@ -51,11 +51,6 @@ export function initProfileHook(): void {
 
     function markSetState(component: PatchedComponent, hookIdx?: number): void {
       try {
-        // Preact folds componentWillMount updates into the first render.
-        // Suspense can set the parent DOM of a mounted component to null.
-        if (component[PARENT_DOM] === undefined) {
-          return;
-        }
         const type = component[VNODE]!.type;
         if (
           hookIdx === undefined
@@ -70,8 +65,15 @@ export function initProfileHook(): void {
         if (hookIdx !== undefined) {
           args['hookIdx'] = String(hookIdx);
         }
+        const name = hookIdx === undefined ? 'ReactLynx::setState' : 'ReactLynx::hooks::setState';
+        // Preact folds componentWillMount updates into the current render.
+        // Keep the mark without linking it to a future diff. Suspense uses null.
+        if (component[PARENT_DOM] === undefined) {
+          profileMark(name, { args });
+          return;
+        }
         const flowId = component[sFlowID] ?? profileFlowId();
-        profileMark(hookIdx === undefined ? 'ReactLynx::setState' : 'ReactLynx::hooks::setState', { flowId, args });
+        profileMark(name, { flowId, args });
         component[sFlowID] = flowId;
       } catch {
         // A profiling failure must not interrupt Preact's update or scheduling.

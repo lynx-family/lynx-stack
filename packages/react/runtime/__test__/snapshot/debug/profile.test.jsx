@@ -197,7 +197,7 @@ describe('profile', () => {
     expect(lynx.performance.profileStart).toBeCalledWith(`ReactLynx::diff::Clazz`, {});
   });
 
-  test('applies componentWillMount state without starting an update flow', () => {
+  test('marks setState in componentWillMount without starting an update flow', () => {
     const rendered = [];
     class Counter extends Component {
       componentWillMount() {
@@ -213,7 +213,9 @@ describe('profile', () => {
     render(<Counter />, scratch);
     expect(rendered).toEqual([1]);
     expect(lynx.performance.profileFlowId).not.toHaveBeenCalled();
-    expect(lynx.performance.profileMark).not.toHaveBeenCalledWith('ReactLynx::setState', expect.anything());
+    expect(lynx.performance.profileMark.mock.calls).toStrictEqual([
+      ['ReactLynx::setState', { args: { componentName: 'Counter' } }],
+    ]);
   });
 
   test('retries the same child without a stale flow ID after a failed mount', () => {
@@ -242,6 +244,9 @@ describe('profile', () => {
 
     render(<Boundary />, scratch);
     expect(failedChild).toBeDefined();
+    expect(lynx.performance.profileMark).toHaveBeenCalledWith('ReactLynx::setState', {
+      args: { componentName: 'Child' },
+    });
     lynx.performance.profileStart.mockClear();
     lynx.performance.profileEnd.mockClear();
     process();
