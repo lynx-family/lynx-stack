@@ -234,8 +234,8 @@ describe('alog', () => {
           ]
         },
         "patchOptions": {
-          "isHydration": true,
           "reloadVersion": 0,
+          "isHydration": true,
           "pipelineOptions": {
             "pipelineID": "pipelineID",
             "needTimestamps": true,
@@ -495,8 +495,8 @@ describe('alog', () => {
           ]
         },
         "patchOptions": {
-          "isHydration": true,
           "reloadVersion": 0,
+          "isHydration": true,
           "pipelineOptions": {
             "pipelineID": "pipelineID",
             "needTimestamps": true,

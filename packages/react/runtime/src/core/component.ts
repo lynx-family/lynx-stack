@@ -7,7 +7,7 @@
 import { Component } from 'preact';
 
 import { globalCommitContext } from './commit-context.js';
-import { PerfSpecificKey } from './performance.js';
+import { PerfSpecificKey, type TimingDocument } from './performance.js';
 import { NEXT_STATE, PARENT_DOM } from '../shared/render-constants.js';
 
 interface ReactAppInstance {
@@ -145,7 +145,7 @@ function installComponentCompat(): void {
       this[NEXT_STATE][PerfSpecificKey] = '';
       // Preact assigns the parent DOM after componentWillMount.
       if (!this[PARENT_DOM]) return;
-      const { timing } = this[PARENT_DOM]!.ownerDocument;
+      const { timing } = this[PARENT_DOM]!.ownerDocument as TimingDocument;
       if (timing) {
         globalCommitContext.flushOptions.__lynx_timing_flag = timingFlag;
         timing.markTimingLegacy('updateSetStateTrigger', timingFlag);

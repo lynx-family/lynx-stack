@@ -31,13 +31,13 @@ export function installPatchProfileHooks(profileMark: typeof lynx.performance.pr
   options[DIFF2] = (vnode: ProfileVNode, oldVNode) => {
     // Suspense can temporarily detach the old component.
     const parent = oldVNode[COMPONENT]?.[PARENT_DOM];
-    if (parent) capture(vnode, parent.ownerDocument);
+    if (parent) capture(vnode, parent.ownerDocument as ProfileRoot);
     oldDiff2?.(vnode, oldVNode);
   };
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const oldRender = options[RENDER];
   options[RENDER] = (vnode: ProfileVNode) => {
-    if (!vnode[sample]) capture(vnode, vnode[COMPONENT]![PARENT_DOM]!.ownerDocument);
+    if (!vnode[sample]) capture(vnode, vnode[COMPONENT]![PARENT_DOM]!.ownerDocument as ProfileRoot);
     oldRender?.(vnode);
   };
   // eslint-disable-next-line @typescript-eslint/unbound-method

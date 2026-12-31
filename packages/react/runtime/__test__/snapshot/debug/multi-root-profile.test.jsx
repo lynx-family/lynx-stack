@@ -3,11 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 import { Component, options, render } from 'preact';
 import { expect, it, vi } from 'vitest';
-import {
-  globalPatchOptions,
-  removeCommitHookForTesting,
-  replaceCommitHook,
-} from '../../../src/snapshot/lifecycle/patch/commit';
+import { removeCommitHookForTesting, replaceCommitHook } from '../../../src/snapshot/lifecycle/patch/commit';
 import {
   createBackgroundSnapshotRoot,
   hydrateBackgroundSnapshotRoot,
@@ -37,6 +33,7 @@ it('measures the rendered root patch while the page is hydrated or still waiting
   try {
     render(<Counter />, root);
     hydrateBackgroundSnapshotRoot(root, { id: -100, type: 'root' });
+    expect(dispatchPatch.mock.calls[0][0].patchOptions).not.toHaveProperty('flowIds');
     let count = 0;
     const markers = () =>
       lynx.performance.profileMark.mock.calls.filter(([name, opts]) =>
@@ -61,11 +58,12 @@ it('measures the rendered root patch while the page is hydrated or still waiting
       expect(markers()).toEqual([]);
       expect(dispatchPatch).toHaveBeenCalledTimes(1);
       expect(dispatchPatch.mock.calls[0][0].patchOptions.flowIds).toHaveLength(1);
-      expect(globalPatchOptions.flowIds).toBeUndefined();
+      expect(root.ownerDocument.flowIds).toBeUndefined();
       lynx.performance.profileMark.mockClear();
       counter.forceUpdate();
       await waitSchedule();
       expect(markers().length).toBeGreaterThan(0);
+      expect(dispatchPatch.mock.calls[1][0].patchOptions).not.toHaveProperty('flowIds');
     }
   } finally {
     render(null, root);
@@ -73,6 +71,46 @@ it('measures the rendered root patch while the page is hydrated or still waiting
     for (const key of Object.keys(options)) delete options[key];
     Object.assign(options, previous);
     Component.prototype.setState = previousSetState;
+    globalEnvManager.resetEnv();
+  }
+});
+
+it('keeps flow IDs with the updating root when another root commits during render', async () => {
+  globalEnvManager.resetEnv();
+  globalEnvManager.switchToBackground();
+  replaceCommitHook();
+  const sendA = vi.fn();
+  const sendB = vi.fn();
+  const a = createBackgroundSnapshotRoot({ dispatchPatch: sendA });
+  const b = createBackgroundSnapshotRoot({ dispatchPatch: sendB });
+  let counter;
+  class Counter extends Component {
+    state = { count: 0 };
+    render() {
+      counter = this;
+      if (this.state.count === 1) render(<view id='nested' />, b);
+      return <view id={String(this.state.count)} />;
+    }
+  }
+
+  try {
+    render(<Counter />, a);
+    render(<view id='initial' />, b);
+    hydrateBackgroundSnapshotRoot(a, { id: -100, type: 'root' });
+    hydrateBackgroundSnapshotRoot(b, { id: -101, type: 'root' });
+    sendA.mockClear();
+    sendB.mockClear();
+
+    counter.setState({ count: 1 });
+    await waitSchedule();
+
+    expect(sendB).toHaveBeenCalledBefore(sendA);
+    expect(sendB.mock.calls[0][0].patchOptions).not.toHaveProperty('flowIds');
+    expect(sendA.mock.calls[0][0].patchOptions.flowIds).toHaveLength(1);
+  } finally {
+    render(null, a);
+    render(null, b);
+    removeCommitHookForTesting();
     globalEnvManager.resetEnv();
   }
 });

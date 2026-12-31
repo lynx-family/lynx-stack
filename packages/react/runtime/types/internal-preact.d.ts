@@ -3,8 +3,11 @@
 // LICENSE file in the root directory of this source tree.
 import 'preact';
 
-import type { BackgroundElementTemplateRoot } from '../src/element-template/background/instance.js';
-import type { BackgroundSnapshotRoot } from '../src/snapshot/snapshot/backgroundSnapshot.js';
+import type { BackgroundElementTemplateInstance } from '../src/element-template/background/instance.js';
+import type { BackgroundSnapshotInstance } from '../src/snapshot/snapshot/backgroundSnapshot.js';
+import type { SnapshotInstance } from '../src/snapshot/snapshot/snapshot.js';
+
+type LynxDOM = SnapshotInstance | BackgroundSnapshotInstance | BackgroundElementTemplateInstance;
 
 declare module 'preact' {
   interface Options {
@@ -45,6 +48,8 @@ declare module 'preact' {
   }
 
   interface VNode {
+    /** _dom */
+    __e?: LynxDOM | null;
     /** _component */
     __c?: Component | null;
     /** _original */
@@ -59,7 +64,7 @@ declare module 'preact' {
 
   interface Component<P = {}, S = {}> {
     /** _parentDom */
-    __P?: { readonly ownerDocument: BackgroundSnapshotRoot | BackgroundElementTemplateRoot } | null;
+    __P?: Pick<LynxDOM, 'ownerDocument'> | null;
     /** _vnode */
     __v?: VNode<P> | null;
     /** _renderCallbacks */

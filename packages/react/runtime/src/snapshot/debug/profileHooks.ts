@@ -7,6 +7,7 @@ import type { ComponentClass, VNode } from 'preact';
 import type { TraceOption } from '@lynx-js/types';
 
 import { installPatchProfileHooks } from '../../core/debug/patchProfile.js';
+import { getVNodeOwnerDocument } from '../../core/vnode-owner-document.js';
 import {
   BITS,
   COMMIT,
@@ -22,7 +23,7 @@ import {
   VNODE,
 } from '../../shared/render-constants.js';
 import { getDisplayName } from '../../shared/utils.js';
-import { globalPatchOptions } from '../lifecycle/patch/commit.js';
+import type { BackgroundSnapshotRoot } from '../snapshot/backgroundSnapshot.js';
 
 export function initProfileHook(): void {
   // early-exit if required profiling APIs are unavailable
@@ -107,8 +108,10 @@ export function initProfileHook(): void {
             const flowId = c[sFlowID];
             delete c[sFlowID];
             if (flowId) {
-              globalPatchOptions.flowIds ??= [];
-              globalPatchOptions.flowIds.push(flowId);
+              // DIFF2 runs before Preact assigns the new VNode's component.
+              const root = getVNodeOwnerDocument<BackgroundSnapshotRoot>(oldVNode);
+              root.flowIds ??= [];
+              root.flowIds.push(flowId);
               profileOptions.flowId = flowId;
             }
           }
@@ -160,14 +163,8 @@ export function initProfileHook(): void {
       // eslint-disable-next-line @typescript-eslint/unbound-method
       const oldCommit = options[COMMIT];
       options[COMMIT] = (vnode, commitQueue) => {
-        profileStart('ReactLynx::commit', {
-          ...globalPatchOptions.flowIds
-            ? {
-              flowId: globalPatchOptions.flowIds[0],
-              flowIds: globalPatchOptions.flowIds,
-            }
-            : {},
-        });
+        const { flowIds } = getVNodeOwnerDocument<BackgroundSnapshotRoot>(vnode);
+        profileStart('ReactLynx::commit', flowIds ? { flowId: flowIds[0], flowIds } : {});
         oldCommit?.(vnode, commitQueue);
         profileEnd();
       };

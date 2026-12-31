@@ -75,7 +75,7 @@ function Portal(this: PortalThis, props: PortalProps): ComponentChildren {
     }
     const fakeRoot: FakeRoot = {
       nodeType: 1,
-      ownerDocument: (_this[PARENT_DOM]! as unknown as BackgroundSnapshotInstance).ownerDocument,
+      ownerDocument: _this[PARENT_DOM]!.ownerDocument as BackgroundSnapshotRoot,
       parentNode: container,
       childNodes: [],
       [CHILDREN]: { [MASK]: root![MASK] },
