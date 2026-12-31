@@ -85,18 +85,30 @@ describe('element-template initProfileHook', () => {
     expect(enqueueMarks()).toStrictEqual([
       ['ReactLynx::enqueueRender', {
         flowId: 666,
-        args: {
-          componentName: 'MountCounter',
-          'current state keys': '["count"]',
-          'next state keys': '["count"]',
-          'changed (shallow diff) state keys': '["count"]',
-        },
+        args: { componentName: 'MountCounter' },
       }],
     ]);
 
     expect(lynx.performance.profileFlowId).toHaveBeenCalledTimes(1);
     expect(lynx.performance.profileStart).toHaveBeenCalledWith('ReactLynx::diff::MountCounter', { flowId: 666 });
     expect(lynx.performance.profileStart).toHaveBeenCalledWith('ReactLynx::commit', { flowId: 666, flowIds: [666] });
+  });
+
+  it('does not read state properties to trace a queued update', () => {
+    const ref = createRef<StatefulCounter>();
+    root.render(<StatefulCounter ref={ref} />);
+    // Preact skips this getter when cloning state. A shallow diff would read it.
+    const readCount = vi.fn(() => 0);
+    Object.defineProperty(ref.current!.state, 'count', { enumerable: false, get: readCount });
+
+    ref.current!.setState({ count: 1 });
+    process();
+    expect(readCount).not.toHaveBeenCalled();
+    expect(ref.current!.state.count).toBe(1);
+    expect(lynx.performance.profileMark).toHaveBeenCalledWith('ReactLynx::enqueueRender', {
+      args: { componentName: 'StatefulCounter' },
+      flowId: 666,
+    });
   });
 
   it('traces the first Hook update when the component has no class state', () => {

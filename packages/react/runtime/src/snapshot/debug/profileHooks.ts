@@ -8,17 +8,7 @@ import type { TraceOption } from '@lynx-js/types';
 
 import { installPatchProfileHooks } from '../../core/debug/patchProfile.js';
 import { installUpdateProfileHooks } from '../../core/debug/updateProfile.js';
-import {
-  COMMIT,
-  COMPONENT,
-  DIFF2,
-  DIFFED,
-  HOOKS,
-  LIST,
-  NEXT_VALUE,
-  RENDER,
-  VNODE,
-} from '../../shared/render-constants.js';
+import { COMMIT, COMPONENT, DIFF2, DIFFED, HOOKS, LIST, NEXT_VALUE, RENDER } from '../../shared/render-constants.js';
 import { getDisplayName } from '../../shared/utils.js';
 import { globalPatchOptions } from '../lifecycle/patch/commit.js';
 
@@ -43,10 +33,7 @@ export function initProfileHook(): void {
   const profileFlowId = p.profileFlowId.bind(p);
 
   const updates = typeof __BACKGROUND__ !== 'undefined' && __BACKGROUND__
-    ? installUpdateProfileHooks(profileMark, profileFlowId, component => {
-      const type = component[VNODE]!.type;
-      return { componentName: typeof type === 'function' ? getDisplayName(type as ComponentClass) : 'Unknown' };
-    })
+    ? installUpdateProfileHooks(profileMark, profileFlowId)
     : undefined;
 
   // Connect queued updates to their diff, commit and patch traces.

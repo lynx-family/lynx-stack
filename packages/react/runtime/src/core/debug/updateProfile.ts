@@ -3,9 +3,10 @@
 // LICENSE file in the root directory of this source tree.
 
 import { options } from 'preact';
-import type { Component, VNode } from 'preact';
+import type { Component, ComponentClass, VNode } from 'preact';
 
-import { BITS, CATCH_ERROR, COMPONENT, COMPONENT_DIRTY, ENQUEUE_RENDER } from '../../shared/render-constants.js';
+import { BITS, CATCH_ERROR, COMPONENT, COMPONENT_DIRTY, ENQUEUE_RENDER, VNODE } from '../../shared/render-constants.js';
+import { getDisplayName } from '../../shared/utils.js';
 
 interface UpdateProfile {
   markUpdate: (component: Component, hookIdx: number) => void;
@@ -16,14 +17,16 @@ interface UpdateProfile {
 export function installUpdateProfileHooks(
   profileMark: typeof lynx.performance.profileMark,
   profileFlowId: typeof lynx.performance.profileFlowId,
-  buildArgs: (component: Component) => Record<string, string>,
 ): UpdateProfile {
   const sFlowID = Symbol('FLOW_ID');
   type ProfiledComponent = Component & { [sFlowID]?: number };
 
   function markUpdate(component: ProfiledComponent, hookIdx?: number): void {
     try {
-      const args = buildArgs(component);
+      const type = component[VNODE]!.type;
+      const args: Record<string, string> = {
+        componentName: typeof type === 'function' ? getDisplayName(type as ComponentClass) : 'Unknown',
+      };
       if (hookIdx !== undefined) args['hookIdx'] = String(hookIdx);
       const name = hookIdx === undefined ? 'ReactLynx::enqueueRender' : 'ReactLynx::hooks::setState';
       const flowId = component[sFlowID] ?? profileFlowId();
