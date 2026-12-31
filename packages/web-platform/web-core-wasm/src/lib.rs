@@ -21,7 +21,7 @@
 //! `engine` is the engine over a `web_core_engine` document; `bundle` decodes the
 //! sections of a `.web.bundle`; `realm` is what the main-thread
 //! script realm's host members need beyond the document (the card's function
-//! bodies and boot text, the document claim, the open dispatch);
+//! bodies and boot text, the open dispatch);
 //! `binding` exposes them to the engine's program and is compiled only for
 //! wasm32, so everything else builds and tests natively.
 

@@ -351,22 +351,6 @@ export function createHost(
     cardHost.post({ type: 'sourceMapRelease', release });
   }
 
-  function createDocument(
-    defaultDisplayLinear: boolean,
-    defaultOverflowVisible: boolean,
-    enableCssSelector: boolean,
-    enableJSDataProcessor: boolean,
-    enableCssInheritance: boolean,
-  ): void {
-    engine().createDocument(
-      defaultDisplayLinear,
-      defaultOverflowVisible,
-      enableCssSelector,
-      enableJSDataProcessor,
-      enableCssInheritance,
-    );
-  }
-
   function createPage(): number {
     return engine().createPage();
   }
@@ -755,7 +739,6 @@ export function createHost(
     childIndex,
     clearInterval,
     clearTimeout,
-    createDocument,
     createElement,
     createPage,
     createPlaceholders,

@@ -55,7 +55,6 @@ export class Engine {
     childNodeIds(node_id: number): Float64Array;
     collectDocumentEvents(): boolean;
     connectedElementId(node_id: number): string | undefined;
-    createDocument(default_display_linear: boolean, default_overflow_visible: boolean, enable_css_selector: boolean, enable_js_data_processor: boolean, enable_css_inheritance: boolean): number;
     createElement(tag: string): number;
     createInspectorSheet(css: string): number;
     createPage(): number;
@@ -154,7 +153,6 @@ export interface InitOutput {
     readonly engine_childNodeIds: (a: number, b: number) => [number, number, number, number];
     readonly engine_collectDocumentEvents: (a: number) => number;
     readonly engine_connectedElementId: (a: number, b: number) => [number, number, number, number];
-    readonly engine_createDocument: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
     readonly engine_createElement: (a: number, b: number, c: number) => number;
     readonly engine_createInspectorSheet: (a: number, b: number, c: number) => [number, number, number];
     readonly engine_createPage: (a: number) => number;

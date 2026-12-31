@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 
 //! The realm's state over real bundles and real documents: the sources and
-//! boot text of a compiled fixture, the document claim, and dispatches
+//! boot text of a compiled fixture, and dispatches
 //! driven the way the engine's program drives them, with a stand-in realm that
 //! answers each call, and which `tap` a `longpress` takes the place of.
 
@@ -235,37 +235,6 @@ fn a_container_answers_its_own_sheet_once_and_the_sections_it_covers_as_mounted(
     .expect("the container installs");
   assert_eq!(sheet, None, "a sheet without rules is not mounted");
   assert!(!mounted(&sources, &plain, "whole"));
-}
-
-#[test]
-fn the_document_is_claimed_once_with_the_bundles_configuration() {
-  let engine = engine();
-  let mut realm = Realm::default();
-  let other = PageConfig {
-    enable_css_selector: !engine.page_config().enable_css_selector,
-    ..engine.page_config()
-  };
-  assert!(
-    realm
-      .create_document(engine.document(), engine.page_config(), other)
-      .is_err()
-  );
-  let root = realm
-    .create_document(
-      engine.document(),
-      engine.page_config(),
-      engine.page_config(),
-    )
-    .unwrap();
-  assert_eq!(root, engine.document().root_node().id());
-  assert_eq!(
-    realm.create_document(
-      engine.document(),
-      engine.page_config(),
-      engine.page_config()
-    ),
-    Err("the realm already created its document".to_owned())
-  );
 }
 
 struct Tree {

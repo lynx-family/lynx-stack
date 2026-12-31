@@ -13,9 +13,6 @@
 //! that native tests reach:
 //!
 //! - the card's function bodies and its boot text (`sources.rs`);
-//! - whether the realm has created its document: the engine builds the document for the bundle's
-//!   page configuration when it loads the bundle, and `createDocument` claims it once, refusing a
-//!   configuration that differs from the bundle's and a second call;
 //! - the open dispatch (`dispatch.rs`);
 //! - the named style sheets a URL names (`sources.rs`).
 //!
@@ -28,16 +25,12 @@ mod sources;
 #[cfg(test)]
 mod tests;
 
-use web_core_engine::link::{Document, NodeId};
-use web_core_engine::lynx::page::PageConfig;
-
 pub(crate) use self::dispatch::{Dispatches, Event, LONG_PRESS, Payload};
 pub(crate) use self::sources::{CardSources, Screen, StyleSheetAt};
 
 #[derive(Debug, Default)]
 pub(crate) struct Realm {
   sources: Option<CardSources>,
-  document_created: bool,
   dispatches: Dispatches,
 }
 
@@ -53,24 +46,6 @@ impl Realm {
 
   pub(crate) const fn sources_mut(&mut self) -> Option<&mut CardSources> {
     self.sources.as_mut()
-  }
-
-  pub(crate) fn create_document(
-    &mut self,
-    document: &Document,
-    loaded: PageConfig,
-    asked: PageConfig,
-  ) -> Result<NodeId, String> {
-    if self.document_created {
-      return Err("the realm already created its document".to_owned());
-    }
-    if loaded != asked {
-      return Err(
-        "createDocument was given a page configuration other than the bundle's".to_owned(),
-      );
-    }
-    self.document_created = true;
-    Ok(document.root_node().id())
   }
 
   pub(crate) const fn dispatches(&mut self) -> &mut Dispatches {

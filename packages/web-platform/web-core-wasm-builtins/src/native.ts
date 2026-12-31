@@ -37,23 +37,6 @@ export interface ElementAnimation {
  * instead of being validated.
  */
 export interface WebCoreWasmNative {
-  /**
-   * Builds the realm's one document out of the five page switches, in
-   * `PageConfig`'s order, and the view's own resources, which never reach
-   * this realm: its metrics, its fonts and its style pool.
-   *
-   * It never waits. The view's author stylesheets are not mounted here: the
-   * first `flushElementTree` mounts them, in the order the view listed them.
-   * A switch that is not a boolean, and a realm that already has a document,
-   * both throw.
-   */
-  createDocument(
-    defaultDisplayLinear: boolean,
-    defaultOverflowVisible: boolean,
-    enableCssSelector: boolean,
-    enableJSDataProcessor: boolean,
-    enableCssInheritance: boolean,
-  ): void;
   /** Returns the `NodeId` of the document's permanent `page`. */
   createPage(): number;
   /** Creates a detached element and returns its `NodeId`. */

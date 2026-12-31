@@ -44,7 +44,7 @@ fn a_bundle_mounts_its_sheet_and_hands_back_its_scripts() {
       .custom_sections
       .is_some_and(|sections| sections.is_object())
   );
-  assert_eq!(loaded.page_config, page.engine.page_config());
+  assert_eq!(loaded.page_config, page.engine.config);
 
   let root = ROOT;
   let view = page.el(root, "view", "");
@@ -62,15 +62,14 @@ fn a_bundle_mounts_its_sheet_and_hands_back_its_scripts() {
 #[test]
 fn a_document_a_bundle_replaces_leaves_its_measurer_and_its_host_font() {
   let mut page = Page::clipping("");
-  let started = page.engine.page_config();
+  let started = page.engine.config;
   page.engine.set_host_font_family(r#""Page \"One\"", serif"#);
   page
     .engine
     .load_bundle(&fixtures::sections("basic-class-selector"))
     .expect("decodes");
   assert_ne!(
-    started.default_overflow_visible,
-    page.engine.page_config().default_overflow_visible,
+    started.default_overflow_visible, page.engine.config.default_overflow_visible,
     "the bundle's configuration selects another sheet"
   );
   let text = page.el(ROOT, "text", "font-size: 10px; position: absolute");

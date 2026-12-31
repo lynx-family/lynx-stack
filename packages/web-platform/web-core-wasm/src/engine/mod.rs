@@ -303,11 +303,6 @@ impl Engine {
       .changed_box(&mut self.document, target, host)
   }
 
-  #[must_use]
-  pub(crate) const fn page_config(&self) -> PageConfig {
-    self.config
-  }
-
   pub(crate) fn set_viewport(&mut self, viewport: Viewport) {
     if viewport == self.viewport {
       return;

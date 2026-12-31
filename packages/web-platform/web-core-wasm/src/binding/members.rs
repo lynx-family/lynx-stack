@@ -18,7 +18,6 @@
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::{JsError, wasm_bindgen};
 use web_core_engine::link::{MethodCall, Node, NodeId};
-use web_core_engine::lynx::page::PageConfig;
 use web_core_engine::lynx::page::element::{
   append_elements, attribute_names_record, child_element_ids, computed_style_record,
   create_placeholders, create_raw_text, drop_element, name_value_pairs, node_ids_bytes,
@@ -73,33 +72,6 @@ impl Engine {
         .map(std::borrow::Cow::into_owned)
         .unwrap_or_default()
     }))
-  }
-
-  #[wasm_bindgen(js_name = createDocument)]
-  #[expect(
-    clippy::fn_params_excessive_bools,
-    reason = "the five page switches, as the member takes them"
-  )]
-  pub fn create_document(
-    &mut self,
-    default_display_linear: bool,
-    default_overflow_visible: bool,
-    enable_css_selector: bool,
-    enable_js_data_processor: bool,
-    enable_css_inheritance: bool,
-  ) -> Result<f64, JsError> {
-    let asked = PageConfig {
-      default_display_linear,
-      default_overflow_visible,
-      enable_css_selector,
-      enable_js_data_processor,
-      enable_css_inheritance,
-    };
-    let loaded = self.inner.page_config();
-    let root = self
-      .realm
-      .create_document(self.inner.document(), loaded, asked);
-    host(root).map(packed_node_id)
   }
 
   #[wasm_bindgen(js_name = createPage)]
