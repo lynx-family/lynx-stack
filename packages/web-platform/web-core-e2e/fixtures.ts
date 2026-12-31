@@ -13,6 +13,9 @@
 // context also names the runtime to the dev server
 // (`shell-project/webCoreWasmMiddleware.ts`) on every shell document a test
 // opens, in every frame and on every origin. The other projects get no route.
+// A test that cannot pass on web-core-wasm yet (`web-core-wasm-pending.ts`) is
+// skipped there with its reason. One that only lacks an expected image runs on
+// CI, where it writes the image and is expected to fail.
 //
 // The tags are written here a second time, because neither package exports its
 // tag to a program without a DOM: they are `ts/shared/lynx-view-tag.ts` of
@@ -23,6 +26,7 @@ import type { Page } from '@playwright/test';
 
 import { isWebCoreWasm } from './accepted-differences.js';
 import { RUNTIME_HEADER } from './shell-project/webCoreWasmMiddleware.js';
+import { pendingKey, WEB_CORE_WASM_PENDING } from './web-core-wasm-pending.js';
 
 export { dragAndHold, expect, swipe } from '@lynx-js/playwright-fixtures';
 export { isWebCoreWasm };
@@ -45,8 +49,23 @@ export interface RuntimeOptions {
 const isShellDocument = (url: URL) =>
   url.pathname === '/' || url.pathname === '/index.html';
 
-export const test = base.extend<RuntimeOptions>({
+export const test = base.extend<RuntimeOptions & { pending: void }>({
   runtime: ['web-core', { option: true }],
+  pending: [async ({ runtime }, use, info) => {
+    const pending = runtime === 'web-core-wasm'
+      ? WEB_CORE_WASM_PENDING.get(pendingKey(info.titlePath))
+      : undefined;
+    if (pending !== undefined) {
+      const { reason, observed } = pending;
+      const text = observed === undefined ? reason : `${reason}: ${observed}`;
+      if (reason === 'expected image not committed' && process.env['CI']) {
+        info.fail(true, text);
+      } else {
+        info.skip(true, text);
+      }
+    }
+    await use();
+  }, { auto: true }],
   context: async ({ context, runtime }, use) => {
     await context.addInitScript((tag) => {
       globalThis.lynxViewTag = tag;

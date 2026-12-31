@@ -1,0 +1,22 @@
+.box {
+  width: 200px;
+  height: 40px;
+  background-color: green;
+}
+
+.box:active {
+  background-color: red;
+}
+
+.box:hover {
+  opacity: 0.5;
+}
+
+.scroller {
+  width: 200px;
+  height: 80px;
+}
+
+.tall {
+  height: 400px;
+}
