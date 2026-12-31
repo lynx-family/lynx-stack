@@ -25,10 +25,10 @@
 // another value or event. Such an image stays web-core's, and its test is not run
 // (`web-core-wasm-pending.ts`).
 //
-// The expected images are Linux's. While one is missing, its test is on the
-// pending list: on CI it runs, writes the image and is expected to fail, and the
-// CI job uploads the image. To write one by hand after such a judgement, run
-// on Linux
+// The expected images are Linux's. A test whose image is missing writes it and
+// fails, and the CI job uploads what is below `web-core-wasm/`: the new image is
+// taken from that artifact and committed. To write one by hand after such a
+// judgement, run on Linux
 // `playwright test --project=web-core-wasm --update-snapshots -g '<test>$'`
 // and keep only what it wrote below `web-core-wasm/`: another image of the same
 // test is web-core's. A test on the pending list is taken off it first.

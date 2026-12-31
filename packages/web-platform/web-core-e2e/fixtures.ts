@@ -14,8 +14,7 @@
 // (`shell-project/webCoreWasmMiddleware.ts`) on every shell document a test
 // opens, in every frame and on every origin. The other projects get no route.
 // A test that cannot pass on web-core-wasm yet (`web-core-wasm-pending.ts`) is
-// skipped there with its reason. One that only lacks an expected image runs on
-// CI, where it writes the image and is expected to fail.
+// skipped there with its reason.
 //
 // The tags are written here a second time, because neither package exports its
 // tag to a program without a DOM: they are `ts/shared/lynx-view-tag.ts` of
@@ -58,11 +57,7 @@ export const test = base.extend<RuntimeOptions & { pending: void }>({
     if (pending !== undefined) {
       const { reason, observed } = pending;
       const text = observed === undefined ? reason : `${reason}: ${observed}`;
-      if (reason === 'expected image not committed' && process.env['CI']) {
-        info.fail(true, text);
-      } else {
-        info.skip(true, text);
-      }
+      info.skip(true, text);
     }
     await use();
   }, { auto: true }],

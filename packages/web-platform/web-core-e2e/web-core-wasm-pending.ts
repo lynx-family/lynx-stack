@@ -11,19 +11,12 @@
 //
 // - `background thread`: the test needs the card's background script, which is
 //   not run yet. It is skipped.
-// - `expected image not committed`: the test passes without its images. One of
-//   them is listed in `accepted-differences.ts`, and the image of this runtime
-//   is written on Linux and not committed yet. On CI the test runs, writes the
-//   missing images and is expected to fail; once they are committed it passes,
-//   which fails the run until the test is taken off the list. Elsewhere it is
-//   skipped.
 // - `not ruled`: this runtime differs from web-core, and it is not decided which
 //   of the two is right. The second string says what differs. It is skipped.
 
 export interface Pending {
   reason:
     | 'background thread'
-    | 'expected image not committed'
     | 'not ruled';
   observed?: string;
 }
@@ -212,44 +205,12 @@ const BACKGROUND_THREAD: readonly string[] = [
   'reactlynx.spec.ts › reactlynx3 tests › external-bundle › external-empty-first-screen',
 ];
 
-const EXPECTED_IMAGE_NOT_COMMITTED: readonly string[] = [
-  'reactlynx.spec.ts › reactlynx3 tests › elements › text › basic-element-text-baseline',
-  'reactlynx.spec.ts › reactlynx3 tests › elements › text › basic-element-text-linear-gradient-color',
-  'reactlynx.spec.ts › reactlynx3 tests › elements › text › basic-element-text-maxlength',
-  'reactlynx.spec.ts › reactlynx3 tests › elements › text › basic-element-text-maxline',
-  'reactlynx.spec.ts › reactlynx3 tests › elements › text › basic-element-text-nest-text',
-  'reactlynx.spec.ts › reactlynx3 tests › elements › text › basic-element-text-nest-view',
-  'reactlynx.spec.ts › reactlynx3 tests › elements › text › basic-element-text-tail-color-convert',
-  'reactlynx.spec.ts › reactlynx3 tests › elements › text › basic-element-text-text-selection › selection-true-boolean-flatten-false',
-  'reactlynx.spec.ts › reactlynx3 tests › elements › text › basic-element-text-word-break',
-  'reactlynx.spec.ts › reactlynx3 tests › elements › x-swiper › basic-element-x-swiper-mode-carry',
-  'reactlynx.spec.ts › reactlynx3 tests › elements › x-textarea › basic-element-x-textarea-maxlength',
-  'reactlynx.spec.ts › reactlynx3 tests › elements › x-textarea › basic-element-x-textarea-placeholder-font-size',
-  'reactlynx.spec.ts › reactlynx3 tests › elements › x-viewpager-ng › basic-element-x-viewpager-ng-select-index',
-  'reactlynx.spec.ts › reactlynx3 tests › flex layout › basic-flex-column-container-main-axis-justify-content-start-end-with-direction-rtl',
-  'reactlynx.spec.ts › reactlynx3 tests › flex layout › basic-flex-row-container-main-axis-justify-content-start-end-with-direction-rtl',
-  'reactlynx.spec.ts › reactlynx3 tests › linear layout › basic-linear-column-container-items-layout-gravity',
-  'reactlynx.spec.ts › reactlynx3 tests › linear layout › basic-linear-column-container-main-axis-graverty-center',
-  'reactlynx.spec.ts › reactlynx3 tests › linear layout › basic-linear-column-container-main-axis-graverty-start-end-with-direction-rtl',
-  'reactlynx.spec.ts › reactlynx3 tests › linear layout › basic-linear-column-container-main-axis-graverty-top-bottom-with-direction-rtl',
-  'reactlynx.spec.ts › reactlynx3 tests › linear layout › basic-linear-column-cross-gravity',
-  'reactlynx.spec.ts › reactlynx3 tests › linear layout › basic-linear-graverty-space-between',
-  'reactlynx.spec.ts › reactlynx3 tests › linear layout › basic-linear-row-container-items-layout-gravity',
-  'reactlynx.spec.ts › reactlynx3 tests › linear layout › basic-linear-row-container-main-axis-graverty-center',
-  'reactlynx.spec.ts › reactlynx3 tests › linear layout › basic-linear-row-container-main-axis-graverty-right-left-with-direction-rtl',
-  'reactlynx.spec.ts › reactlynx3 tests › linear layout › basic-linear-row-container-main-axis-graverty-start-end-with-direction-rtl',
-  'reactlynx.spec.ts › reactlynx3 tests › linear layout › basic-linear-row-cross-gravity',
-];
-
 const NOT_RULED: readonly (readonly [key: string, observed: string])[] = [];
 
 /** Every entry as it is listed, so that a key listed twice is here twice. */
 export const PENDING_ENTRIES: readonly (readonly [string, Pending])[] = [
   ...BACKGROUND_THREAD.map((key) =>
     [key, { reason: 'background thread' }] as const
-  ),
-  ...EXPECTED_IMAGE_NOT_COMMITTED.map((key) =>
-    [key, { reason: 'expected image not committed' }] as const
   ),
   ...NOT_RULED.map(([key, observed]) =>
     [key, { reason: 'not ruled', observed }] as const
