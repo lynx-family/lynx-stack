@@ -17,6 +17,7 @@ import {
   HOOKS,
   LIST,
   NEXT_VALUE,
+  PARENT_DOM,
   RENDER,
   VNODE,
 } from '../../shared/render-constants.js';
@@ -43,15 +44,18 @@ export function initProfileHook(): void {
   const profileMark = p.profileMark.bind(p);
   const profileFlowId = p.profileFlowId.bind(p);
 
-  // for each setState call, we will add a profiling trace and
-  // attach a flowId to the component instance.
-  // This allows us to trace the flow of its diffing, committing and patching.
+  // Connect setState updates to their diff, commit and patch traces.
   {
     const sFlowID = Symbol('FLOW_ID');
     type PatchedComponent = Component & { [sFlowID]?: number };
 
     function markSetState(component: PatchedComponent, hookIdx?: number): void {
       try {
+        // Preact folds componentWillMount updates into the first render.
+        // Suspense can set the parent DOM of a mounted component to null.
+        if (component[PARENT_DOM] === undefined) {
+          return;
+        }
         const type = component[VNODE]!.type;
         if (
           hookIdx === undefined
