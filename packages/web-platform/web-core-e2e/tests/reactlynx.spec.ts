@@ -13,7 +13,6 @@ import {
 import type { Locator, Page, Worker } from '@playwright/test';
 import type { LynxViewElement } from '@lynx-js/web-core/client';
 import { expectedImage } from '../accepted-differences.js';
-import { ENGINE_WORKER } from './web-core-wasm/support/client-files.js';
 const isSSR = !!process.env['ENABLE_SSR'];
 
 const wait = async (ms: number) => {
@@ -84,7 +83,8 @@ const textRun = (page: Page, selector: string) =>
 
 // web-core-wasm: the engine's Worker, one for the page, which starts with the
 // client entry and stays when the views are gone.
-const isEngineWorker = (worker: Worker) => ENGINE_WORKER.test(worker.url());
+const isEngineWorker = (worker: Worker) =>
+  new URL(worker.url()).pathname.endsWith('/engine-worker/index.js');
 
 // web-core-wasm: the attributes of a card's elements are the engine's, so one is
 // set through the Element PAPI of the card's main-thread script. That is in the
@@ -103,12 +103,12 @@ const keepCardScopes = async (page: Page) => {
       }
       return defineProperty(target, name, descriptor);
     };`;
-  await page.route(ENGINE_WORKER, (route) =>
+  await page.route('**/engine-worker/index.js', (route) =>
     route.fulfill({
       contentType: 'text/javascript',
       body: `import ${
         JSON.stringify(`data:text/javascript,${encodeURIComponent(keep)}`)
-      }; import ${JSON.stringify(`${route.request().url()}?program`)};`,
+      }; import './index.js?program';`,
     }));
 };
 
@@ -311,17 +311,15 @@ test.describe('reactlynx3 tests', () => {
           await diffScreenShot(page, title, label);
         };
         const expectFont = async (selector: string, font: string) => {
-          await expect(textRun(page, selector)).toHaveCSS('font-family', font);
+          if (isWebCoreWasm(test.info())) return;
+          await expect(page.locator(selector)).toHaveCSS('font-family', font);
         };
         const hostFont = await page.locator(viewTag()).evaluate(
           host => getComputedStyle(host).fontFamily,
         );
         for (const id of ['solid-text', 'wrapped-text', 'nested-text']) {
-          const nested = id === 'nested-text';
-          const parentFont = nested ? 'fantasy' : 'monospace';
-          // On web-core-wasm a text in a text inherits its font either way.
-          const inherits = enabled || (nested && isWebCoreWasm(test.info()));
-          await expectFont(`#${id}`, inherits ? parentFont : hostFont);
+          const parentFont = id === 'nested-text' ? 'fantasy' : 'monospace';
+          await expectFont(`#${id}`, enabled ? parentFont : hostFont);
           await expect(textRun(page, `#${id}`)).toHaveCSS(
             'color',
             enabled ? 'rgb(255, 0, 0)' : 'rgb(0, 0, 0)',

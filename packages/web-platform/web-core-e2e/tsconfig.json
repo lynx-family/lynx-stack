@@ -4,25 +4,14 @@
     "composite": true,
     "lib": ["DOM", "ESNext"],
     "isolatedDeclarations": false,
-    // The tests of `web-core-wasm` name modules by their `.ts` files.
-    "allowImportingTsExtensions": true,
-    "emitDeclarationOnly": true,
   },
   "include": [
     "./tests/**/*.ts",
     "./shell-project/**/*.ts",
     "./accepted-differences.ts",
     "./fixtures.ts",
-    "./web-core-wasm-pending.ts",
-    // The writer of UI ops, for the specs of the applier.
-    "../web-core-wasm/tests/support/encoder.ts",
-    // What a test sees in the engine's Worker, for `support/engine-tap.ts`.
-    "../web-core-wasm/tests/support/worker-tap.ts",
-    // What a card reads at its start, also run in Node by that package.
-    "../web-core-wasm/tests/support/start-names.ts",
   ],
   "references": [
     { "path": "../web-core" },
-    { "path": "../web-core-wasm/tsconfig.page.json" },
   ],
 }
