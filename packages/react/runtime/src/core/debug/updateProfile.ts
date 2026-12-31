@@ -3,13 +3,23 @@
 // LICENSE file in the root directory of this source tree.
 
 import { options } from 'preact';
-import type { Component, ComponentClass, VNode } from 'preact';
+import type { Component, ComponentClass, HookState, VNode } from 'preact';
 
-import { BITS, CATCH_ERROR, COMPONENT, COMPONENT_DIRTY, ENQUEUE_RENDER, VNODE } from '../../shared/render-constants.js';
+import {
+  BITS,
+  CATCH_ERROR,
+  COMPONENT,
+  COMPONENT_DIRTY,
+  ENQUEUE_RENDER,
+  HOOKS,
+  LIST,
+  NEXT_VALUE,
+  VNODE,
+} from '../../shared/render-constants.js';
 import { getDisplayName } from '../../shared/utils.js';
 
 interface UpdateProfile {
-  markUpdate: (component: Component, hookIdx: number) => void;
+  onDiffed: (vnode: VNode) => void;
   takeFlowId: (component: Component) => number | undefined;
   clearConsumedFlow: (vnode: VNode) => void;
 }
@@ -33,8 +43,7 @@ export function installUpdateProfileHooks(
       profileMark(name, { flowId, args });
       component[sFlowID] = flowId;
     } catch {
-      // Preact has queued the component but has yet to schedule the flush.
-      // A profiling failure must not interrupt scheduling.
+      // Profiling must not interrupt a Hook dispatch or prevent Preact from scheduling a flush.
     }
   }
 
@@ -51,11 +60,37 @@ export function installUpdateProfileHooks(
     if (component && !(component[BITS] & COMPONENT_DIRTY)) takeFlowId(component);
   }
 
+  function trackHook(hook: HookState, hookIdx: number): void {
+    // Only stateful Hooks dispatch updates. Keep their original positions in the Hook list.
+    if (!hook[COMPONENT] || Object.prototype.hasOwnProperty.call(hook, 'internalNextValue')) return;
+    hook['internalNextValue'] = hook[NEXT_VALUE];
+    Object.defineProperty(hook, NEXT_VALUE, {
+      configurable: true,
+      get: () => hook['internalNextValue'],
+      set(value) {
+        hook['internalNextValue'] = value;
+        // Preact writes a tuple on dispatch and clears it with undefined before rendering.
+        if (Array.isArray(value)) {
+          const component = hook[COMPONENT] as Component | undefined;
+          if (component) markUpdate(component, hookIdx);
+        }
+      },
+    });
+  }
+
+  function onDiffed(vnode: VNode): void {
+    clearConsumedFlow(vnode);
+    const hooks = vnode[COMPONENT]?.[HOOKS];
+    const list = hooks && hooks[LIST];
+    if (!list) return;
+    for (let i = 0; i < list.length; i++) trackHook(list[i]!, i);
+  }
+
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const oldEnqueueRender = options[ENQUEUE_RENDER];
   options[ENQUEUE_RENDER] = (component: ProfiledComponent) => {
     oldEnqueueRender?.call(options, component);
-    // Snapshot records the Hook index before Preact enqueues the component.
+    // A Hook dispatch already marked this update before Preact enqueued the component.
     if (component[sFlowID] === undefined) markUpdate(component);
   };
 
@@ -75,5 +110,5 @@ export function installUpdateProfileHooks(
     oldUnmount?.call(options, vnode);
   };
 
-  return { markUpdate, takeFlowId, clearConsumedFlow };
+  return { onDiffed, takeFlowId, clearConsumedFlow };
 }

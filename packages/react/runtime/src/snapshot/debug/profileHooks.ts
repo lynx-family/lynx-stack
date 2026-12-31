@@ -2,13 +2,13 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 import { options } from 'preact';
-import type { Component, ComponentClass, VNode } from 'preact';
+import type { ComponentClass, VNode } from 'preact';
 
 import type { TraceOption } from '@lynx-js/types';
 
 import { installPatchProfileHooks } from '../../core/debug/patchProfile.js';
 import { installUpdateProfileHooks } from '../../core/debug/updateProfile.js';
-import { COMMIT, COMPONENT, DIFF2, DIFFED, HOOKS, LIST, NEXT_VALUE, RENDER } from '../../shared/render-constants.js';
+import { COMMIT, COMPONENT, DIFF2, DIFFED, RENDER } from '../../shared/render-constants.js';
 import { getDisplayName } from '../../shared/utils.js';
 import { globalPatchOptions } from '../lifecycle/patch/commit.js';
 
@@ -70,33 +70,8 @@ export function initProfileHook(): void {
     // eslint-disable-next-line @typescript-eslint/unbound-method
     const oldDiffed = options[DIFFED];
     options[DIFFED] = vnode => {
-      if (updates) {
-        updates.clearConsumedFlow(vnode);
-        const hooks = vnode[COMPONENT]?.[HOOKS];
-        const hookList = hooks?.[LIST];
-
-        if (Array.isArray(hookList)) {
-          hookList.forEach((hookState, hookIdx: number) => {
-            hookState['internalNextValue'] = hookState[NEXT_VALUE];
-            // define a setter for __N to track the next value of the hook
-            Object.defineProperty(hookState, NEXT_VALUE, {
-              get: () => hookState['internalNextValue'],
-              set: (value) => {
-                hookState['internalNextValue'] = value;
-                if (Array.isArray(value)) {
-                  const component = hookState[COMPONENT] as Component | undefined;
-                  if (component) {
-                    updates.markUpdate(component, hookIdx);
-                  }
-                }
-              },
-              configurable: true,
-            });
-          });
-        }
-      }
-
       if (typeof vnode.type === 'function') {
+        if (updates) updates.onDiffed(vnode);
         profileEnd(); // for options[DIFF2]
       }
       oldDiffed?.(vnode);

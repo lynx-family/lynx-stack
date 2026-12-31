@@ -82,7 +82,7 @@ export function initProfileHook(): void {
     const oldDiffed = options[DIFFED];
     options[DIFFED] = vnode => {
       if (typeof vnode.type === 'function') {
-        if (updates) updates.clearConsumedFlow(vnode);
+        if (updates) updates.onDiffed(vnode);
         profileEnd(); // for options[DIFF2]
       }
       oldDiffed?.(vnode);

@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Component, createRef, process, render } from 'preact';
 import type { ContainerNode } from 'preact';
-import { useState } from 'preact/hooks';
+import { useReducer, useRef, useState } from 'preact/hooks';
 import { BackgroundElementTemplateRoot } from '../../../src/element-template/background/instance.js';
 
 import { root } from '../../../src/element-template/index.js';
@@ -56,6 +56,12 @@ describe('element-template initProfileHook', () => {
     expect(lynx.performance.profileStart).toHaveBeenCalledWith('ReactLynx::diff::Clazz', {});
   });
 
+  function updateMarks() {
+    return vi.mocked(lynx.performance.profileMark).mock.calls.filter(([name]) =>
+      name === 'ReactLynx::hooks::setState' || name === 'ReactLynx::enqueueRender'
+    );
+  }
+
   class StatefulCounter extends Component<object, { count: number }> {
     override state = { count: 0 };
     override render() {
@@ -63,7 +69,7 @@ describe('element-template initProfileHook', () => {
     }
   }
 
-  it('skips mount updates and marks only the first setState in a batch', () => {
+  it('skips mount updates and marks each batch of class updates once', () => {
     class MountCounter extends StatefulCounter {
       override componentWillMount() {
         this.setState({ count: 1 });
@@ -74,24 +80,24 @@ describe('element-template initProfileHook', () => {
     root.render(<MountCounter ref={ref} />);
     expect(ref.current!.state.count).toBe(1);
     expect(lynx.performance.profileFlowId).not.toHaveBeenCalled();
-    const enqueueMarks = () =>
-      vi.mocked(lynx.performance.profileMark).mock.calls.filter(([name]) => name === 'ReactLynx::enqueueRender');
-    expect(enqueueMarks()).toHaveLength(0);
+    expect(updateMarks()).toHaveLength(0);
 
     ref.current!.setState({ count: 2 });
     ref.current!.setState({ count: 3 });
     process();
     expect(ref.current!.state.count).toBe(3);
-    expect(enqueueMarks()).toStrictEqual([
-      ['ReactLynx::enqueueRender', {
-        flowId: 666,
-        args: { componentName: 'MountCounter' },
-      }],
-    ]);
-
     expect(lynx.performance.profileFlowId).toHaveBeenCalledTimes(1);
     expect(lynx.performance.profileStart).toHaveBeenCalledWith('ReactLynx::diff::MountCounter', { flowId: 666 });
     expect(lynx.performance.profileStart).toHaveBeenCalledWith('ReactLynx::commit', { flowId: 666, flowIds: [666] });
+
+    vi.mocked(lynx.performance.profileFlowId).mockReturnValueOnce(667);
+    ref.current!.setState({ count: 4 });
+    process();
+    expect(updateMarks()).toStrictEqual([
+      ['ReactLynx::enqueueRender', { flowId: 666, args: { componentName: 'MountCounter' } }],
+      ['ReactLynx::enqueueRender', { flowId: 667, args: { componentName: 'MountCounter' } }],
+    ]);
+    expect(lynx.performance.profileStart).toHaveBeenCalledWith('ReactLynx::diff::MountCounter', { flowId: 667 });
   });
 
   it('does not read state properties to trace a queued update', () => {
@@ -111,22 +117,68 @@ describe('element-template initProfileHook', () => {
     });
   });
 
-  it('traces the first Hook update when the component has no class state', () => {
-    let update!: () => void;
+  it('traces each stateful Hook at its original index and shares a flow per batch', () => {
+    let setCount!: (count: number) => void;
+    let increment!: () => void;
+    const rendered: number[][] = [];
     function App() {
-      const [, setValue] = useState(0);
-      update = () => setValue(1);
+      const [count, set] = useState(0);
+      useRef(null);
+      const [value, dispatch] = useReducer((previous: number, delta: number) => previous + delta, 0);
+      setCount = set;
+      increment = () => dispatch(1);
+      rendered.push([count, value]);
       return null;
     }
 
     root.render(<App />);
-    update();
+    vi.mocked(lynx.performance.profileFlowId).mockReturnValueOnce(701).mockReturnValueOnce(702);
+
+    setCount(1);
+    increment();
+    expect(updateMarks()).toStrictEqual([
+      ['ReactLynx::hooks::setState', { flowId: 701, args: { componentName: 'App', hookIdx: '0' } }],
+      ['ReactLynx::hooks::setState', { flowId: 701, args: { componentName: 'App', hookIdx: '2' } }],
+    ]);
+    expect(lynx.performance.profileFlowId).toHaveBeenCalledTimes(1);
     process();
-    expect(lynx.performance.profileMark).toHaveBeenCalledWith('ReactLynx::enqueueRender', {
-      args: { componentName: 'App' },
-      flowId: 666,
+    expect(rendered).toEqual([[0, 0], [1, 1]]);
+    expect(lynx.performance.profileStart).toHaveBeenCalledWith('ReactLynx::diff::App', { flowId: 701 });
+    expect(lynx.performance.profileStart).toHaveBeenCalledWith('ReactLynx::commit', { flowId: 701, flowIds: [701] });
+
+    vi.mocked(lynx.performance.profileMark).mockClear();
+    setCount(1);
+    increment();
+    expect(updateMarks()).toStrictEqual([
+      ['ReactLynx::hooks::setState', { flowId: 702, args: { componentName: 'App', hookIdx: '2' } }],
+    ]);
+    process();
+    expect(rendered).toEqual([[0, 0], [1, 1], [1, 2]]);
+    expect(lynx.performance.profileStart).toHaveBeenCalledWith('ReactLynx::diff::App', { flowId: 702 });
+  });
+
+  it('uses the enqueue mark if the first Hook mark fails', () => {
+    let update!: (value: number) => void;
+    function App() {
+      const [, setValue] = useState(0);
+      update = setValue;
+      return null;
+    }
+
+    root.render(<App />);
+    vi.mocked(lynx.performance.profileFlowId).mockReturnValueOnce(701).mockReturnValueOnce(702);
+    vi.mocked(lynx.performance.profileMark).mockImplementationOnce(() => {
+      throw new Error('profiling failed');
     });
-    expect(lynx.performance.profileStart).toHaveBeenCalledWith('ReactLynx::diff::App', { flowId: 666 });
+    update(1);
+    update(2);
+    expect(updateMarks()).toStrictEqual([
+      ['ReactLynx::hooks::setState', { flowId: 701, args: { componentName: 'App', hookIdx: '0' } }],
+      ['ReactLynx::enqueueRender', { flowId: 702, args: { componentName: 'App' } }],
+      ['ReactLynx::hooks::setState', { flowId: 702, args: { componentName: 'App', hookIdx: '0' } }],
+    ]);
+    process();
+    expect(lynx.performance.profileStart).toHaveBeenCalledWith('ReactLynx::diff::App', { flowId: 702 });
   });
 
   it('tracks one flow from forceUpdate through commit after repeated profile setup', () => {
