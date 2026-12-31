@@ -3,8 +3,8 @@
 // LICENSE file in the root directory of this source tree.
 //
 // The host of a card's realm, as the built-ins call it. The runtime that uses
-// this package (`@lynx-js/web-core-wasm`) makes it. Its error texts and the
-// boot text name it `web-core-wasm-internal:host`.
+// this package (`@lynx-js/web-core-wasm`) makes it. Its error texts name it
+// `web-core-wasm-internal:host`.
 
 /** One keyframe: its `offset` and `easing` where the card gave them, and its properties. */
 export type AnimationKeyframe = Record<string, string | number>;
