@@ -2,30 +2,28 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-//! The events a dispatch has open in the realm, one per nesting level.
+//! The event dispatch the realm has open. There is at most one: the engine's
+//! program begins each in an entry of its own into the realm, and nothing a
+//! listener calls begins another.
 //!
 //! The module never calls JavaScript (every call goes from JavaScript into
-//! wasm and returns), so the engine's program drives each dispatch: it begins one, asks for the next call's arguments, calls the
-//! realm's `__WebCoreWasmDispatchEvent` with them, and hands back whether the
-//! propagation was stopped.
-//! Between two of those wasm calls the realm runs listeners, which call host
-//! members, so nothing here borrows the document across a call: every
-//! method takes it as an argument, as `web_core_engine::lynx::page::dispatch::DispatchRun`
-//! is written to be driven.
+//! wasm and returns), so the engine's program drives each dispatch: it begins
+//! one, asks for the next call's arguments, calls the realm's
+//! `__WebCoreWasmDispatchEvent` with them, and hands back whether the
+//! propagation was stopped. Between two of those wasm calls the realm runs
+//! listeners, which call host members, so nothing here borrows the document
+//! across a call: every method takes it as an argument, as
+//! `web_core_engine::lynx::page::dispatch::DispatchRun` is written to be driven.
 //!
 //! A `DispatchRun` borrows the `DispatchPlan` it was started from, and the
 //! plan borrows the event's name and detail. All of them live as long as the
-//! dispatch, across many calls into the module, so each open dispatch keeps
+//! dispatch, across many calls into the module, so the open dispatch keeps
 //! them together in `self_cell` cells, each the owner of the next: the event,
-//! the facts read from it, the plan, the run. A listener that dispatches an
-//! event of its own opens a second entry above the first; its depth is the
-//! entry's index, which is the nesting level `element-papi.ts` keeps its
-//! events under.
+//! the facts read from it, the plan, the run.
 //!
-//! An event's payload is an `EventDetail` (an input event the
-//! main thread reported), the realm's own synthetic event, an event a
-//! component queued (`Components::dispatch_of` gives its target, name and
-//! fields), or a value only JavaScript reads (the entries of an exposure
+//! An event's payload is an `EventDetail` (an input event the main thread
+//! reported), an event a component queued (`Components::dispatch_of` gives its
+//! target, name and fields), or a value only JavaScript reads (the entries of an exposure
 //! event). The last is planned as `DispatchDetail::Cloned` with `undefined`
 //! in the value's place: the module holds no JavaScript value, so the binding
 //! puts the value there in each call that opens the event.
@@ -57,7 +55,6 @@ pub(crate) enum Payload {
   Routed(EventDetail),
   Fields(EventDetail, [(&'static str, HostArgument<'static>); 4]),
   Cloned,
-  Dispatched,
 }
 
 #[derive(Debug)]
@@ -65,7 +62,6 @@ pub(crate) struct Event {
   pub(crate) target: NodeId,
   pub(crate) name: Box<str>,
   pub(crate) bubbles: bool,
-  pub(crate) composed: bool,
   pub(crate) timestamp: f64,
   pub(crate) detail: Payload,
 }
@@ -89,7 +85,6 @@ struct Facts<'a> {
 enum Detail<'a> {
   Routed(&'a EventDetail, Vec<(&'static str, HostArgument<'a>)>),
   Cloned,
-  Dispatched,
 }
 
 impl<'a> Facts<'a> {
@@ -100,14 +95,13 @@ impl<'a> Facts<'a> {
           target: event.target,
           name: &event.name,
           bubbles: event.bubbles,
-          composed: event.composed,
+          composed: true,
           timestamp: event.timestamp,
         },
         detail: match &event.detail {
           Payload::Routed(detail) => Detail::Routed(detail, Vec::new()),
           Payload::Fields(detail, fields) => Detail::Routed(detail, fields.to_vec()),
           Payload::Cloned => Detail::Cloned,
-          Payload::Dispatched => Detail::Dispatched,
         },
       }),
       Source::Component { event, timestamp } => {
@@ -175,12 +169,12 @@ struct Entry {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct DispatchStack {
-  open: Vec<Entry>,
+pub(crate) struct Dispatches {
+  open: Option<Entry>,
   long_press_heard: bool,
 }
 
-impl DispatchStack {
+impl Dispatches {
   pub(crate) fn admits_press(
     &mut self,
     name: &str,
@@ -207,7 +201,6 @@ impl DispatchStack {
   }
 
   fn open(&mut self, document: &LynxDocument, source: Source) -> bool {
-    let depth = u32::try_from(self.open.len()).unwrap_or(u32::MAX);
     let long_press = matches!(
       &source,
       Source::Event(Event { name, detail: Payload::Routed(EventDetail::Press { .. }), .. })
@@ -223,7 +216,6 @@ impl DispatchStack {
       let detail = match &facts.detail {
         Detail::Routed(detail, extras) => DispatchDetail::Routed { detail, extras },
         Detail::Cloned => DispatchDetail::Cloned,
-        Detail::Dispatched => DispatchDetail::Dispatched,
       };
       Ok::<_, ()>(PlanParts { plan, detail })
     }) else {
@@ -232,13 +224,13 @@ impl DispatchStack {
     let cell = OpenDispatch::new(plan, |plan| {
       let parts = plan.borrow_dependent();
       Open {
-        run: parts.plan.start(document, depth, parts.detail),
+        run: parts.plan.start(document, parts.detail),
         pending: None,
         posted: false,
         finished: false,
       }
     });
-    self.open.push(Entry { cell, long_press });
+    self.open = Some(Entry { cell, long_press });
     true
   }
 
@@ -247,7 +239,7 @@ impl DispatchStack {
     document: &mut LynxDocument,
     write: impl FnOnce(&[HostArgument<'_>]) -> R,
   ) -> Option<R> {
-    let entry = self.open.last_mut()?;
+    let entry = self.open.as_mut()?;
     let heard = &mut self.long_press_heard;
     let long_press = entry.long_press;
     entry.cell.with_dependent_mut(|_, open| {
@@ -267,7 +259,7 @@ impl DispatchStack {
   }
 
   pub(crate) fn answer(&mut self, stopped: bool) {
-    let Some(entry) = self.open.last_mut() else {
+    let Some(entry) = &mut self.open else {
       return;
     };
     entry.cell.with_dependent_mut(|_, open| {
@@ -281,12 +273,12 @@ impl DispatchStack {
   }
 
   pub(crate) fn end(&mut self) {
-    self.open.pop();
+    self.open = None;
   }
 
   #[cfg(test)]
   #[must_use]
-  pub(crate) fn depth(&self) -> usize {
-    self.open.len()
+  pub(crate) const fn is_open(&self) -> bool {
+    self.open.is_some()
   }
 }

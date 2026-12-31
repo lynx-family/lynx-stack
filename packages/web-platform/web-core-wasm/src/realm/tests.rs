@@ -294,7 +294,6 @@ fn tap(target: NodeId) -> Event {
     target,
     name: Box::from("tap"),
     bubbles: true,
-    composed: true,
     timestamp: 5.0,
     detail: Payload::Routed(EventDetail::Press {
       position: Point2D::new(10.0, 20.0),
@@ -357,7 +356,7 @@ fn an_unheard_event_opens_nothing() {
     ..tap(tree.inner)
   };
   assert!(!realm.dispatches().begin(tree.engine.document(), event));
-  assert_eq!(realm.dispatches().depth(), 0);
+  assert!(!realm.dispatches().is_open());
   let _ = tree.outer;
 }
 
@@ -378,7 +377,7 @@ fn a_tap_calls_the_realm_once_with_its_point() {
     [12.0, 10.0, 20.0, 40.0, 60.0, 40.0, 560.0].map(Value::Number),
     "the point from the view, the viewport and the document: {call:?}"
   );
-  assert_eq!(realm.dispatches().depth(), 0);
+  assert!(!realm.dispatches().is_open());
 }
 
 fn long_press(target: NodeId) -> Event {
@@ -457,53 +456,29 @@ fn a_press_that_scrolled_makes_no_tap_and_no_long_press() {
 }
 
 #[test]
-fn a_long_press_the_card_dispatches_leaves_the_tap() {
-  let mut tree = tree();
-  let (_, document) = tree.engine.components_and_document();
-  document.add_listener(tree.inner, LONG_PRESS, ListenerKinds::from_bits(1));
-  let mut realm = Realm::default();
-  let event = Event {
-    detail: Payload::Dispatched,
-    ..long_press(tree.inner)
-  };
-  assert!(realm.dispatches().begin(document, event));
-  drain(document, &mut realm, false);
-  assert!(realm.dispatches().admits_press("tap", true, false));
-}
-
-#[test]
-fn a_listener_may_dispatch_while_its_event_is_open() {
-  let mut tree = tree();
-  let (_, document) = tree.engine.components_and_document();
-  for node in [tree.outer, tree.inner] {
-    document.add_listener(node, "tap", ListenerKinds::from_bits(1));
+fn a_stop_ends_the_walk_and_the_event_is_still_closed() {
+  for (stopped, steps_after) in [(false, 1.0), (true, 0.0)] {
+    let mut tree = tree();
+    let (_, document) = tree.engine.components_and_document();
+    let swiper = document.create_element("x-swiper");
+    let item = document.create_element("x-swiper-item");
+    document.append_child(tree.inner, swiper);
+    document.append_child(swiper, item);
+    for node in [tree.outer, item] {
+      document.add_listener(node, "touchstart", ListenerKinds::from_bits(1));
+    }
+    let mut realm = Realm::default();
+    let event = Event {
+      name: Box::from("touchstart"),
+      ..tap(item)
+    };
+    assert!(realm.dispatches().begin(document, event));
+    let calls = drain(document, &mut realm, stopped);
+    let modes: Vec<u32> = calls.iter().map(|call| mode(call)).collect();
+    assert_eq!(modes, [DISPATCH_BEGIN, DISPATCH_END], "{calls:?}");
+    assert_eq!(calls[1][5], Value::Number(steps_after), "{calls:?}");
+    assert!(!realm.dispatches().is_open());
   }
-  document.add_listener(tree.outer, "custom", ListenerKinds::from_bits(1));
-  let mut realm = Realm::default();
-  assert!(realm.dispatches().begin(document, tap(tree.inner)));
-  let first = realm
-    .dispatches()
-    .next_call(document, values)
-    .expect("the inner listener's segment");
-  assert_eq!(mode(&first) & DISPATCH_BEGIN, DISPATCH_BEGIN);
-  let nested = Event {
-    target: tree.inner,
-    name: Box::from("custom"),
-    bubbles: true,
-    composed: false,
-    timestamp: 6.0,
-    detail: Payload::Dispatched,
-  };
-  assert!(realm.dispatches().begin(document, nested));
-  let calls = drain(document, &mut realm, false);
-  assert!(calls.iter().all(|call| mode(call) >> 3 == 1), "{calls:?}");
-  assert_eq!(realm.dispatches().depth(), 1);
-  realm.dispatches().answer(true);
-  let rest = drain(document, &mut realm, false);
-  assert!(
-    rest.iter().all(|call| mode(call) & DISPATCH_BEGIN == 0),
-    "the stopped event is not opened again: {rest:?}"
-  );
 }
 
 #[test]
@@ -519,7 +494,6 @@ fn a_component_event_hands_its_detail_over_and_stays_at_its_target() {
     target: tree.inner,
     name: Box::from("layoutchange"),
     bubbles: false,
-    composed: true,
     timestamp: 7.0,
     detail: Payload::Cloned,
   };
@@ -551,7 +525,6 @@ fn a_key_event_reaches_a_global_listener_anywhere() {
     target: page,
     name: Box::from("keydown"),
     bubbles: true,
-    composed: true,
     timestamp: 8.0,
     detail: Payload::Routed(EventDetail::Key {
       key: Arc::from("a"),

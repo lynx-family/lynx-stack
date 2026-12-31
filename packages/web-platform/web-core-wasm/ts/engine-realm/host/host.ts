@@ -120,7 +120,7 @@ export function createHost(
     }
   }
 
-  /** Makes every call of the dispatch the engine has open on top, then closes it. */
+  /** Makes every call of the dispatch the engine has open, then closes it. */
   function runDispatch(): void {
     const wasm = engine();
     try {

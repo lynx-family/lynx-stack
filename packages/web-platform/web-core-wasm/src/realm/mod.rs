@@ -16,7 +16,7 @@
 //! - whether the realm has created its document: the engine builds the document for the bundle's
 //!   page configuration when it loads the bundle, and `createDocument` claims it once, refusing a
 //!   configuration that differs from the bundle's and a second call;
-//! - the open dispatches (`dispatch.rs`);
+//! - the open dispatch (`dispatch.rs`);
 //! - the named style sheets a URL names (`sources.rs`).
 //!
 //! There is one realm, so every listener registration and every dispatch
@@ -31,14 +31,14 @@ mod tests;
 use web_core_engine::link::{Document, NodeId};
 use web_core_engine::lynx::page::PageConfig;
 
-pub(crate) use self::dispatch::{DispatchStack, Event, LONG_PRESS, Payload};
+pub(crate) use self::dispatch::{Dispatches, Event, LONG_PRESS, Payload};
 pub(crate) use self::sources::{CardSources, Screen, StyleSheetAt};
 
 #[derive(Debug, Default)]
 pub(crate) struct Realm {
   sources: Option<CardSources>,
   document_created: bool,
-  dispatches: DispatchStack,
+  dispatches: Dispatches,
 }
 
 impl Realm {
@@ -73,7 +73,7 @@ impl Realm {
     Ok(document.root_node().id())
   }
 
-  pub(crate) const fn dispatches(&mut self) -> &mut DispatchStack {
+  pub(crate) const fn dispatches(&mut self) -> &mut Dispatches {
     &mut self.dispatches
   }
 }

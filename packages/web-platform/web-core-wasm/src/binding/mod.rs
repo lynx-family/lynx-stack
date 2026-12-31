@@ -56,7 +56,7 @@ use crate::realm::{CardSources, Realm, Screen, StyleSheetAt};
 pub struct Engine {
   inner: Inner,
   realm: Realm,
-  details: Vec<Option<wasm_bindgen::JsValue>>,
+  detail: Option<wasm_bindgen::JsValue>,
   document_events: VecDeque<DocumentEvent>,
 }
 
@@ -81,7 +81,7 @@ impl Engine {
         Rc::new(fonts),
       ),
       realm: Realm::default(),
-      details: Vec::new(),
+      detail: None,
       document_events: VecDeque::new(),
     }
   }

@@ -592,7 +592,7 @@ engine dispatches the message as any other, unless the node has left the page.
 Both messages carry the facts `press`: the point from the `<lynx-view-exp>`, from the
 browser's viewport and from its document. The message of the `click` that ends a
 press a `longpress` was posted for has `afterLongPress`. The engine keeps whether a
-listener on the path heard the last `longpress` (`DispatchStack::admits_press`), and
+listener on the path heard the last `longpress` (`Dispatches::admits_press`), and
 dispatches no `tap` when both hold. Both messages have the number of their
 press (`press`), as `pressScrolled` does ("Scrolling"). The Worker keeps the
 number of the last press that scrolled something or stopped it, one for all

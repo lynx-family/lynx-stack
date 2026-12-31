@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 
 //! The steps of an event dispatch, for the engine's program to drive
-//! (`crate::realm::DispatchStack`): begin one, take each call's arguments,
+//! (`crate::realm::Dispatches`): begin one, take each call's arguments,
 //! hand back what the realm's `__WebCoreWasmDispatchEvent` answered, end it.
 //!
 //! A routed event is one the main thread reported on a drawn node, with the
@@ -17,8 +17,7 @@
 //! `detail` as a JavaScript value that Rust never reads: the dispatch is
 //! planned with a placeholder, and this module puts the value into each call
 //! that opens the event, the last argument of a call whose mode has
-//! `DISPATCH_BEGIN`. `details` keeps one entry per open dispatch, beside the
-//! realm's stack.
+//! `DISPATCH_BEGIN`. `detail` keeps that value for the open dispatch.
 //!
 //! An exposure event (`uiappear`, `uidisappear`) carries no payload:
 //! `element-papi.ts` reads the exposure attributes off the target. A node the
@@ -44,17 +43,13 @@
 //! before the event's dispatch and the second after it,
 //! and neither depends on whether anything hears the event.
 //!
-//! A synthetic event is the realm's own `__DispatchEvent`, through the
-//! `dispatchEvent` host member, on a node number, which this one realm walks
-//! as the event it left pending.
-//!
 //! The arguments are `web_core_engine::lynx::page::dispatch`'s encoding, converted value by
 //! value into a JavaScript array.
 
 use std::sync::Arc;
 
 use wasm_bindgen::JsValue;
-use wasm_bindgen::prelude::{JsError, wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 use web_core_engine::link::event::{EventDetail, TouchPoint};
 use web_core_engine::link::input::{Modifiers, PointerKind};
 use web_core_engine::link::{
@@ -62,11 +57,10 @@ use web_core_engine::link::{
   Vector2D,
 };
 use web_core_engine::lynx::page::dispatch::DISPATCH_BEGIN;
-use web_core_engine::lynx::page::element::{parse_node_id_f64, validate_live_element};
 use web_core_engine::lynx::page::value::HostArgument;
 use web_core_engine::lynx::{ComponentEvent, Components, LAYOUT_CHANGE_EVENT};
 
-use super::{Engine, host};
+use super::Engine;
 use crate::engine::RunOffset;
 use crate::realm::{Event, LONG_PRESS, Payload};
 
@@ -133,13 +127,12 @@ impl Engine {
       target,
       name: Box::from(name),
       bubbles,
-      composed: true,
       timestamp,
       detail,
     };
     let begun = self.realm.dispatches().begin(self.inner.document(), event);
     if begun {
-      self.details.push(cloned);
+      self.detail = cloned;
     }
     begun
   }
@@ -148,14 +141,10 @@ impl Engine {
     if Components::reads_layout(self.inner.document(), &event) {
       self.inner.document_mut().layout();
     }
-    let begun = self
+    self
       .realm
       .dispatches()
-      .begin_component(self.inner.document(), event, timestamp);
-    if begun {
-      self.details.push(None);
-    }
-    begun
+      .begin_component(self.inner.document(), event, timestamp)
   }
 }
 
@@ -440,38 +429,6 @@ impl Engine {
     Some(connected && self.begin_at(node, name, true, timestamp, Payload::Routed(detail), None))
   }
 
-  #[wasm_bindgen(js_name = beginSyntheticEvent)]
-  pub fn begin_synthetic_event(
-    &mut self,
-    node_id: f64,
-    name: &str,
-    bubbles: bool,
-    composed: bool,
-    timestamp: f64,
-  ) -> Result<bool, JsError> {
-    const NAME: &str = "web-core-wasm-internal:host.dispatchEvent";
-    let target = host(parse_node_id_f64(NAME, node_id, 0))?;
-    if !timestamp.is_finite() {
-      return Err(JsError::new(&format!(
-        "{NAME} expects a finite number for argument 4"
-      )));
-    }
-    host(validate_live_element(self.inner.document(), NAME, target).map(|_| ()))?;
-    let event = Event {
-      target,
-      name: Box::from(name),
-      bubbles,
-      composed,
-      timestamp,
-      detail: Payload::Dispatched,
-    };
-    let begun = self.realm.dispatches().begin(self.inner.document(), event);
-    if begun {
-      self.details.push(None);
-    }
-    Ok(begun)
-  }
-
   #[wasm_bindgen(js_name = nextDispatchCall)]
   pub fn next_dispatch_call(&mut self) -> Option<Vec<JsValue>> {
     let document = self.inner.document_mut();
@@ -488,7 +445,7 @@ impl Engine {
       .and_then(JsValue::as_f64)
       .is_some_and(|mode| (mode as u32) & DISPATCH_BEGIN != 0);
     if opens
-      && let Some(Some(detail)) = self.details.last()
+      && let Some(detail) = &self.detail
       && let Some(last) = call.last_mut()
     {
       *last = detail.clone();
@@ -504,7 +461,7 @@ impl Engine {
   #[wasm_bindgen(js_name = endDispatch)]
   pub fn end_dispatch(&mut self) {
     self.realm.dispatches().end();
-    self.details.pop();
+    self.detail = None;
   }
 
   #[wasm_bindgen(js_name = adoptSelection)]

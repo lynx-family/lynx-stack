@@ -11,28 +11,26 @@
 //! ends a segment), then one more call when the realm still has a JavaScript
 //! event open or a `global-bindEvent` listener to run. Between two calls
 //! JavaScript runs, and its listeners call back into the host: they add and
-//! remove listeners, dispatch nested events and change the tree. So the run
-//! cannot hold the document across a call. A [`DispatchRun`] holds what lives
-//! across the calls (the steps, the walk, whether the realm has the event
-//! open), and borrows the document only inside
-//! [`DispatchRun::next_segment`] and [`DispatchRun::post_call`]; the runtime
-//! that owns the document drives it and makes the calls.
+//! remove listeners and change the tree. So the run cannot hold the document
+//! across a call. A [`DispatchRun`] holds what lives across the calls (the
+//! steps, the walk, whether the realm has the event open), and borrows the
+//! document only inside [`DispatchRun::next_segment`] and
+//! [`DispatchRun::post_call`]; the runtime that owns the document drives it
+//! and makes the calls.
 //!
 //! Each argument list starts with the mode: `DISPATCH_BEGIN` when the realm
 //! has no event open for this dispatch yet, `DISPATCH_END` when the call is
 //! its last (a segment folds the end in when nothing comes after it),
-//! `DISPATCH_GLOBAL` when the call also runs the realm's global listeners,
-//! and the nesting depth above those bits. The realm answers whether the
-//! propagation was stopped, which ends the walk; the call that ends the
-//! dispatch is still made then.
+//! `DISPATCH_GLOBAL` when the call also runs the realm's global listeners.
+//! The realm answers whether the propagation was stopped, which ends the walk;
+//! the call that ends the dispatch is still made then.
 //!
 //! The detail encoding gives each kind of `EventDetail` that a card's
 //! listener can hear a tag number and a fixed field order, which
 //! `element-papi.ts` reads in the same order. An event whose payload no rule
 //! in Rust reads (an exposure record) is `DispatchDetail::Cloned`: the last
 //! argument is `undefined`, and the binding puts the JavaScript value in its
-//! place. An event the realm dispatched itself is
-//! `DispatchDetail::Dispatched`: the realm holds its detail already.
+//! place.
 
 use std::borrow::Cow;
 
@@ -50,7 +48,6 @@ const DETAIL_EMPTY: f64 = 2.0;
 const DETAIL_EXPOSURE: f64 = 3.0;
 const DETAIL_KEY: f64 = 4.0;
 const DETAIL_CLONED: f64 = 8.0;
-const DETAIL_DISPATCHED: f64 = 9.0;
 const DETAIL_CONTENT_VISIBILITY: f64 = 10.0;
 const DETAIL_ANIMATION: f64 = 11.0;
 const DETAIL_PRESS: f64 = 12.0;
@@ -84,7 +81,6 @@ pub enum DispatchDetail<'a> {
     extras: Extras<'a>,
   },
   Cloned,
-  Dispatched,
 }
 
 #[must_use]
@@ -182,15 +178,10 @@ impl<'a> DispatchPlan<'a> {
   }
 
   #[must_use]
-  pub fn start<'p>(
-    &'p self,
-    document: &Document,
-    depth: u32,
-    detail: DispatchDetail<'p>,
-  ) -> DispatchRun<'p> {
+  pub fn start<'p>(&'p self, document: &Document, detail: DispatchDetail<'p>) -> DispatchRun<'p> {
     let heard = match detail {
       DispatchDetail::Routed { detail, .. } => detail,
-      DispatchDetail::Cloned | DispatchDetail::Dispatched => &EventDetail::None,
+      DispatchDetail::Cloned => &EventDetail::None,
     };
     let walk = document.event_walk(&self.steps, &self.registered, heard);
     DispatchRun {
@@ -199,7 +190,6 @@ impl<'a> DispatchPlan<'a> {
       registered: &self.registered,
       bubbles: self.bubbles,
       timestamp: self.timestamp,
-      depth,
       detail,
       walk,
       opened: false,
@@ -220,7 +210,6 @@ pub struct DispatchRun<'p> {
   registered: &'p str,
   bubbles: bool,
   timestamp: f64,
-  depth: u32,
   detail: DispatchDetail<'p>,
   walk: EventWalk<'p>,
   opened: bool,
@@ -248,7 +237,7 @@ impl<'p> DispatchRun<'p> {
     if !self.opened && !needs_global {
       return None;
     }
-    let mut mode = DISPATCH_END | (self.depth << 3);
+    let mut mode = DISPATCH_END;
     if !self.opened {
       mode |= DISPATCH_BEGIN;
     }
@@ -264,7 +253,7 @@ impl<'p> DispatchRun<'p> {
 
   fn encode_segment(&self, document: &Document, steps: &[HostStep]) -> Segment<'p> {
     let folds_end = self.walk.is_exhausted();
-    let mut mode = self.depth << 3;
+    let mut mode = 0;
     if !self.opened {
       mode |= DISPATCH_BEGIN;
     }
@@ -344,10 +333,6 @@ fn encode_segment_call<'a>(
         encode_extras(&[], &mut arguments);
         arguments.push(HostArgument::Number(DETAIL_CLONED));
         arguments.push(HostArgument::Undefined);
-      }
-      DispatchDetail::Dispatched => {
-        encode_extras(&[], &mut arguments);
-        arguments.push(HostArgument::Number(DETAIL_DISPATCHED));
       }
     }
   }
