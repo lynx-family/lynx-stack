@@ -14,7 +14,14 @@ import {
   parseLynxXMLResources,
   validateLynxXMLPage,
 } from '@lynx-js/lynx-xml/parser';
+import type { LynxXMLElementNode } from '@lynx-js/lynx-xml/parser';
 
+import {
+  DISALLOWED_PAGE_TAG_HINTS,
+  SVG_LEAF_HINT,
+  checkPageTree,
+} from './page-check.js';
+import { checkStyleBlock } from './style-check.js';
 import {
   BACKGROUND_WRAPPER_PARAMS,
   BACKGROUND_WRAPPER_PARAM_SET,
@@ -41,7 +48,14 @@ interface InlineScriptBlock {
   hasLynxRuntime: boolean;
 }
 
+interface InlineStyleBlock {
+  content: string;
+  contentStart: number;
+}
+
 interface ParsedEnvelope {
+  page?: LynxXMLElementNode | undefined;
+  inlineStyles: InlineStyleBlock[];
   mainScripts: InlineScriptBlock[];
   backgroundScripts: InlineScriptBlock[];
   mainHasRuntime: boolean;
@@ -244,7 +258,30 @@ function parseEnvelope(
   if (parsed.page !== undefined) {
     const pageCheck = validateLynxXMLPage(parsed.page);
     if (!pageCheck.success) {
-      return addEnvelopeError(pageCheck.offset, pageCheck.message);
+      const textInsideMatch =
+        /text content inside '<([^>]+)>' must be wrapped in '<text>'$/u.exec(
+          pageCheck.message,
+        );
+      const containerTag = textInsideMatch?.[1]?.toLowerCase();
+      if (containerTag === 'svg') {
+        const { line, column } = offsetToLineColumn(
+          lineStarts,
+          source.length,
+          pageCheck.offset,
+        );
+        issues.push({
+          line,
+          column,
+          code: 'page-error',
+          message: 'Lynx `<svg>` cannot contain inner text content.',
+          hint: SVG_LEAF_HINT,
+        });
+        return null;
+      }
+      const tagHint = containerTag === undefined
+        ? undefined
+        : DISALLOWED_PAGE_TAG_HINTS.get(containerTag);
+      return addEnvelopeError(pageCheck.offset, pageCheck.message, tagHint);
     }
   }
 
@@ -270,6 +307,7 @@ function parseEnvelope(
       hasRuntime: false,
     },
   };
+  const inlineStyles: InlineStyleBlock[] = [];
   let hasExternalMainScript = false;
   let firstWhitespaceClose:
     | { offset: number; tag: 'style' | 'script' }
@@ -280,14 +318,20 @@ function parseEnvelope(
     const location = parsed.resourceLocations[index]!;
 
     if (resource.kind === 'style') {
-      if (resource.src === undefined && firstWhitespaceClose === undefined) {
-        const match = WHITESPACE_CLOSING_STYLE.exec(resource.content);
-        if (match !== null) {
-          firstWhitespaceClose = {
-            offset: location.contentStart + match.index,
-            tag: 'style',
-          };
+      if (resource.src === undefined) {
+        if (firstWhitespaceClose === undefined) {
+          const match = WHITESPACE_CLOSING_STYLE.exec(resource.content);
+          if (match !== null) {
+            firstWhitespaceClose = {
+              offset: location.contentStart + match.index,
+              tag: 'style',
+            };
+          }
         }
+        inlineStyles.push({
+          content: resource.content,
+          contentStart: location.contentStart,
+        });
       }
       continue;
     }
@@ -353,6 +397,8 @@ function parseEnvelope(
   }
 
   return {
+    page: parsed.page,
+    inlineStyles,
     mainScripts: threads.main.blocks,
     backgroundScripts: threads.background.blocks,
     mainHasRuntime: threads.main.hasRuntime,
@@ -811,6 +857,17 @@ export function checkLynxmlSource(source: string): CheckResult {
   const envelope = parseEnvelope(source, lineStarts, issues);
 
   if (envelope !== null) {
+    for (const styleBlock of envelope.inlineStyles) {
+      checkStyleBlock(
+        styleBlock.content,
+        styleBlock.contentStart,
+        toLineColumn,
+        issues,
+      );
+    }
+    if (envelope.page !== undefined) {
+      checkPageTree(envelope.page, toLineColumn, issues);
+    }
     analyzeThreadScripts(
       envelope.mainScripts,
       envelope.mainHasRuntime,
@@ -846,6 +903,8 @@ function formatUsage(): string {
     '',
     'Statically validates build-free Lynx XML (.lynxml) artifacts:',
     '  - Document envelope and optional `<page>` markup (`<lynx engine-version="..." [config=\'...\']>`, `<page>`, `<style>`, `<script>`)',
+    '  - Inline `<style>` and `style="..."` CSS syntax, at-rules, and Lynx CSS property support (`@lynx-js/css-defines`)',
+    '  - `<page>` HTML/deprecated tags, CSS-only XML attributes, and Lynx `<svg>` leaf usage',
     '  - JavaScript classic-script syntax and BTS wrapper boundaries in `<script thread="main">` and `<script thread="background">`',
     '  - Type-driven Lynx API, Element PAPI, LynxRuntime, and thread-global validation (when `typescript` is available)',
   ].join('\n');

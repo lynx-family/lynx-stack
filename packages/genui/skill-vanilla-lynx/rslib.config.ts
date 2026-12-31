@@ -248,6 +248,28 @@ function emitBundledTypeEnv(): void {
   copyDtsTree(lynxRuntimeDist, resolve(typesOutDir, 'lynx-runtime'));
 }
 
+function loadLynxCssPropertyNames(): string[] {
+  const indexPath = localRequire.resolve(
+    '@lynx-js/css-defines/property_index.json',
+  );
+  const entries = JSON.parse(readFileSync(indexPath, 'utf8')) as Array<{
+    name?: string;
+  }>;
+  const names = entries
+    .map((entry) => entry.name)
+    .filter((name): name is string =>
+      typeof name === 'string' && name.length > 0
+    )
+    .map((name) => name.toLowerCase())
+    .sort();
+  if (names.length < 100) {
+    throw new Error(
+      `Expected Lynx CSS property definitions from @lynx-js/css-defines, found ${names.length}`,
+    );
+  }
+  return names;
+}
+
 const config: RslibConfig = defineConfig({
   lib: [
     {
@@ -257,6 +279,9 @@ const config: RslibConfig = defineConfig({
       source: {
         entry: {
           'check-lynxml': './src/check-lynxml.ts',
+        },
+        define: {
+          __LYNX_CSS_PROPERTIES__: JSON.stringify(loadLynxCssPropertyNames()),
         },
       },
       output: {

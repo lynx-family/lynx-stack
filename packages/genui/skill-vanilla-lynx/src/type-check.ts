@@ -13,6 +13,8 @@ export type ScriptThread = 'main' | 'background';
 
 export type IssueCode =
   | 'envelope-error'
+  | 'page-error'
+  | 'style-error'
   | 'syntax-error'
   | 'unsupported-syntax'
   | 'forbidden-api'

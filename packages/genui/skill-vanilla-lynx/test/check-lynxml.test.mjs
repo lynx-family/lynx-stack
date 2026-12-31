@@ -1975,3 +1975,346 @@ test('handles call-diagnostic attribution, unknown host payloads, shorthand/Comm
     ],
   );
 });
+
+test('validates <style> blocks and inline style attributes against @lynx-js/css-defines', () => {
+  const validCss = checkLynxmlSource(
+    [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<style src="https://example.com/theme.css"></style>',
+      '<style>',
+      '/* Valid Lynx CSS with custom props, url() semicolons, !important, and @keyframes */',
+      '.page {',
+      '  --brand: #173f35;',
+      '  display: flex;',
+      '  flex-direction: column;',
+      '  gap: 12px !important;',
+      '  background-image: url(data:image/png;base64,abc);',
+      '  pointer-events: auto;',
+      '  visibility: visible;',
+      '}',
+      '@keyframes fade-in {',
+      '  from { opacity: 0; }',
+      '  50% { opacity: 0.5; }',
+      '  to { opacity: 1; }',
+      '}',
+      '</style>',
+      '<page class="page"><text style="color: #111; font-size: 14px;">ok</text></page>',
+      '</lynx>',
+    ].join('\n'),
+  );
+  assert.deepEqual(validCss, { ok: true, issues: [] });
+
+  const invalidPropsAndAtRules = checkLynxmlSource(
+    [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<style>',
+      '@media (max-width: 400px) {',
+      '  .card { width: 100%; }',
+      '}',
+      '@import "https://example.com/a.css";',
+      '.summary {',
+      '  lines: 2;',
+      '  -webkit-line-clamp: 2;',
+      '  backdrop-filter: blur(8px);',
+      '  object-fit: cover;',
+      '}',
+      '@keyframes bad {',
+      '  from { text-transform: uppercase; }',
+      '}',
+      '</style>',
+      '<page><text style="lines: 3;">hi</text></page>',
+      '</lynx>',
+    ].join('\n'),
+  );
+  assert.equal(invalidPropsAndAtRules.ok, false);
+  assert.deepEqual(
+    invalidPropsAndAtRules.issues.map(({ line, column, code, message }) => ({
+      line,
+      column,
+      code,
+      message,
+    })),
+    [
+      {
+        line: 4,
+        column: 1,
+        code: 'style-error',
+        message: 'Unsupported CSS at-rule `@media` in `<style>`.',
+      },
+      {
+        line: 7,
+        column: 1,
+        code: 'style-error',
+        message: 'Unsupported CSS at-rule `@import` in `<style>`.',
+      },
+      {
+        line: 9,
+        column: 3,
+        code: 'style-error',
+        message: 'Unknown Lynx CSS property `lines` in `<style>`.',
+      },
+      {
+        line: 10,
+        column: 3,
+        code: 'style-error',
+        message: 'Unknown Lynx CSS property `-webkit-line-clamp` in `<style>`.',
+      },
+      {
+        line: 11,
+        column: 3,
+        code: 'style-error',
+        message: 'Unknown Lynx CSS property `backdrop-filter` in `<style>`.',
+      },
+      {
+        line: 12,
+        column: 3,
+        code: 'style-error',
+        message: 'Unknown Lynx CSS property `object-fit` in `<style>`.',
+      },
+      {
+        line: 15,
+        column: 10,
+        code: 'style-error',
+        message: 'Unknown Lynx CSS property `text-transform` in `<style>`.',
+      },
+      {
+        line: 18,
+        column: 13,
+        code: 'style-error',
+        message:
+          'Unknown Lynx CSS property `lines` in inline `style` attribute.',
+      },
+    ],
+  );
+  assert.match(invalidPropsAndAtRules.issues[2].hint ?? '', /text-maxline/);
+  assert.match(invalidPropsAndAtRules.issues[3].hint ?? '', /text-maxline/);
+  assert.match(invalidPropsAndAtRules.issues[5].hint ?? '', /mode/);
+
+  const malformedCss = checkLynxmlSource(
+    [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<style>',
+      '.parent {',
+      '  .nested { color: red; }',
+      '  color: ;',
+      '}',
+      '</style>',
+      '<page/>',
+      '</lynx>',
+    ].join('\n'),
+  );
+  assert.equal(malformedCss.ok, false);
+  assert.deepEqual(
+    malformedCss.issues.map(({ line, code }) => ({ line, code })),
+    [
+      { line: 5, code: 'style-error' },
+      { line: 6, code: 'style-error' },
+    ],
+  );
+});
+
+test('validates <page> HTML/deprecated tags, CSS-only XML attributes, and <svg> leaf usage', () => {
+  const validPage = checkLynxmlSource(
+    [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<style>.icon { width: 24px; height: 24px; }</style>',
+      '<page>',
+      '  <scroll-view scroll-orientation="vertical">',
+      '    <view>',
+      '      <text text-maxline="2">Hello</text>',
+      '      <image src="https://example.com/a.png" mode="aspectFill" />',
+      '      <svg class="icon" content="&lt;svg viewBox=&quot;0 0 24 24&quot;&gt;&lt;circle cx=&quot;12&quot; cy=&quot;12&quot; r=&quot;10&quot;/&gt;&lt;/svg&gt;" />',
+      '      <x-input placeholder="Type here" />',
+      '      <x-popup position="bottom" visibility="visible" />',
+      '    </view>',
+      '  </scroll-view>',
+      '</page>',
+      '</lynx>',
+    ].join('\n'),
+  );
+  assert.deepEqual(validPage, { ok: true, issues: [] });
+
+  const invalidPage = checkLynxmlSource(
+    [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<page display="flex">',
+      '  <view visibility="hidden">',
+      '    <div class="box"><text>ok</text></div>',
+      '    <input placeholder="name" />',
+      '    <text font-size="14px"><span class="unit"><text>.00</text></span></text>',
+      '    <svg viewBox="0 0 24 24"><path d="M0 0L24 24" /><circle cx="12" cy="12" r="5" /></svg>',
+      '  </view>',
+      '</page>',
+      '</lynx>',
+    ].join('\n'),
+  );
+  assert.equal(invalidPage.ok, false);
+  assert.deepEqual(
+    invalidPage.issues.map(({ line, column, code, message }) => ({
+      line,
+      column,
+      code,
+      message,
+    })),
+    [
+      {
+        line: 3,
+        column: 7,
+        code: 'page-error',
+        message:
+          'CSS property `display` cannot be set as an XML attribute on `<page>`.',
+      },
+      {
+        line: 4,
+        column: 9,
+        code: 'page-error',
+        message:
+          'CSS property `visibility` cannot be set as an XML attribute on `<view>`.',
+      },
+      {
+        line: 5,
+        column: 5,
+        code: 'page-error',
+        message: 'Element `<div>` is not supported in `.lynxml` `<page>`.',
+      },
+      {
+        line: 6,
+        column: 5,
+        code: 'page-error',
+        message: 'Element `<input>` is not supported in `.lynxml` `<page>`.',
+      },
+      {
+        line: 7,
+        column: 11,
+        code: 'page-error',
+        message:
+          'CSS property `font-size` cannot be set as an XML attribute on `<text>`.',
+      },
+      {
+        line: 7,
+        column: 28,
+        code: 'page-error',
+        message: 'Element `<span>` is not supported in `.lynxml` `<page>`.',
+      },
+      {
+        line: 8,
+        column: 30,
+        code: 'page-error',
+        message:
+          'Lynx `<svg>` does not support child elements such as `<path>`.',
+      },
+    ],
+  );
+  assert.match(invalidPage.issues[3].hint ?? '', /<x-input>/);
+  assert.match(invalidPage.issues[6].hint ?? '', /content/);
+});
+
+test('handles CSS escapes, Unicode idents, url() tokens, keyframes/selector grammar, unclosed inline tokens, SVG text, and prototype keys', () => {
+  // Valid CSS with escapes, Unicode custom props & keyframes, unquoted url() with `/*` and `\(`, custom prop blocks, and CRLF line continuation.
+  const validEdgeCss = checkLynxmlSource(
+    [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<style>',
+      '.a\\{b {',
+      '  --主题: red;',
+      '  color: var(--主题);',
+      '  c\\6f lor: #111;',
+      '  --x: foo\\;bar;',
+      '  --y: [a;b];',
+      '  --z: {a:b;c:d};',
+      '  background-image: url(https://img.example/a/*b.png);',
+      '  mask-image: url(a\\(b.png);',
+      '  content: "hello\\\r\nworld";',
+      '}',
+      '@keyframes 渐变 {',
+      '  0%, 100% { opacity: 1; }',
+      '  from, to { opacity: 0.5; }',
+      '}',
+      '</style>',
+      '<page><constructor/></page>',
+      '</lynx>',
+    ].join('\n'),
+  );
+  assert.deepEqual(validEdgeCss, { ok: true, issues: [] });
+
+  // Invalid selectors and invalid @keyframes must be rejected.
+  const invalidSelectorsAndKeyframes = [
+    '.a, { color: red; }',
+    '. { color: red; }',
+    '.a > { color: red; }',
+    '@keyframes 123 { from { opacity: 1; } }',
+    '@keyframes "" { to { opacity: 1; } }',
+    '@keyframes fade { middle { opacity: 1; } }',
+    '@keyframes fade { -5%, 120% { opacity: 1; } }',
+    '@keyframes fade { from to { opacity: 1; } }',
+    '@keyframes fade { @media print { color: red; } }',
+    '.a { color: red); }',
+    '.a { --x: [a; }',
+  ];
+  for (const snippet of invalidSelectorsAndKeyframes) {
+    const res = checkLynxmlSource(
+      `<!doctype lynx><lynx engine-version="4.2"><style>${snippet}</style><page/></lynx>`,
+    );
+    assert.equal(res.ok, false, `Expected CSS snippet to fail: ${snippet}`);
+    assert.ok(
+      res.issues.every((i) => i.code === 'style-error'),
+      `Expected style-error for: ${snippet}`,
+    );
+  }
+
+  // Unclosed inline strings, functions, and stray terminators must be rejected.
+  const invalidInlineStyles = [
+    '<view style="width:calc(100% - 10px; lines:2"/>',
+    '<view style="font-family:&quot;missing"/>',
+    '<view style="color:red}"/>',
+    '<view style="opacity:1)"/>',
+  ];
+  for (const el of invalidInlineStyles) {
+    const res = checkLynxmlSource(
+      `<!doctype lynx><lynx engine-version="4.2"><page>${el}</page></lynx>`,
+    );
+    assert.equal(res.ok, false, `Expected inline style to fail: ${el}`);
+    assert.ok(res.issues.some((i) => i.code === 'style-error'));
+  }
+
+  // Prototype-key CSS properties must return string hints (never Object.prototype methods).
+  const protoCss = checkLynxmlSource(
+    '<!doctype lynx><lynx engine-version="4.2"><style>.a { constructor: 1; __proto__: red; }</style><page/></lynx>',
+  );
+  assert.equal(protoCss.ok, false);
+  assert.equal(protoCss.issues.length, 2);
+  for (const issue of protoCss.issues) {
+    assert.equal(typeof issue.hint, 'string');
+  }
+
+  // `<svg>logo</svg>` reports SVG leaf error directly instead of telling user to wrap in `<text>`.
+  const svgInnerText = checkLynxmlSource(
+    '<!doctype lynx><lynx engine-version="4.2"><page><svg>logo</svg></page></lynx>',
+  );
+  assert.equal(svgInnerText.ok, false);
+  assert.equal(svgInnerText.issues[0].code, 'page-error');
+  assert.match(svgInnerText.issues[0].hint ?? '', /content/);
+
+  // `<frame>`, `<wrapper>`, expanded CSS-only attrs, and additional HTML tags.
+  const extraPageChecks = checkLynxmlSource(
+    [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<page>',
+      '  <frame visibility="hidden"/>',
+      '  <wrapper display="flex"/>',
+      '  <view min-width="20px" row-gap="5px" border-top="1px solid red"/>',
+      '  <iframe/><details/>',
+      '</page>',
+      '</lynx>',
+    ].join('\n'),
+  );
+  assert.equal(extraPageChecks.ok, false);
+  assert.equal(extraPageChecks.issues.length, 7);
+});

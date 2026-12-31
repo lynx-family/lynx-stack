@@ -1880,6 +1880,9 @@ importers:
 
   packages/genui/skill-vanilla-lynx:
     devDependencies:
+      '@lynx-js/css-defines':
+        specifier: 0.0.18
+        version: 0.0.18
       '@lynx-js/lynx-runtime':
         specifier: workspace:*
         version: link:../../lynx/lynx-runtime
@@ -5414,6 +5417,9 @@ packages:
 
   '@lynx-js/animax@0.1.0-alpha.0':
     resolution: {integrity: sha512-cAF5xicCvRu88xCMi8+wPtGCbf7lB1zs6cjFtxNx/Pea1UklO7J+o9EvbBot7xnt9H6qy2V/K4bj2LBwsdApQg==}
+
+  '@lynx-js/css-defines@0.0.18':
+    resolution: {integrity: sha512-llRQy2S46Bqx3QTIEqd/G07P4CgREjlQ37ACku1c+3GKhifA8aOMtuI24lY9ivwi6DtFugpvFpo0OLv9lS2Zwg==}
 
   '@lynx-js/debug-metadata@0.1.0':
     resolution: {integrity: sha512-3N+Wgc/kIc4/aG5KpdPWKsC9MsNngygeyg9JS6IOayS8AQJ37xjVEzlz1U3aYzT9al0RJKL7w4poa0tGaXBv1g==}
@@ -15206,6 +15212,8 @@ snapshots:
       '@lukeed/csprng': 1.1.0
 
   '@lynx-js/animax@0.1.0-alpha.0': {}
+
+  '@lynx-js/css-defines@0.0.18': {}
 
   '@lynx-js/debug-metadata@0.1.0': {}
 
