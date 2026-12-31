@@ -105,12 +105,12 @@ where Playwright's own browsers are not installed.
   project runs. They assert values and no images. `support/card.ts` shows a card
   written in the spec, `support/card-view.ts` a compiled one, and
   `support/engine-tap.ts` has the fixture that reads the engine's Worker.
-- **Expected images.** They are Linux's, and CI compares them; on another system
-  there are none, so a local run uses `--ignore-snapshots`. The project is
-  compared with the images web-core draws in the project `chromium`. The images on
-  which it is allowed to differ are listed in `accepted-differences.ts`, each with
-  the ruling it follows and what was compared; the project then has an image of its
-  own under `web-core-wasm/` in the snapshot directory. A difference of this
+- **Expected images.** They are Linux's; on another system there are none, so a
+  local run uses `--ignore-snapshots`. No CI job runs the project yet. The project
+  is compared with the images web-core draws in the project `chromium`. The images
+  on which it is allowed to differ are listed in `accepted-differences.ts`, each
+  with the ruling it follows and what was compared; the project then has an image
+  of its own under `web-core-wasm/` in the snapshot directory. A difference of this
   runtime alone is not a reason to rewrite an image of web-core.
 - **Not run.** `ssr-no-js.spec.ts` and `ssr-visibility.spec.ts`: there is no
   server-side rendering. `middleware.spec.ts`: a route of the dev server.
