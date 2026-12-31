@@ -401,6 +401,11 @@
     // Too many breaking change in 1.5.7. Manually upgrade later.
     "@rspack/test-tools",
 
+    // Upgrade the upstream Motion packages manually.
+    "motion",
+    "motion-dom",
+    "motion-utils",
+
     // Need update dotslash
     // See comments in packages/web-platform/web-style-transformer/scripts/wasm-bindgen
     "wasm-bindgen",
