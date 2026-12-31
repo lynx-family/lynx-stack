@@ -35,8 +35,9 @@
 //! for the `font-family` around the view, which `host_font_family_sheet` sets on
 //! `page` and which is `sans-serif` when no host names one. Without
 //! `enableCSSInheritance` every `text` starts from that font again, whatever the
-//! boxes above it have, as in web-core. A text nested in a text has its parent
-//! text's font, as in native Lynx; in web-core it has the host's.
+//! boxes above it have, as in web-core. A text nested in a text, also through an
+//! `inline-text`, an `inline-truncation` or a `wrapper`, has the font of the text
+//! around it, as in native Lynx; in web-core it has the host's.
 //!
 //! A `dialog` whose `open` is `"false"` is closed, because this engine's
 //! `__SetAttribute` stringifies `false` and web-core removes an attribute
@@ -72,7 +73,7 @@ view > text, view > wrapper, view > wrapper > text { color: inherit; text-decora
 
 const HOST_FONT_RULES: &str = "\
 text { font-family: var(--lynx-host-font-family, sans-serif); }
-text > text, text > wrapper > text { font-family: inherit; }
+text > text, text > wrapper > text, inline-text > text, inline-text > wrapper > text, inline-truncation > text, inline-truncation > wrapper > text { font-family: inherit; }
 ";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -478,18 +479,37 @@ mod tests {
       let view = child(&mut document, "view", "font-family: monospace");
       let text = element_under(&mut document, view, "text", "font-family: fantasy");
       let wrapper = element_under(&mut document, text, "wrapper", "");
-      let nested = [
+      let mut nested = vec![
         element_under(&mut document, text, "text", ""),
         element_under(&mut document, wrapper, "text", ""),
-        element_under(&mut document, text, "inline-text", ""),
-        element_under(&mut document, text, "inline-truncation", ""),
       ];
-      let own = element_under(&mut document, text, "text", "font-family: cursive");
+      let mut own = vec![element_under(
+        &mut document,
+        text,
+        "text",
+        "font-family: cursive",
+      )];
+      for tag in ["inline-text", "inline-truncation"] {
+        let inline = element_under(&mut document, text, tag, "");
+        let wrapper = element_under(&mut document, inline, "wrapper", "");
+        nested.push(inline);
+        for parent in [inline, wrapper] {
+          nested.push(element_under(&mut document, parent, "text", ""));
+          own.push(element_under(
+            &mut document,
+            parent,
+            "text",
+            "font-family: cursive",
+          ));
+        }
+      }
       document.layout();
       for node in nested {
         assert_eq!(font_of(&document, node), "fantasy");
       }
-      assert_eq!(font_of(&document, own), "cursive");
+      for node in own {
+        assert_eq!(font_of(&document, node), "cursive");
+      }
     }
   }
 
