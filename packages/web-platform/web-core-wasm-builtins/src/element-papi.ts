@@ -3143,7 +3143,7 @@ export function createElementPapi(scope: object, host: ElementHost) {
       const handle = handleOf(node);
       const target = handleOf(steps[at + 1]!);
       if (handle === undefined || target === undefined) continue;
-      const capture = (steps[at + 2]! & 1) !== 0;
+      const capture = steps[at + 2] === 1;
       runPass(
         session,
         handle,
@@ -3174,8 +3174,11 @@ export function createElementPapi(scope: object, host: ElementHost) {
    *
    * Arguments:
    * `(mode, eventName, bubbles, timestamp, targetCount, ...targetParentPairs,
-   *   stepCount, ...nodeTargetPackedTriples, [extraCount, ...extras, detailKind,
+   *   stepCount, ...nodeTargetPassTriples, [extraCount, ...extras, detailKind,
    *   ...detailValues])`
+   *
+   * The third number of a step is its pass: 1 for the capture pass, 0 for the
+   * bubble pass.
    *
    * `extras` and `detail*` are present only when `mode & DISPATCH_BEGIN` is set;
    * continuation and closing segments reuse the open `DispatchedEvent` stored at
