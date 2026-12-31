@@ -22,7 +22,6 @@ it('measures the rendered root patch while the page is hydrated or still waiting
   globalEnvManager.resetEnv();
   globalEnvManager.switchToBackground();
   const previous = { ...options };
-  const previousSetState = Component.prototype.setState;
   replaceCommitHook();
   let counter;
   class Counter extends Component {
@@ -72,7 +71,6 @@ it('measures the rendered root patch while the page is hydrated or still waiting
     removeCommitHookForTesting();
     for (const key of Object.keys(options)) delete options[key];
     Object.assign(options, previous);
-    Component.prototype.setState = previousSetState;
     globalEnvManager.resetEnv();
   }
 });

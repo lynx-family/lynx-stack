@@ -3,21 +3,23 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 */
-import { render, options, Component, createElement, process } from 'preact';
+import { render, options, Component, createContext, createElement, process } from 'preact';
 import { beforeAll, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 
 import { setupPage, snapshotInstanceManager } from '../../../src/snapshot';
-import { BackgroundSnapshotRoot, pageSnapshotRoot } from '../../../src/snapshot/snapshot/backgroundSnapshot';
+import { pageSnapshotRoot } from '../../../src/snapshot/snapshot/backgroundSnapshot';
 import { initProfileHook } from '../../../src/snapshot/debug/profileHooks';
 import { globalPatchOptions } from '../../../src/snapshot/lifecycle/patch/commit';
 import { useState } from '../../../src/index';
 import { globalEnvManager } from '../utils/envManager';
 import {
+  CATCH_ERROR,
   COMMIT,
   COMPONENT,
   DIFF,
   DIFF2,
   DIFFED,
+  ENQUEUE_RENDER,
   HOOKS,
   LIST,
   PARENT_DOM,
@@ -42,26 +44,23 @@ describe('profile', () => {
     vi.stubGlobal('__MAIN_THREAD__', target === 'main');
     vi.stubGlobal('__BACKGROUND__', target === 'background');
     const previousHooks = {
+      [CATCH_ERROR]: options[CATCH_ERROR],
+      unmount: options.unmount,
       [COMMIT]: options[COMMIT],
       [DIFF]: options[DIFF],
       [DIFF2]: options[DIFF2],
       [DIFFED]: options[DIFFED],
+      [ENQUEUE_RENDER]: options[ENQUEUE_RENDER],
       [RENDER]: options[RENDER],
     };
     const previousSetState = Component.prototype.setState;
     onTestFinished(() => {
       Object.assign(options, previousHooks);
-      Component.prototype.setState = previousSetState;
       vi.unstubAllGlobals();
     });
     const events = [];
     const performance = lynx.performance;
-    const oldSetState = Component.prototype.setState = vi.fn(function(state, callback) {
-      expect(this).toBe(instance);
-      expect(state).toBe(nextState);
-      expect(callback).toBe(setStateCallback);
-      events.push('old setState');
-    });
+    const oldEnqueueRender = options[ENQUEUE_RENDER] = vi.fn(() => events.push('old enqueue'));
     const oldDiff = options[DIFF] = vi.fn(() => events.push('old before diff'));
     const oldCommit = options[COMMIT] = vi.fn(() => {
       expect(performance.profileStart).toHaveBeenLastCalledWith('ReactLynx::commit', {});
@@ -80,6 +79,7 @@ describe('profile', () => {
       events.push('old render');
     });
     initProfileHook();
+    expect(Component.prototype.setState).toBe(previousSetState);
 
     const failure = new Error('render failed');
     class Example extends Component {
@@ -93,13 +93,13 @@ describe('profile', () => {
     const vnode = createElement(Example, {});
     const oldVNode = createElement(Example, {});
     const instance = vnode[COMPONENT] = new Example({});
+    instance[VNODE] = vnode;
     instance[PARENT_DOM] = { ownerDocument: pageSnapshotRoot };
     const originalRender = instance.render;
 
-    const nextState = { count: 1 };
-    const setStateCallback = () => {};
     const commitQueue = [instance];
-    instance.setState(nextState, setStateCallback);
+    options[ENQUEUE_RENDER](instance);
+    expect(performance.profileMark).toHaveBeenCalledTimes(target === 'background' ? 1 : 0);
     options[DIFF]?.(vnode);
     options[DIFF2]?.(vnode, oldVNode);
     options[RENDER]?.(vnode);
@@ -113,8 +113,7 @@ describe('profile', () => {
       expect(oldCommit.mock.contexts).toEqual([undefined]);
       expect(performance.profileEnd).toHaveBeenCalledTimes(3);
     }
-    expect(oldSetState.mock.calls).toEqual([[nextState, setStateCallback]]);
-    expect(oldSetState.mock.contexts).toEqual([instance]);
+    expect(oldEnqueueRender.mock.calls).toEqual([[instance]]);
     expect(oldDiff.mock.calls).toEqual([[vnode]]);
     expect(oldDiff2.mock.calls).toEqual([[vnode, oldVNode]]);
     expect(oldRender.mock.calls).toEqual([[vnode]]);
@@ -123,7 +122,7 @@ describe('profile', () => {
     expect(oldRender.mock.contexts).toEqual([undefined]);
     expect(oldDiffed.mock.contexts).toEqual([undefined]);
     expect(events).toEqual([
-      'old setState',
+      'old enqueue',
       'old before diff',
       'old diff',
       'old render',
@@ -197,7 +196,7 @@ describe('profile', () => {
     expect(lynx.performance.profileStart).toBeCalledWith(`ReactLynx::diff::Clazz`, {});
   });
 
-  test('marks setState in componentWillMount without starting an update flow', () => {
+  test('skips setState folded into the first render in componentWillMount', () => {
     const rendered = [];
     class Counter extends Component {
       componentWillMount() {
@@ -213,22 +212,23 @@ describe('profile', () => {
     render(<Counter />, scratch);
     expect(rendered).toEqual([1]);
     expect(lynx.performance.profileFlowId).not.toHaveBeenCalled();
-    expect(lynx.performance.profileMark.mock.calls).toStrictEqual([
-      ['ReactLynx::setState', { args: { componentName: 'Counter' } }],
-    ]);
+    expect(lynx.performance.profileMark).not.toHaveBeenCalled();
   });
 
-  test('retries the same child without a stale flow ID after a failed mount', () => {
+  test.each(['componentWillMount', 'render'])('drops a failed child update on retry after %s throws', phase => {
     let failedChild;
     let recoveredChild;
     class Child extends Component {
-      componentWillMount() {
-        if (this.props.retry) return;
+      fail() {
         failedChild = this;
         this.setState({ count: 1 });
         throw new Error('mount failed');
       }
+      componentWillMount() {
+        if (phase === 'componentWillMount') this.fail();
+      }
       render() {
+        if (!this.props.retry) this.fail();
         recoveredChild = this;
         return null;
       }
@@ -244,57 +244,121 @@ describe('profile', () => {
 
     render(<Boundary />, scratch);
     expect(failedChild).toBeDefined();
-    expect(lynx.performance.profileMark).toHaveBeenCalledWith('ReactLynx::setState', {
-      args: { componentName: 'Child' },
-    });
+    const enqueued = lynx.performance.profileMark.mock.calls.map(([, mark]) => mark.args.componentName);
+    expect(enqueued).toEqual(phase === 'render' ? ['Child', 'Boundary'] : ['Boundary']);
     lynx.performance.profileStart.mockClear();
     lynx.performance.profileEnd.mockClear();
     process();
     expect(recoveredChild).toBe(failedChild);
+    expect(lynx.performance.profileStart).toHaveBeenCalledWith('ReactLynx::diff::Boundary', { flowId: 666 });
     expect(lynx.performance.profileStart).toHaveBeenCalledWith('ReactLynx::diff::Child', {});
   });
 
-  test('should trace setState updates in class components', async () => {
-    const profileMarkSpy = lynx.performance.profileMark;
-    let triggerUpdate;
-    class ClassComponent extends Component {
-      state = {
-        count: 0,
-      };
-
+  test('marks each enqueue once for batched class updates and forceUpdate', () => {
+    let counter;
+    class Counter extends Component {
       render() {
-        triggerUpdate = () => this.setState({ count: this.state.count + 1 });
-        return (
-          <view>
-            <text>{this.state.count}</text>
-            <view
-              onClick={triggerUpdate}
-              id='btn'
-            />
-          </view>
-        );
+        counter = this;
+        return null;
       }
     }
 
-    render(
-      <ClassComponent />,
-      scratch,
-    );
-    triggerUpdate();
+    render(<Counter />, scratch);
+    lynx.performance.profileFlowId.mockReturnValueOnce(701).mockReturnValueOnce(702);
+    counter.setState({ count: 1 });
+    counter.setState({ count: 2 });
+    process();
+    expect(counter.state.count).toBe(2);
+    expect(lynx.performance.profileStart).toHaveBeenCalledWith('ReactLynx::diff::Counter', { flowId: 701 });
 
-    expect(profileMarkSpy.mock.calls).toMatchInlineSnapshot(`
-      [
-        [
-          "ReactLynx::setState",
-          {
-            "args": {
-              "componentName": "ClassComponent",
-            },
-            "flowId": 666,
-          },
-        ],
-      ]
-    `);
+    counter.forceUpdate();
+    process();
+    expect(lynx.performance.profileStart).toHaveBeenCalledWith('ReactLynx::diff::Counter', { flowId: 702 });
+    expect(lynx.performance.profileMark.mock.calls).toEqual([
+      ['ReactLynx::enqueueRender', { args: { componentName: 'Counter' }, flowId: 701 }],
+      ['ReactLynx::enqueueRender', { args: { componentName: 'Counter' }, flowId: 702 }],
+    ]);
+  });
+
+  test.each([true, false])('discards a flow consumed in componentWillReceiveProps with SCU=%s', shouldUpdate => {
+    class Counter extends Component {
+      componentWillReceiveProps(props) {
+        if (props.update) this.setState({ count: 1 });
+      }
+      shouldComponentUpdate() {
+        return shouldUpdate;
+      }
+      render() {
+        return null;
+      }
+    }
+
+    render(<Counter />, scratch);
+    render(<Counter update />, scratch);
+    process();
+    expect(lynx.performance.profileMark).toHaveBeenCalledWith('ReactLynx::enqueueRender', {
+      args: { componentName: 'Counter' },
+      flowId: 666,
+    });
+    render(<Counter />, scratch);
+    expect(lynx.performance.profileStart).not.toHaveBeenCalledWith('ReactLynx::diff::Counter', { flowId: 666 });
+  });
+
+  test('discards a Hook flow consumed by a synchronous rerender', () => {
+    const rendered = [];
+    function Counter({ update }) {
+      const [count, setCount] = useState(0);
+      rendered.push(count);
+      if (update && count === 0) setCount(1);
+      return null;
+    }
+
+    render(<Counter />, scratch);
+    render(<Counter update />, scratch);
+    process();
+    expect(rendered).toEqual([0, 0, 1]);
+    expect(lynx.performance.profileMark.mock.calls).toEqual([
+      ['ReactLynx::hooks::setState', { args: { componentName: 'Counter', hookIdx: '0' }, flowId: 666 }],
+    ]);
+    render(<Counter />, scratch);
+    expect(lynx.performance.profileStart).not.toHaveBeenCalledWith('ReactLynx::diff::Counter', { flowId: 666 });
+  });
+
+  test('starts a fresh flow when render enqueues work after consuming a props update', () => {
+    class Counter extends Component {
+      componentWillReceiveProps() {
+        this.setState({ count: 1 });
+      }
+      render() {
+        if (this.state.count === 1) this.setState({ count: 2 });
+        return null;
+      }
+    }
+
+    render(<Counter />, scratch);
+    lynx.performance.profileFlowId.mockReturnValueOnce(701).mockReturnValueOnce(702);
+    render(<Counter update />, scratch);
+    process();
+    expect(lynx.performance.profileStart).not.toHaveBeenCalledWith('ReactLynx::diff::Counter', { flowId: 701 });
+    expect(lynx.performance.profileStart).toHaveBeenCalledWith('ReactLynx::diff::Counter', { flowId: 702 });
+  });
+
+  test('traces an enqueued context subscriber without a setState call', () => {
+    const Context = createContext(0);
+    class Subscriber extends Component {
+      static contextType = Context;
+      render() {
+        return null;
+      }
+    }
+    const child = <Subscriber />;
+    render(<Context.Provider value={0}>{child}</Context.Provider>, scratch);
+    render(<Context.Provider value={1}>{child}</Context.Provider>, scratch);
+    process();
+    expect(lynx.performance.profileMark.mock.calls).toEqual([
+      ['ReactLynx::enqueueRender', { args: { componentName: 'Subscriber' }, flowId: 666 }],
+    ]);
+    expect(lynx.performance.profileStart).toHaveBeenCalledWith('ReactLynx::diff::Subscriber', { flowId: 666 });
   });
 
   test('should trace useState updates in functional components', async () => {

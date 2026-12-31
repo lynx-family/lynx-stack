@@ -175,6 +175,8 @@ describe('updateGlobalProps event mode', () => {
     {
       globalEnvManager.switchToBackground();
       lynx.getNativeApp().callLepusMethod.mockClear();
+      // The provider and subscriber share one patch. The provider's effect has its own flow.
+      lynx.performance.profileFlowId.mockReturnValueOnce(701).mockReturnValueOnce(702).mockReturnValueOnce(703);
       lynx.getApp().updateGlobalProps({ theme: 'light' });
       await waitSchedule();
 
@@ -190,7 +192,8 @@ describe('updateGlobalProps event mode', () => {
               "data": "{"patchList":[{"id":6,"snapshotPatch":[3,-3,0,"light"]}]}",
               "patchOptions": {
                 "flowIds": [
-                  666,
+                  701,
+                  703,
                 ],
                 "reloadVersion": 0,
               },

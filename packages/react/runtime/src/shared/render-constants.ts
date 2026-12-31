@@ -3,6 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 export const DIFF = '__b';
 export const DIFF2 = '_diff2';
+export const ENQUEUE_RENDER = '_enqueueRender';
 export const RENDER = '__r';
 export const DIFFED = 'diffed';
 export const COMMIT = '__c';
