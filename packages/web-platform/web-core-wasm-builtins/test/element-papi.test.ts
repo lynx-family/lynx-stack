@@ -1838,19 +1838,16 @@ function segmentedPathArgs(
     }
   }
   const steps: number[] = [];
-  let stepIndex = 0;
   for (let i = nodes.length - 1; i >= 0; i -= 1) {
     const node = nodes[i]!;
     const target = targeted[i] ?? node;
-    steps.push(node, target, (stepIndex << 1) | 1);
-    stepIndex += 1;
+    steps.push(node, target, 1);
   }
   for (let i = 0; i < nodes.length; i += 1) {
     const node = nodes[i]!;
     const target = targeted[i] ?? node;
     if (bubbles || node === target) {
-      steps.push(node, target, stepIndex << 1);
-      stepIndex += 1;
+      steps.push(node, target, 0);
     }
   }
   return [
@@ -6815,7 +6812,7 @@ describe('segmented dispatch protocol', () => {
       1,
       pageId,
       innerId,
-      (0 << 1) | 1,
+      1,
       0,
       DETAIL_EMPTY,
     );
@@ -6830,7 +6827,7 @@ describe('segmented dispatch protocol', () => {
       1,
       outerId,
       innerId,
-      4 << 1,
+      0,
     );
     expect(secondStopped).toBe(false);
     expect(seen).toHaveLength(2);
@@ -6876,7 +6873,7 @@ describe('segmented dispatch protocol', () => {
       1,
       innerId,
       innerId,
-      1 << 1,
+      0,
       ...extraArguments({}),
       ...detailArguments({}),
     );
@@ -6915,10 +6912,10 @@ describe('segmented dispatch protocol', () => {
       2,
       slotId,
       second!,
-      (1 << 1) | 0,
+      0,
       listId,
       second!,
-      (2 << 1) | 0,
+      0,
       ...extraArguments({}),
       ...detailArguments({}),
     );
