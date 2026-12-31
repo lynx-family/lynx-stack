@@ -149,12 +149,13 @@ export const lynxViewTests = (
 };
 
 const searchParams = new URLSearchParams(document.location.search);
-if (searchParams.get('enableCDP') === 'true') {
+if (searchParams.get('enableCDP') === 'true' && isWebCore) {
   // Dynamically opt into mocked CDP only when requested so default e2e/lighthouse
-  // bundle graphs stay untouched.
-  (globalThis as Record<string, unknown>)['__lynxCDPReady'] = isWebCore
-    ? import('@lynx-js/web-core/cdp')
-    : import('@lynx-js/web-core-wasm/cdp');
+  // bundle graphs stay untouched. The entry of `@lynx-js/web-core-wasm` is
+  // imported here once that package is in the workspace.
+  (globalThis as Record<string, unknown>)['__lynxCDPReady'] = import(
+    '@lynx-js/web-core/cdp'
+  );
 }
 const casename = searchParams.get('casename');
 const casename2 = searchParams.get('casename2');

@@ -3311,9 +3311,6 @@ importers:
       '@lynx-js/web-core':
         specifier: workspace:*
         version: link:../web-core
-      '@lynx-js/web-core-wasm':
-        specifier: workspace:*
-        version: link:../web-core-wasm
       '@lynx-js/web-rsbuild-server-middleware':
         specifier: workspace:*
         version: link:../web-rsbuild-server-middleware
