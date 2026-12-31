@@ -346,7 +346,7 @@ impl Engine {
       &mut self.document,
       sheet.unwrap_or(&PreparsedStyleSheet::default()),
     ));
-    Ok(LoadedBundle::from_template(template, config))
+    Ok(LoadedBundle::from_template(template))
   }
 
   pub(crate) fn replace_entry_sheet(&mut self, style_info: &[u8]) -> Result<(), BundleError> {

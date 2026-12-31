@@ -69,7 +69,6 @@ impl WebTemplate {
       default_display_linear: on("defaultDisplayLinear"),
       default_overflow_visible: on("defaultOverflowVisible"),
       enable_css_selector: on("enableCSSSelector"),
-      enable_js_data_processor: on("enableJSDataProcessor"),
       enable_css_inheritance: on("enableCSSInheritance"),
     }
   }

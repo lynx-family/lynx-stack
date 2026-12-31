@@ -44,7 +44,6 @@ fn a_bundle_mounts_its_sheet_and_hands_back_its_scripts() {
       .custom_sections
       .is_some_and(|sections| sections.is_object())
   );
-  assert_eq!(loaded.page_config, page.engine.config);
 
   let root = ROOT;
   let view = page.el(root, "view", "");

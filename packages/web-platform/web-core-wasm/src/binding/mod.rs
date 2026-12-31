@@ -20,8 +20,7 @@
 //! empty call, tells the Worker that the instance is no longer to be used
 //! (`ts/engine-worker/instance.ts`). The class is split by topic: this file holds the life of
 //! a card (built for the viewport the view measured, the
-//! bundle, the containers fetched later, the boot text and the function
-//! bodies the realms load, resize, animation ticks); `members.rs` holds the
+//! bundle, the containers fetched later, the function bodies the realms load, resize, animation ticks); `members.rs` holds the
 //! exports the main-thread realm's host members (`ts/engine-realm/host/`) wrap, one
 //! per member; `text_field.rs` what a text field's control reports;
 //! `dispatch.rs` the steps of an event dispatch the program drives;
@@ -49,7 +48,7 @@ use self::dispatch::DocumentEvent;
 use self::font_host::FontHost;
 use crate::bundle::web::BundleSections;
 use crate::engine::{Engine as Inner, ProgressTimelines, Viewport};
-use crate::realm::{CardSources, Realm, Screen, StyleSheetAt};
+use crate::realm::{CardSources, Realm, StyleSheetAt};
 
 #[wasm_bindgen]
 #[derive(Debug)]
@@ -136,12 +135,11 @@ impl Engine {
       lepus_code,
       custom_sections,
     })?;
-    let config = loaded.page_config;
     let sheets = std::mem::take(&mut loaded.named_style_sheets);
     let bodies = loaded.into_function_bodies(&container)?;
     self
       .realm
-      .set_sources(CardSources::new(container, config, bodies, sheets));
+      .set_sources(CardSources::new(container, bodies, sheets));
     Ok(())
   }
 
@@ -181,21 +179,6 @@ impl Engine {
   #[wasm_bindgen(js_name = replaceEntrySheet)]
   pub fn replace_entry_sheet(&mut self, style_info: &[u8]) -> Result<(), JsError> {
     Ok(self.inner.replace_entry_sheet(style_info)?)
-  }
-
-  #[wasm_bindgen(js_name = bootText)]
-  pub fn boot_text(
-    &self,
-    pixel_ratio: f32,
-    pixel_width: f32,
-    pixel_height: f32,
-  ) -> Result<String, JsError> {
-    let sources = host(self.loaded())?;
-    host(sources.boot_text(Screen {
-      ratio: pixel_ratio,
-      width: pixel_width,
-      height: pixel_height,
-    }))
   }
 
   #[wasm_bindgen(js_name = mainThreadBody)]

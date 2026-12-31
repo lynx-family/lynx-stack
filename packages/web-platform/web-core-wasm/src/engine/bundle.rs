@@ -21,12 +21,11 @@ use crate::bundle::web::{DecodeError, WebTemplate};
 use crate::bundle::{FunctionBodyTable, SectionConflict};
 use serde_json::{Map, Value};
 use url::Url;
-use web_core_engine::lynx::page::{PageConfig, PreparsedStyleSheet};
+use web_core_engine::lynx::page::PreparsedStyleSheet;
 
 #[derive(Debug)]
 #[non_exhaustive]
 pub(crate) struct LoadedBundle {
-  pub(crate) page_config: PageConfig,
   pub(crate) config: Map<String, Value>,
   pub(crate) lepus_code: BTreeMap<String, String>,
   pub(crate) custom_sections: Option<Value>,
@@ -34,10 +33,9 @@ pub(crate) struct LoadedBundle {
 }
 
 impl LoadedBundle {
-  pub(crate) fn from_template(template: WebTemplate, page_config: PageConfig) -> Self {
+  pub(crate) fn from_template(template: WebTemplate) -> Self {
     Self {
       named_style_sheets: template.named_style_sheets,
-      page_config,
       config: template.config,
       lepus_code: template.lepus_code,
       custom_sections: template.custom_sections,

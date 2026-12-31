@@ -2,10 +2,10 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-//! The realm's state over real bundles and real documents: the sources and
-//! boot text of a compiled fixture, and dispatches
-//! driven the way the engine's program drives them, with a stand-in realm that
-//! answers each call, and which `tap` a `longpress` takes the place of.
+//! The realm's state over real bundles and real documents: the sources
+//! of a compiled fixture, and dispatches driven the way the engine's program
+//! drives them, with a stand-in realm that answers each call, and
+//! which `tap` a `longpress` takes the place of.
 
 use std::rc::Rc;
 
@@ -25,7 +25,7 @@ use web_core_style_info::css_tokenizer::token_types::IDENT_TOKEN;
 use web_core_style_info::raw_style_info::{OneSimpleSelectorType, RawStyleInfo, RuleType};
 use web_core_style_info::raw_style_info_map::RawStyleInfoMap;
 
-use super::{CardSources, Event, LONG_PRESS, Payload, Realm, Screen, StyleSheetAt};
+use super::{CardSources, Event, LONG_PRESS, Payload, Realm, StyleSheetAt};
 use crate::engine::{Engine, Viewport};
 use crate::fixtures::{self, TestFonts, rule};
 
@@ -53,18 +53,16 @@ fn sources(engine: &mut Engine) -> CardSources {
   let mut loaded = engine
     .load_bundle(&fixtures::sections("basic-bindtap"))
     .expect("the fixture decodes");
-  let config = loaded.page_config;
   let sheets = std::mem::take(&mut loaded.named_style_sheets);
   CardSources::new(
     container(),
-    config,
     loaded.into_function_bodies(&container()).unwrap(),
     sheets,
   )
 }
 
 #[test]
-fn a_bundle_answers_its_entry_and_writes_its_boot() {
+fn a_bundle_answers_its_entry_under_its_url() {
   let mut engine = engine();
   let sources = sources(&mut engine);
   let entry = "https://cards.example/basic-bindtap.web.bundle/root.js";
@@ -75,17 +73,6 @@ fn a_bundle_answers_its_entry_and_writes_its_boot() {
     body.starts_with("\"use strict\"; const navigator = void 0"),
     "{body}"
   );
-  let boot = sources
-    .boot_text(Screen {
-      ratio: 2.0,
-      width: 600.0,
-      height: 1200.0,
-    })
-    .unwrap();
-  assert!(boot.starts_with("const { lynx, "), "{boot}");
-  assert!(boot.contains(&format!("__WebCoreWasmRunEntry(\"{entry}\");")));
-  assert!(boot.contains("__WebCoreWasmConnectBackground(data);"));
-  assert!(boot.contains("pixelWidth: 600"));
 }
 
 #[test]

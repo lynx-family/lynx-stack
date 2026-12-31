@@ -12,7 +12,7 @@
 //! exports need that is not the document lives here, in plain Rust
 //! that native tests reach:
 //!
-//! - the card's function bodies and its boot text (`sources.rs`);
+//! - the card's function bodies (`sources.rs`);
 //! - the open dispatch (`dispatch.rs`);
 //! - the named style sheets a URL names (`sources.rs`).
 //!
@@ -26,7 +26,7 @@ mod sources;
 mod tests;
 
 pub(crate) use self::dispatch::{Dispatches, Event, LONG_PRESS, Payload};
-pub(crate) use self::sources::{CardSources, Screen, StyleSheetAt};
+pub(crate) use self::sources::{CardSources, StyleSheetAt};
 
 #[derive(Debug, Default)]
 pub(crate) struct Realm {

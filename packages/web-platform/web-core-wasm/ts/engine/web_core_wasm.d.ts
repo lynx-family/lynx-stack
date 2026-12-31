@@ -45,7 +45,6 @@ export class Engine {
     beginPressEvent(name: string, target: number, bubbles: boolean, x: number, y: number, client_x: number, client_y: number, page_x: number, page_y: number, after_long_press: boolean, after_scroll: boolean, timestamp: number): boolean;
     beginTouchEvent(name: string, target: number, bubbles: boolean, x: number, y: number, points: Float64Array, timestamp: number): boolean;
     beginWheelEvent(name: string, target: number, bubbles: boolean, x: number, y: number, delta_x: number, delta_y: number, timestamp: number): boolean;
-    bootText(pixel_ratio: number, pixel_width: number, pixel_height: number): string;
     boxModel(node_id: number): Float64Array;
     checkAnimation(_arguments: any[]): string | undefined;
     static checkFinish(duration: number, iterations: number): string | undefined;
@@ -143,7 +142,6 @@ export interface InitOutput {
     readonly engine_beginPressEvent: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => number;
     readonly engine_beginTouchEvent: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
     readonly engine_beginWheelEvent: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
-    readonly engine_bootText: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly engine_boxModel: (a: number, b: number) => [number, number, number, number];
     readonly engine_checkAnimation: (a: number, b: number, c: number) => [number, number, number, number];
     readonly engine_checkFinish: (a: number, b: number) => [number, number];

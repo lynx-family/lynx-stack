@@ -96,7 +96,6 @@ impl SheetConfig {
       default_display_linear,
       default_overflow_visible,
       enable_css_selector: _,
-      enable_js_data_processor: _,
       enable_css_inheritance,
     } = config;
     Self {
@@ -768,19 +767,14 @@ mod tests {
   }
 
   #[test]
-  fn the_flags_outside_the_sheet_config_leave_the_sheet_unchanged() {
+  fn the_css_selector_switch_leaves_the_sheet_unchanged() {
     let standard = ua_stylesheet_for(PageConfig::default());
-    for (enable_css_selector, enable_js_data_processor) in
-      [(false, false), (false, true), (true, true)]
-    {
-      let config = PageConfig {
-        enable_css_selector,
-        enable_js_data_processor,
-        ..PageConfig::default()
-      };
-      assert_eq!(SheetConfig::of(config), SheetConfig::STANDARD);
-      assert_eq!(ua_stylesheet_for(config), standard);
-    }
+    let config = PageConfig {
+      enable_css_selector: false,
+      ..PageConfig::default()
+    };
+    assert_eq!(SheetConfig::of(config), SheetConfig::STANDARD);
+    assert_eq!(ua_stylesheet_for(config), standard);
   }
 
   #[test]
@@ -803,7 +797,6 @@ mod tests {
       default_display_linear: false,
       default_overflow_visible: false,
       enable_css_selector: true,
-      enable_js_data_processor: false,
       enable_css_inheritance: false,
     });
     assert!(!sheet.contains(DISPLAY_RULE_END));
@@ -915,7 +908,6 @@ mod tests {
         default_display_linear: false,
         default_overflow_visible: false,
         enable_css_selector: false,
-        enable_js_data_processor: false,
         enable_css_inheritance: false,
       },
       PageConfig {

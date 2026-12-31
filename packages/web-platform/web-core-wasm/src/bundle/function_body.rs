@@ -26,7 +26,6 @@ use serde_json::Value;
 use url::Url;
 
 use crate::bundle::placement::{Placement, Section, SectionConflict};
-use crate::bundle::section_url::named_chunk_url;
 use crate::bundle::web::WebTemplate;
 
 const CHUNK_SCOPE_OPEN: &str = "(function () { ";
@@ -83,7 +82,6 @@ fn function_body(section: Section, name: &str, lazy: bool, body: &str) -> String
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct FunctionBodyTable {
   pub main_thread: Vec<(Url, String)>,
-  pub entry: Option<Url>,
 }
 
 impl WebTemplate {
@@ -105,10 +103,6 @@ impl WebTemplate {
     placement.custom_sections(container, self.custom_sections.as_ref(), write)?;
     Ok(FunctionBodyTable {
       main_thread: placement.into_entries().into_iter().collect(),
-      entry: self
-        .lepus_code
-        .contains_key(ROOT)
-        .then(|| named_chunk_url(container, ROOT)),
     })
   }
 }
@@ -152,12 +146,11 @@ mod tests {
       web::decode(&crate::fixtures::sections("basic-bindtap")).expect("the fixture decodes");
     let container = Url::parse("https://example.com/cards/basic.web.bundle?v=1").unwrap();
     let table = template.function_body_table(&container).unwrap();
-    assert_eq!(
-      table.entry.as_ref().map(Url::as_str),
-      Some("https://example.com/cards/basic.web.bundle/root.js?v=1")
-    );
-    let entry = table.entry.as_ref().unwrap();
-    let root = table.main_thread.iter().find(|(url, _)| url == entry);
+    let entry = "https://example.com/cards/basic.web.bundle/root.js?v=1";
+    let root = table
+      .main_thread
+      .iter()
+      .find(|(url, _)| url.as_str() == entry);
     assert_eq!(
       root.map(|(_, body)| body.clone()),
       Some(main_thread_body("root", &template.lepus_code["root"]))

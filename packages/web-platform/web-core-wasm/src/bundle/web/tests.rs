@@ -293,8 +293,8 @@ fn a_page_flag_is_on_only_for_the_string_true() {
       r#"{
                 "enableCSSSelector": "true",
                 "defaultDisplayLinear": "false",
+                "defaultOverflowVisible": true,
                 "enableCSSInheritance": "TRUE",
-                "enableJSDataProcessor": true,
                 "cardType": "react"
             }"#,
     )
@@ -307,7 +307,6 @@ fn a_page_flag_is_on_only_for_the_string_true() {
       default_display_linear: false,
       default_overflow_visible: false,
       enable_css_selector: true,
-      enable_js_data_processor: false,
       enable_css_inheritance: false,
     }
   );

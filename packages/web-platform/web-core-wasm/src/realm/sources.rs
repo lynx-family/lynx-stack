@@ -3,8 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 
 //! What the engine holds of a card's scripts: every function body of
-//! each decoded container under the URL its realm loads it by, and the text
-//! of the main-thread boot.
+//! each decoded container under the URL its realm loads it by.
 //!
 //! A synchronous load is answered from here or refused (no thread
 //! waits on another), so a container has to be
@@ -16,9 +15,6 @@
 //!
 //! A container's page configuration is decoded and not kept: page policy is the
 //! card's. Its `StyleInfo` is handed back for the engine to mount.
-//!
-//! The boot text is `web_core_engine::lynx::page`'s `boot_module`, written with the bundle's page configuration, the screen the main thread
-//! measured and the entry's URL.
 //!
 //! A style sheet is named by URL too: the bundle's own sheet, which the
 //! engine mounted when it loaded the bundle, or a named sheet of any
@@ -35,15 +31,7 @@ use crate::bundle::section_url::{bundle_style_url, named_style_url};
 use crate::bundle::web::{self, BundleSections};
 use rustc_hash::FxHashMap;
 use url::Url;
-use web_core_engine::lynx::page::script::{BootModule, boot_module};
-use web_core_engine::lynx::page::{PageConfig, PreparsedStyleSheet};
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Screen {
-  pub(crate) ratio: f32,
-  pub(crate) width: f32,
-  pub(crate) height: f32,
-}
+use web_core_engine::lynx::page::PreparsedStyleSheet;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum StyleSheetAt<'a> {
@@ -54,10 +42,8 @@ pub(crate) enum StyleSheetAt<'a> {
 #[derive(Debug)]
 pub(crate) struct CardSources {
   card: Url,
-  config: PageConfig,
   main_thread: FxHashMap<String, String>,
   style_sheets: FxHashMap<String, Option<Arc<PreparsedStyleSheet>>>,
-  entry: Option<Url>,
 }
 
 fn has_rules_of(sheet: &PreparsedStyleSheet, named: &PreparsedStyleSheet) -> bool {
@@ -72,17 +58,14 @@ impl CardSources {
   #[must_use]
   pub(crate) fn new(
     card: Url,
-    config: PageConfig,
     table: FunctionBodyTable,
     style_sheets: BTreeMap<String, Arc<PreparsedStyleSheet>>,
   ) -> Self {
     let container = card.clone();
     let mut sources = Self {
       card,
-      config,
       main_thread: FxHashMap::default(),
       style_sheets: FxHashMap::default(),
-      entry: table.entry,
     };
     sources.hold(&container, table.main_thread, style_sheets, None);
     sources
@@ -141,21 +124,5 @@ impl CardSources {
         .as_ref()
         .map_or(StyleSheetAt::Mounted, StyleSheetAt::Named),
     )
-  }
-
-  pub(crate) fn boot_text(&self, screen: Screen) -> Result<String, String> {
-    let entry = self.entry.as_ref().ok_or_else(|| {
-      format!(
-        "the bundle at {} has no main-thread entry (`root`)",
-        self.card
-      )
-    })?;
-    Ok(boot_module(&BootModule {
-      config: self.config,
-      pixel_ratio: screen.ratio,
-      pixel_width: screen.width,
-      pixel_height: screen.height,
-      entry: entry.as_str(),
-    }))
   }
 }
