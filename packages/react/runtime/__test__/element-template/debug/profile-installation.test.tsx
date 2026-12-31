@@ -21,29 +21,27 @@ describe('initProfileHook installation', () => {
   it.each(['main', 'background'] as const)('preserves profiling callback contracts on %s', async target => {
     envManager.resetEnv(target);
     const { Component, createElement, options } = await import('preact');
-    const { COMMIT, COMPONENT, DIFF, DIFF2, DIFFED, PARENT_DOM, RENDER } = await import(
-      '../../../src/shared/render-constants.js'
-    );
+    const { CATCH_ERROR, COMMIT, COMPONENT, DIFF, DIFF2, DIFFED, ENQUEUE_RENDER, PARENT_DOM, RENDER, VNODE } =
+      await import(
+        '../../../src/shared/render-constants.js'
+      );
     const previousHooks = {
+      [CATCH_ERROR]: options[CATCH_ERROR],
+      unmount: options.unmount,
       [COMMIT]: options[COMMIT],
       [DIFF]: options[DIFF],
       [DIFF2]: options[DIFF2],
       [DIFFED]: options[DIFFED],
+      [ENQUEUE_RENDER]: options[ENQUEUE_RENDER],
       [RENDER]: options[RENDER],
     };
     const previousSetState = Component.prototype.setState;
     restoreHooks = () => {
       Object.assign(options, previousHooks);
-      Component.prototype.setState = previousSetState;
     };
     const events: string[] = [];
     const performance = lynx.performance;
-    const oldSetState = Component.prototype.setState = vi.fn(function(state, callback) {
-      expect(this).toBe(instance);
-      expect(state).toBe(nextState);
-      expect(callback).toBe(setStateCallback);
-      events.push('old setState');
-    });
+    const oldEnqueueRender = options[ENQUEUE_RENDER] = vi.fn(() => events.push('old enqueue'));
     const oldDiff = options[DIFF] = vi.fn(() => events.push('old before diff'));
     const oldCommit = options[COMMIT] = vi.fn(() => {
       expect(performance.profileStart).toHaveBeenLastCalledWith('ReactLynx::commit', {});
@@ -63,6 +61,8 @@ describe('initProfileHook installation', () => {
     });
     const { initProfileHook } = await import('../../../src/element-template/debug/profile.js');
     initProfileHook();
+    expect(Component.prototype.setState).toBe(previousSetState);
+    if (target === 'main') expect(options[ENQUEUE_RENDER]).toBe(oldEnqueueRender);
 
     const failure = new Error('render failed');
     class Example extends Component {
@@ -76,16 +76,15 @@ describe('initProfileHook installation', () => {
     const vnode = createElement(Example, {});
     const oldVNode = createElement(Example, {});
     const instance = vnode[COMPONENT] = new Example({});
+    instance[VNODE] = vnode;
     if (target === 'background') {
       const { BackgroundPageRootInstance } = await import('../../../src/element-template/background/instance.js');
       instance[PARENT_DOM] = new BackgroundPageRootInstance();
     }
     const originalRender = instance.render;
 
-    const nextState = { count: 1 };
-    const setStateCallback = () => {};
     const commitQueue = [instance];
-    instance.setState(nextState, setStateCallback);
+    options[ENQUEUE_RENDER]!(instance);
     options[DIFF]?.(vnode);
     options[DIFF2]?.(vnode, oldVNode);
     options[RENDER]?.(vnode);
@@ -99,8 +98,7 @@ describe('initProfileHook installation', () => {
       expect(oldCommit.mock.contexts).toEqual([undefined]);
       expect(performance.profileEnd).toHaveBeenCalledTimes(3);
     }
-    expect(oldSetState.mock.calls).toEqual([[nextState, setStateCallback]]);
-    expect(oldSetState.mock.contexts).toEqual([instance]);
+    expect(oldEnqueueRender.mock.calls).toEqual([[instance]]);
     expect(oldDiff.mock.calls).toEqual([[vnode]]);
     expect(oldDiff2.mock.calls).toEqual([[vnode, oldVNode]]);
     expect(oldRender.mock.calls).toEqual([[vnode]]);
@@ -109,7 +107,7 @@ describe('initProfileHook installation', () => {
     expect(oldRender.mock.contexts).toEqual([undefined]);
     expect(oldDiffed.mock.contexts).toEqual([undefined]);
     expect(events).toEqual([
-      'old setState',
+      'old enqueue',
       'old before diff',
       'old diff',
       'old render',

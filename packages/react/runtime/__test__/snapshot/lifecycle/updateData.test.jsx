@@ -499,6 +499,8 @@ describe('triggerDataUpdated', () => {
     {
       globalEnvManager.switchToBackground();
       lynx.getNativeApp().callLepusMethod.mockClear();
+      // The three providers enqueue first. Each then profiles its effect and enqueues its subscriber.
+      for (let id = 701; id <= 709; id++) lynx.performance.profileFlowId.mockReturnValueOnce(id);
       lynx.getApp().updateCardData({ msg: 'update' });
       await waitSchedule();
 
@@ -513,7 +515,8 @@ describe('triggerDataUpdated', () => {
               "data": "{"patchList":[{"id":11}],"flushOptions":{"triggerDataUpdated":true,"emptyPatch":true}}",
               "patchOptions": {
                 "flowIds": [
-                  666,
+                  701,
+                  705,
                 ],
                 "reloadVersion": 0,
               },
@@ -526,7 +529,8 @@ describe('triggerDataUpdated', () => {
               "data": "{"patchList":[{"id":12,"snapshotPatch":[3,-5,0,"update"]}]}",
               "patchOptions": {
                 "flowIds": [
-                  666,
+                  702,
+                  707,
                 ],
                 "reloadVersion": 0,
               },
@@ -539,7 +543,8 @@ describe('triggerDataUpdated', () => {
               "data": "{"patchList":[{"id":13,"snapshotPatch":[3,-7,0,"update"]}]}",
               "patchOptions": {
                 "flowIds": [
-                  666,
+                  703,
+                  709,
                 ],
                 "reloadVersion": 0,
               },

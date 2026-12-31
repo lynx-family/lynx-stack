@@ -2,4 +2,4 @@
 "@lynx-js/react": patch
 ---
 
-Keep Snapshot and Element Template trace marks for `setState` calls during `componentWillMount` without linking them to a later update or error boundary retry.
+Prevent `setState` calls in `componentWillMount` from linking to unrelated updates or error boundary retries in Snapshot and Element Template.

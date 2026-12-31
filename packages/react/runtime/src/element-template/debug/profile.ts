@@ -1,25 +1,16 @@
 // Copyright 2024 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
-import { Component, options } from 'preact';
-import type { ComponentClass, VNode } from 'preact';
+import { options } from 'preact';
+import type { Component, ComponentClass, VNode } from 'preact';
 
 import type { TraceOption } from '@lynx-js/types';
 
 import { globalCommitContext } from '../../core/commit-context.js';
 import { installPatchProfileHooks } from '../../core/debug/patchProfile.js';
+import { installUpdateProfileHooks } from '../../core/debug/updateProfile.js';
 import { profileEnd, profileStart } from '../../shared/profile.js';
-import {
-  BITS,
-  COMMIT,
-  COMPONENT,
-  COMPONENT_DIRTY,
-  DIFF2,
-  DIFFED,
-  NEXT_STATE,
-  PARENT_DOM,
-  RENDER,
-} from '../../shared/render-constants.js';
+import { COMMIT, COMPONENT, DIFF2, DIFFED, NEXT_STATE, RENDER, VNODE } from '../../shared/render-constants.js';
 import { getDisplayName } from '../../shared/utils.js';
 
 let installed = false;
@@ -50,56 +41,12 @@ export function initProfileHook(): void {
   const profileMark = p.profileMark.bind(p);
   const profileFlowId = p.profileFlowId.bind(p);
 
-  // Connect setState updates to their diff, commit and patch traces.
+  const updates = __BACKGROUND__
+    ? installUpdateProfileHooks(profileMark, profileFlowId, buildEnqueueArgs)
+    : undefined;
+
+  // Connect queued updates to their diff, commit and patch traces.
   {
-    const sFlowID = Symbol('FLOW_ID');
-    type PatchedComponent = Component & { [sFlowID]?: number };
-
-    if (__BACKGROUND__) {
-      function buildSetStateProfileMarkArgs(
-        currentState: Record<string, unknown>,
-        nextState: Record<string, unknown>,
-      ): Record<string, string> {
-        const EMPTY_OBJ = {};
-
-        currentState ??= EMPTY_OBJ;
-        nextState ??= EMPTY_OBJ;
-
-        return {
-          'current state keys': JSON.stringify(Object.keys(currentState)),
-          'next state keys': JSON.stringify(Object.keys(nextState)),
-          'changed (shallow diff) state keys': JSON.stringify(
-            // the setState is in assign manner, we assume nextState is a superset of currentState
-            Object.keys(nextState).filter(
-              key => currentState[key] !== nextState[key],
-            ),
-          ),
-        };
-      }
-
-      // eslint-disable-next-line @typescript-eslint/unbound-method
-      const oldSetState = Component.prototype.setState;
-      Component.prototype.setState = function(this: PatchedComponent & { [NEXT_STATE]: unknown }, state, callback) {
-        oldSetState?.call(this, state, callback);
-
-        if (this[BITS] & COMPONENT_DIRTY) {
-          const mark: TraceOption = {
-            args: buildSetStateProfileMarkArgs(
-              this.state as Record<string, unknown>,
-              this[NEXT_STATE] as Record<string, unknown>,
-            ),
-          };
-          // Preact folds componentWillMount updates into the current render.
-          // Suspense can set the parent DOM of a mounted component to null.
-          if (this[PARENT_DOM] !== undefined) {
-            this[sFlowID] ??= profileFlowId();
-            mark.flowId = this[sFlowID];
-          }
-          profileMark('ReactLynx::setState', mark);
-        }
-      };
-    }
-
     // These hot callbacks have fixed signatures; avoid collecting and spreading
     // an argument array for every host and component visited.
     // eslint-disable-next-line @typescript-eslint/unbound-method
@@ -109,11 +56,10 @@ export function initProfileHook(): void {
       if (typeof vnode.type === 'function') {
         const profileOptions: TraceOption = {};
 
-        if (__BACKGROUND__) {
-          const c = oldVNode?.[COMPONENT] as PatchedComponent | undefined;
+        if (updates) {
+          const c = oldVNode[COMPONENT];
           if (c) {
-            const flowId = c[sFlowID];
-            delete c[sFlowID];
+            const flowId = updates.takeFlowId(c);
             if (flowId) {
               const flowIds = globalCommitContext.flowIds
                 ?? (globalCommitContext.flowIds = []);
@@ -136,7 +82,8 @@ export function initProfileHook(): void {
     const oldDiffed = options[DIFFED];
     options[DIFFED] = vnode => {
       if (typeof vnode.type === 'function') {
-        profileEnd(); // for options[DIFF]
+        if (updates) updates.clearConsumedFlow(vnode);
+        profileEnd(); // for options[DIFF2]
       }
       oldDiffed?.(vnode);
     };
@@ -163,6 +110,7 @@ export function initProfileHook(): void {
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const oldRender = options[RENDER];
   options[RENDER] = (vnode: VNode) => {
+    if (updates) updates.clearConsumedFlow(vnode);
     // eslint-disable-next-line @typescript-eslint/unbound-method
     const originalRender = vnode[COMPONENT]!.render;
     vnode[COMPONENT]!.render = function render(this, props, state, context) {
@@ -180,4 +128,20 @@ export function initProfileHook(): void {
   if (__BACKGROUND__) {
     installPatchProfileHooks(profileMark);
   }
+}
+
+function buildEnqueueArgs(component: Component & { [NEXT_STATE]?: Record<string, unknown> }): Record<string, string> {
+  const componentName = getDisplayName(component[VNODE]!.type as ComponentClass);
+  const currentState = component.state as Record<string, unknown> | undefined;
+  const nextState = component[NEXT_STATE];
+  // Function components may have no state. A forced update can reuse the same object.
+  if (!currentState || !nextState || currentState === nextState) return { componentName };
+
+  const nextKeys = Object.keys(nextState);
+  return {
+    componentName,
+    'current state keys': JSON.stringify(Object.keys(currentState)),
+    'next state keys': JSON.stringify(nextKeys),
+    'changed (shallow diff) state keys': JSON.stringify(nextKeys.filter(key => currentState[key] !== nextState[key])),
+  };
 }

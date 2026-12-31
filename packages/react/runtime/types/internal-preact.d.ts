@@ -8,6 +8,7 @@ import type { BackgroundSnapshotRoot } from '../src/snapshot/snapshot/background
 
 declare module 'preact' {
   interface Options {
+    _enqueueRender?(component: Component): void;
     /** _diff */
     __b?(vnode: VNode): void;
     /** _render */
