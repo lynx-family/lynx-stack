@@ -1120,24 +1120,4 @@ mod segmented_walk {
     assert!(walk.is_exhausted());
     assert!(document.advance_segment(&mut walk).is_none());
   }
-
-  #[test]
-  fn rewind_after_discovers_mid_dispatch_listener_addition() {
-    let (mut document, _page, outer, inner) = nested();
-    document.add_listener(inner, "tap", BUBBLE);
-
-    let steps = document.event_steps(inner, true, true);
-    let mut walk = document.event_walk(&steps, "tap", &EventDetail::None);
-    let segment = document.advance_segment(&mut walk).expect("inner bubble");
-    assert_eq!(segment.len(), 1);
-    assert!(walk.is_exhausted());
-
-    document.add_listener(outer, "tap", BUBBLE);
-    walk.rewind_after(segment[0].step_index);
-    let segment = document
-      .advance_segment(&mut walk)
-      .expect("newly added outer bubble");
-    assert_eq!(at(&segment), [(outer, false)]);
-    assert!(document.advance_segment(&mut walk).is_none());
-  }
 }

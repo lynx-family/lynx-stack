@@ -2,16 +2,16 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-//! The description against web-core-engine's own cascade, and the file the browser
-//! check reads.
+//! The description against web-core-engine's own cascade, and the file a test in
+//! a browser reads.
 //!
 //! `composite_animations.json` holds, per case, a description in the shape
 //! the runtime's `exported-animations.ts` takes (times in
 //! milliseconds, an infinite number as `null` where a number is due) and the
 //! `opacity` and `transform` web-core-engine computes at later instants or scroll
-//! offsets. `check:exported-animations` plays the descriptions in Chrome on
-//! the same boxes and compares. `WEB_CORE_ENGINE_UPDATE_FIXTURES=1` writes the
-//! file again.
+//! offsets. `web-core-e2e/tests/web-core-wasm/exported-animations.spec.ts`
+//! plays the descriptions in a browser on the same boxes and compares.
+//! `WEB_CORE_ENGINE_UPDATE_FIXTURES=1` writes the file again.
 
 use std::fmt::Write as _;
 use std::path::Path;

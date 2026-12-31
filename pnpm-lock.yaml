@@ -3308,6 +3308,9 @@ importers:
       '@lynx-js/rspeedy':
         specifier: workspace:*
         version: link:../../rspeedy/core
+      '@lynx-js/template-webpack-plugin':
+        specifier: workspace:*
+        version: link:../../webpack/template-webpack-plugin
       '@lynx-js/web-core':
         specifier: workspace:*
         version: link:../web-core

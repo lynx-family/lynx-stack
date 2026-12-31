@@ -16,7 +16,6 @@ pub struct PageConfig {
   pub default_display_linear: bool,
   pub default_overflow_visible: bool,
   pub enable_css_selector: bool,
-  pub enable_js_data_processor: bool,
   pub enable_css_inheritance: bool,
 }
 
@@ -24,7 +23,6 @@ pub(crate) const STANDARD_PAGE_CONFIG: PageConfig = PageConfig {
   default_display_linear: true,
   default_overflow_visible: true,
   enable_css_selector: true,
-  enable_js_data_processor: false,
   enable_css_inheritance: false,
 };
 

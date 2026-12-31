@@ -91,7 +91,6 @@ pub struct HostStep {
   pub node: NodeId,
   pub target: NodeId,
   pub capture: bool,
-  pub step_index: usize,
 }
 
 #[derive(Debug)]
@@ -112,11 +111,6 @@ impl EventWalk<'_> {
   #[must_use]
   pub fn is_exhausted(&self) -> bool {
     self.at >= self.steps.steps().len()
-  }
-
-  pub fn rewind_after(&mut self, step_index: usize) {
-    self.at = step_index.saturating_add(1);
-    self.component_ran_at = None;
   }
 }
 
@@ -203,7 +197,6 @@ impl Document {
           node: step.node,
           target: step.target,
           capture: step.capture,
-          step_index: walk.at,
         });
       }
       walk.at += 1;
