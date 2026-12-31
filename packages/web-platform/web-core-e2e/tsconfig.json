@@ -4,12 +4,16 @@
     "composite": true,
     "lib": ["DOM", "ESNext"],
     "isolatedDeclarations": false,
+    // The tests of `web-core-wasm` name modules by their `.ts` files.
+    "allowImportingTsExtensions": true,
+    "emitDeclarationOnly": true,
   },
   "include": [
     "./tests/**/*.ts",
     "./shell-project/**/*.ts",
     "./accepted-differences.ts",
     "./fixtures.ts",
+    "./web-core-wasm-pending.ts",
   ],
   "references": [
     { "path": "../web-core" },
