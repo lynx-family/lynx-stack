@@ -1,2 +1,6 @@
 # Built external bundle (produced by `pnpm build:external-libs`)
 resources/external-bundle/
+
+# What a run writes. Playwright looks for tests in every directory that this
+# file does not ignore, and a directory a worker removes meanwhile fails that.
+test-results/

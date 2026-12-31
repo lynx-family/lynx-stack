@@ -22,13 +22,14 @@
 // otherwise or an edge half a pixel away. It is not for an element that is
 // missing or extra, a place or size that rounding does not explain, another font
 // or line break, another colour, a cut or a marker no other ruling covers, or
-// another value or event. Such an image stays web-core's and its test fails.
+// another value or event. Such an image stays web-core's, and its test is not run
+// (`web-core-wasm-pending.ts`).
 //
 // The expected images are Linux's. To write one after such a judgement, run on
 // Linux
 // `playwright test --project=web-core-wasm --update-snapshots -g '<test>$'`
 // and keep only what it wrote below `web-core-wasm/`: another image of the same
-// test is web-core's.
+// test is web-core's. A test on the pending list is taken off it first.
 
 import type { TestInfo } from '@playwright/test';
 
