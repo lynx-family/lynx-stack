@@ -3,6 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import {
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -87,6 +88,7 @@ const parts = {
 /** The names a runtime assigns on the scope. */
 interface CardNames {
   __Card__: string;
+  _ReportError(error?: unknown, options?: { level?: string }): void;
   _SetSourceMapRelease(errInfo?: { release?: string }): void;
   __AdoptStyleSheet(handle: { url: string }): null;
   __LoadLepusChunk(
@@ -101,6 +103,8 @@ interface CardNames {
 /** The runtime made last writes its names here: Node's `globalThis`, the realm's global. */
 const card = globalThis as unknown as CardNames;
 
+const SCREEN = { pixelRatio: 3, pixelWidth: 1179, pixelHeight: 2556 };
+
 function createRuntime(values: Partial<Startup> = {}): MainThreadRuntime {
   return createMainThreadRuntime(
     globalThis as unknown as Record<string, unknown>,
@@ -111,12 +115,16 @@ function createRuntime(values: Partial<Startup> = {}): MainThreadRuntime {
         initData: {},
         globalProps: {},
         initialProcessor: '',
+        screen: SCREEN,
+        enableJSDataProcessor: false,
         ...values,
       },
     },
   );
 }
 
+/** The entry of the card `createRuntime` makes. */
+const ENTRY = 'https://example.test/page/main.js/root.js?version=2#entry';
 /** What the mock host serves a load from, by the URL it is asked for. */
 const hostFiles = new Map<string, string>();
 /** Every load, as the URL and the parameter list it was asked for. */
@@ -158,7 +166,7 @@ describe('main-thread lifecycle runtime', () => {
       __FlushElementTree: flushElementTree,
       lynx: mts.lynx,
       NativeModules: undefined,
-      _ReportError: mts._ReportError,
+      _ReportError: mts.lynx.reportError,
     };
     for (const [name, value] of Object.entries(names)) {
       expect(global[name], name).toBe(value);
@@ -368,11 +376,6 @@ describe('main-thread lifecycle runtime', () => {
     expect(mts.lynx).toMatchObject(functions);
   });
 
-  it('starts the background thread with the processed data and this realm\'s SystemInfo', () => {
-    mts.__WebCoreWasmConnectBackground({ seed: 1 });
-    expect(sent).toEqual([['start', { seed: 1 }, mts.lynx.SystemInfo]]);
-  });
-
   it('tells the background thread each Context event at the call, in order', () => {
     const contextEvent = { type: 'custom', data: 0, extra: true };
     mts.lynx.getJSContext().dispatchEvent(contextEvent);
@@ -404,13 +407,13 @@ describe('runtime events and diagnostics', () => {
       order.push('second');
     });
     reportedErrors.mockClear();
-    engine.addEventListener('__RenderPage', first);
-    engine.addEventListener('__RenderPage', second);
-    mts.__WebCoreWasmRenderPage({ seed: 1 });
+    engine.addEventListener('__UpdatePage', first);
+    engine.addEventListener('__UpdatePage', second);
+    void mts.__WebCoreWasmUpdateData({ seed: 1 }, '');
     expect(order).toEqual(['first', 'second']);
     const event = {
-      type: '__RenderPage',
-      data: [{ seed: 1 }],
+      type: '__UpdatePage',
+      data: [{ seed: 1 }, { processorName: '' }],
       origin: 'ENGINECONTEXT',
     };
     expect(first).toHaveBeenCalledExactlyOnceWith(event);
@@ -419,9 +422,9 @@ describe('runtime events and diagnostics', () => {
       'error',
       expect.objectContaining({ message: 'engine listener failed' }),
     );
-    engine.removeEventListener('__RenderPage', first);
-    engine.removeEventListener('__RenderPage', second);
-    mts.__WebCoreWasmRenderPage({ seed: 2 });
+    engine.removeEventListener('__UpdatePage', first);
+    engine.removeEventListener('__UpdatePage', second);
+    void mts.__WebCoreWasmUpdateData({ seed: 2 }, '');
     expect(first).toHaveBeenCalledTimes(1);
     expect(second).toHaveBeenCalledTimes(1);
     await Promise.resolve();
@@ -480,7 +483,6 @@ describe('runtime events and diagnostics', () => {
     const mts = createRuntime({
       globalProps: { keep: 1, nested: { value: 2 } },
     });
-    mts.__WebCoreWasmInitializeMTS({ systemInfo: {} });
     const before = mts.lynx.__globalProps;
     (before['nested'] as { value: number }).value = 99;
     const apply = (data: Record<string, unknown>) =>
@@ -586,16 +588,20 @@ describe('runtime events and diagnostics', () => {
     }
   });
 
-  it('selects named MTS processors and preserves raw data/name only in JS processor mode', () => {
+  it('selects named MTS processors and preserves raw data/name only in JS processor mode', async () => {
     const oldProcess = scope.processData,
       oldRender = scope.renderPage,
       oldUpdate = scope.updatePage;
-    const mts = createRuntime({ initialProcessor: 'initial' });
-    const engine = mts.lynx.getEngine(), render = rstest.fn();
-    engine.addEventListener('__RenderPage', render);
+    hostFiles.set(ENTRY, ';');
     try {
       for (const onJS of [false, true]) {
-        mts.__WebCoreWasmInitializeMTS({ enableJSDataProcessor: onJS });
+        const mts = createRuntime({
+          initData: { raw: 3 },
+          initialProcessor: 'initial',
+          enableJSDataProcessor: onJS,
+        });
+        const render = rstest.fn();
+        mts.lynx.getEngine().addEventListener('__RenderPage', render);
         const process = rstest.fn((data, name) => ({
           value: data.raw + 1,
           name,
@@ -605,10 +611,12 @@ describe('runtime events and diagnostics', () => {
           throw Error('legacy renderer must not run beside engine listener');
         };
         scope.updatePage = rstest.fn();
-        const data = mts.__WebCoreWasmProcessInitData({ raw: 3 });
-        mts.__WebCoreWasmRenderPage(data);
-        expect(data).toEqual(onJS ? { raw: 3 } : { value: 4, name: 'initial' });
-        expect(render).toHaveBeenLastCalledWith({
+        await mts.__WebCoreWasmBoot();
+        const data = onJS ? { raw: 3 } : { value: 4, name: 'initial' };
+        expect(sent.splice(0)).toEqual([
+          ['start', data, mts.lynx.SystemInfo],
+        ]);
+        expect(render).toHaveBeenCalledExactlyOnceWith({
           type: '__RenderPage',
           data: [data],
           origin: 'ENGINECONTEXT',
@@ -627,6 +635,7 @@ describe('runtime events and diagnostics', () => {
         );
       }
     } finally {
+      hostFiles.delete(ENTRY);
       scope.processData = oldProcess;
       scope.renderPage = oldRender;
       scope.updatePage = oldUpdate;
@@ -663,12 +672,113 @@ describe('runtime events and diagnostics', () => {
   it('reports diagnostics to the host, with severity and the values themselves', () => {
     reportedErrors.mockClear();
     const error = new Error('render failed');
-    mts._ReportError(error, { level: 'warning' });
+    card._ReportError(error, { level: 'warning' });
     expect(reportedErrors.mock.lastCall?.[0]).toBe('warn');
     expect(reportedErrors.mock.lastCall?.[1]).toBe(error);
     mts.lynx.reportError('still running', { level: 'error' });
     expect(reportedErrors).toHaveBeenLastCalledWith('error', 'still running');
     expect(sent).toEqual([]);
+  });
+});
+
+describe('boot', () => {
+  const steps: string[] = [];
+  const step = (name: string) => () => {
+    steps.push(name);
+  };
+  const global = globalThis as unknown as Record<string, unknown>;
+
+  beforeEach(() => {
+    steps.length = 0;
+    reportedErrors.mockClear();
+    flushElementTree.mockImplementation(step('flush'));
+    global['bootStep'] = (name: string) => steps.push(name);
+    scope.processData = (data) => {
+      steps.push(`processor after ${sent.length} calls`);
+      return { processed: data };
+    };
+    scope.renderPage = (data) => {
+      steps.push(`render after ${String(sent[0]?.[0])}`);
+      Promise.resolve().then(step('job of the render'));
+      return data;
+    };
+  });
+
+  afterEach(() => {
+    flushElementTree.mockReset();
+    hostFiles.delete(ENTRY);
+    delete global['bootStep'];
+    scope.processData = undefined;
+    scope.renderPage = undefined;
+  });
+
+  it('runs the entry and its jobs, the processor, the background thread, the render and the flush', async () => {
+    hostFiles.set(
+      ENTRY,
+      `bootStep('entry');
+      Promise.resolve().then(() => bootStep('job of the entry'));`,
+    );
+    const mts = createRuntime({ initData: { seed: 1 } });
+    await mts.__WebCoreWasmBoot();
+    expect(steps).toEqual([
+      'entry',
+      'job of the entry',
+      'processor after 0 calls',
+      'render after start',
+      'job of the render',
+      'flush',
+    ]);
+    expect(moduleLoads.at(-1)).toEqual([ENTRY, '']);
+    expect(sent).toEqual([
+      ['start', { processed: { seed: 1 } }, mts.lynx.SystemInfo],
+    ]);
+    expect(reportedErrors).not.toHaveBeenCalled();
+  });
+
+  it('goes on past an entry that throws or does not compile, which is reported', async () => {
+    for (
+      const [text, error] of [
+        [`throw Error('entry failed')`, { message: 'entry failed' }],
+        ['(', { name: 'SyntaxError' }],
+      ] as const
+    ) {
+      steps.length = 0;
+      sent.length = 0;
+      reportedErrors.mockClear();
+      hostFiles.set(ENTRY, text);
+      await createRuntime().__WebCoreWasmBoot();
+      expect(reportedErrors).toHaveBeenCalledExactlyOnceWith(
+        'error',
+        expect.objectContaining(error),
+      );
+      expect(steps).toEqual([
+        'processor after 0 calls',
+        'render after start',
+        'job of the render',
+        'flush',
+      ]);
+    }
+  });
+
+  it('rejects for a bundle without an entry, and nothing of the card runs', async () => {
+    await expect(createRuntime().__WebCoreWasmBoot()).rejects.toThrow(
+      'has no main-thread entry (`root`)',
+    );
+    expect(steps).toEqual([]);
+    expect(sent).toEqual([]);
+    expect(reportedErrors).not.toHaveBeenCalled();
+  });
+
+  it('renders the init data of the page when the entry clears lynx.__initData', async () => {
+    hostFiles.set(ENTRY, 'lynx.__initData = undefined;');
+    const render = rstest.fn();
+    scope.processData = undefined;
+    scope.renderPage = render;
+    const mts = createRuntime({ initData: { seed: 1 } });
+    await mts.__WebCoreWasmBoot();
+    expect(mts.lynx.__initData).toBeUndefined();
+    expect(render).toHaveBeenCalledExactlyOnceWith({ seed: 1 });
+    expect(sent[0]?.[1]).toEqual({ seed: 1 });
   });
 });
 
@@ -716,26 +826,25 @@ describe('the names a card reads', () => {
 
   beforeAll(() => {
     runtime = createRuntime({ cardUrl, globalProps: { theme: 'light' } });
-    runtime.__WebCoreWasmInitializeMTS({ systemInfo: { pixelRatio: 3 } });
   });
 
   it('are there before the entry runs', () => {
     expect(global['SystemInfo']).toBe(runtime.lynx.SystemInfo);
     expect(global['SystemInfo'])
-      .toEqual({ platform: 'web', lynxSdkVersion: '4.1.0', pixelRatio: 3 });
+      .toEqual({ platform: 'web', lynxSdkVersion: '4.1.0', ...SCREEN });
     expect(Object.isFrozen(global['SystemInfo'])).toBe(true);
     expect(global['__globalProps']).toBe(runtime.lynx.__globalProps);
     expect(global['__Card__']).toBe(cardUrl);
   });
 
-  it('are read again by code that already ran: new global props, and a function the card replaced', () => {
+  it('are read again by code that already ran: new global props, and a function the card replaced', async () => {
     const url = `${cardUrl}/root.js`;
     hostFiles.set(
       url,
       `globalThis.cardReads = () => [__Card__, __globalProps, SystemInfo];
       globalThis.cardFlushes = () => __FlushElementTree();`,
     );
-    runtime.__WebCoreWasmRunEntry(url);
+    await runtime.__WebCoreWasmBoot();
     expect(moduleLoads.at(-1)).toEqual([url, '']);
     const reads = global['cardReads'] as () => unknown[];
     expect(reads()).toEqual([
