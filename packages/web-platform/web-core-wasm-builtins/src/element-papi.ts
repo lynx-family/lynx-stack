@@ -207,30 +207,6 @@ interface Handle {
   [unansweredSymbol]?: true | undefined;
 }
 
-/**
- * The five Lynx page switches a document is built with, as the boot module
- * is written with them.
- *
- * The host writes them into the boot module as boolean literals; the boot
- * module reads `enableJSDataProcessor` out of the record for the MTS runtime
- * and hands the whole record to the constructor below.
- */
-export interface PageConfig {
-  /** Whether elements default to `display: linear`. */
-  readonly defaultDisplayLinear: boolean;
-  /** Whether elements default to visible overflow. */
-  readonly defaultOverflowVisible: boolean;
-  /** Whether author CSS selector matching is enabled. */
-  readonly enableCssSelector: boolean;
-  /** Whether page data reaches BTS without the MTS processor running. */
-  readonly enableJSDataProcessor: boolean;
-  /**
-   * Whether a `text` inside a `view` takes the view's `color` and
-   * `text-decoration`: the page's `enableCSSInheritance`.
-   */
-  readonly enableCssInheritance: boolean;
-}
-
 function nodeIdOf(handle: unknown): number {
   return (handle as Handle)[nodeIdSymbol];
 }
@@ -1001,7 +977,6 @@ export type ElementHost = Pick<
   | 'callElementMethod'
   | 'childElementIds'
   | 'childIndex'
-  | 'createDocument'
   | 'createElement'
   | 'createPage'
   | 'createPlaceholders'
@@ -1039,7 +1014,6 @@ export function createElementPapi(scope: object, host: ElementHost) {
     callElementMethod,
     childElementIds,
     childIndex,
-    createDocument,
     createElement,
     createPage,
     createPlaceholders,
@@ -1144,26 +1118,6 @@ export function createElementPapi(scope: object, host: ElementHost) {
       else dropElement(nodeId);
     },
   );
-
-  /**
-   * The realm's document: constructing one creates it in the host, which
-   * refuses a second. The boot module constructs it, before it loads the card's
-   * entry, with the configuration as the one argument; the view's own
-   * resources — its metrics, its fonts, its style pool and its author
-   * stylesheets — stay on the host side. The call never waits: the author
-   * stylesheets are mounted by the first `__FlushElementTree`, in listed order.
-   */
-  class Document {
-    constructor(config: PageConfig) {
-      createDocument(
-        config.defaultDisplayLinear,
-        config.defaultOverflowVisible,
-        config.enableCssSelector,
-        config.enableJSDataProcessor,
-        config.enableCssInheritance,
-      );
-    }
-  }
 
   let pageHandle: Handle | undefined;
   // The page's node id, from the first `__CreatePage` on. No unique id equals NaN,
@@ -3306,7 +3260,6 @@ export function createElementPapi(scope: object, host: ElementHost) {
   }
 
   return {
-    Document,
     __AddClass,
     __AddConfig,
     __AddDataset,

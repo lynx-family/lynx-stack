@@ -15,26 +15,12 @@ import {
   createElementPapi,
   type ElementHost,
   type ElementPapi,
-  type PageConfig,
 } from '../src/element-papi.ts';
 
 /** The PAPI of a fresh realm over `native`, whose global is Node's. */
 function createPapi(native: MockWebCoreWasm = mock): ElementPapi {
   return createElementPapi(globalThis, native);
 }
-
-/**
- * The page configuration a boot module is written with and hands to the
- * constructor. Its five switches are the host's; nothing in this file reads
- * them, and the constructor's only job is to pass them on, in order.
- */
-const PAGE_CONFIG: PageConfig = {
-  defaultDisplayLinear: true,
-  defaultOverflowVisible: false,
-  enableCssSelector: false,
-  enableJSDataProcessor: true,
-  enableCssInheritance: true,
-};
 
 /**
  * Every native member, plus the recorded calls, a filter over them, and the
@@ -186,11 +172,6 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
           if (host.finishRefusal !== undefined) throw host.finishRefusal;
         },
       };
-    },
-    // Arguments are recorded rather than ignored: a test asserts the five
-    // switches arrive as booleans, in `PageConfig`'s order.
-    createDocument: (...args: unknown[]) => {
-      calls.push(['createDocument', ...args]);
     },
     createPage: () => {
       calls.push(['createPage']);
@@ -669,20 +650,8 @@ describe('installation', () => {
         ...names,
         '__WebCoreWasmDispatchEvent',
         '__WebCoreWasmSendExposureRecords',
-        // Not a PAPI member: the lifecycle export the boot module
-        // constructs, which is no name a card has.
-        'Document',
       ].sort(),
     );
-  });
-
-  it('creates the realm\'s document once, over the config it is given', () => {
-    void new elementModule.Document(PAGE_CONFIG);
-    expect(mock.named('createDocument')).toEqual([
-      // `PageConfig`'s order: display, overflow, selectors, processor,
-      // inheritance.
-      ['createDocument', true, false, false, true, true],
-    ]);
   });
 
   it('does not install __DropElement: collection is the only release path', () => {
