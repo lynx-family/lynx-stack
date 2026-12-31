@@ -88,7 +88,7 @@ fn every_fixture_bundle_loads() {
     "basic-mts-run-on-background",
     "basic-mts-run-on-main-thread",
     "basic-performance-large-css",
-    "css-custom-sections",
+    "config-css-custom-sections",
   ] {
     let mut engine = engine();
     let loaded = engine
@@ -106,7 +106,7 @@ fn every_fixture_bundle_loads() {
 fn named_sheets_wait_for_a_script_to_ask() {
   let mut engine = engine();
   let loaded = engine
-    .load_bundle(&fixtures::sections("css-custom-sections"))
+    .load_bundle(&fixtures::sections("config-css-custom-sections"))
     .expect("decodes");
   let sheet = loaded
     .named_style_sheets

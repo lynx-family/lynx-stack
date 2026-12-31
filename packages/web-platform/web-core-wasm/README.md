@@ -74,9 +74,9 @@ pnpm --filter @lynx-js/web-core-wasm test
 The built-ins have tests of their own in their package. The TypeScript build of the
 repository is the type check of the sources; the tests are not type-checked.
 
-The Rust tests read the cards of `@lynx-js/web-core-wasm-fixtures`, which the
-build compiles. `test` runs the Rstest tests in `tests/`, on Node. What needs a
-browser is in the Playwright suite.
+The Rust tests read cards of `@lynx-js/web-core-e2e`, which `pnpm turbo build`
+compiles to `packages/web-platform/web-core-e2e/dist`. `test` runs the Rstest
+tests in `tests/`, on Node. What needs a browser is in the Playwright suite.
 
 ### The Playwright suite
 

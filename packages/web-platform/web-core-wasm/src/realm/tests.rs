@@ -81,7 +81,7 @@ fn an_installed_container_answers_its_bodies_and_named_sheets() {
   let mut sources = sources(&mut engine);
   let url = Url::parse("https://cdn.example/lazy.bundle?v=1").unwrap();
   sources
-    .install_container(&url, &fixtures::sections("css-custom-sections"))
+    .install_container(&url, &fixtures::sections("config-css-custom-sections"))
     .expect("the container installs");
   assert!(
     sources
@@ -101,7 +101,7 @@ fn a_container_with_a_broken_section_installs_nothing() {
   let mut engine = engine();
   let mut sources = sources(&mut engine);
   let url = Url::parse("https://cdn.example/lazy.bundle").unwrap();
-  let sections = fixtures::sections("css-custom-sections");
+  let sections = fixtures::sections("config-css-custom-sections");
   let truncated = |bytes: &Option<Vec<u8>>| {
     let bytes = bytes.as_ref().expect("the fixture has the section");
     Some(bytes[..bytes.len() / 2].to_vec())
@@ -133,7 +133,7 @@ fn a_container_with_a_broken_section_installs_nothing() {
 fn a_style_sheet_is_named_by_its_url() {
   let mut engine = engine();
   let mut sources = sources(&mut engine);
-  let named: Vec<String> = web::decode(&fixtures::sections("css-custom-sections"))
+  let named: Vec<String> = web::decode(&fixtures::sections("config-css-custom-sections"))
     .unwrap()
     .named_style_sheets
     .into_keys()
@@ -142,7 +142,7 @@ fn a_style_sheet_is_named_by_its_url() {
   let sheet = named_style_url(&lazy, named.first().expect("a named sheet"));
   assert!(sources.style_sheet_at(sheet.as_str()).is_none());
   sources
-    .install_container(&lazy, &fixtures::sections("css-custom-sections"))
+    .install_container(&lazy, &fixtures::sections("config-css-custom-sections"))
     .unwrap();
   assert!(matches!(
     sources.style_sheet_at(sheet.as_str()),

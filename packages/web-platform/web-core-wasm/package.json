@@ -44,7 +44,6 @@
     "@lynx-js/web-core-wasm-builtins": "workspace:*"
   },
   "devDependencies": {
-    "@lynx-js/web-core-wasm-fixtures": "workspace:*",
     "@rsbuild/core": "catalog:rsbuild",
     "@rstest/core": "catalog:rstest",
     "fb-dotslash": "^0.5.8",

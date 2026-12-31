@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 
 //! Tests decoding the sections of real `.web.bundle` files produced by the
-//! package `web-core-wasm-fixtures`.
+//! package `web-core-e2e`.
 
 use web_core_engine::lynx::page::{PageConfig, PreparsedRule, PreparsedStyleSheet};
 use web_core_style_info::css_property::ParsedDeclaration;
@@ -139,7 +139,7 @@ fn rejects_a_configuration_that_is_no_object() {
 
 #[test]
 fn decodes_css_custom_sections_into_named_style_sheets() {
-  let template = decode(&fixtures::sections("css-custom-sections")).unwrap();
+  let template = decode(&fixtures::sections("config-css-custom-sections")).unwrap();
 
   let sheets = &template.named_style_sheets;
   assert_eq!(
@@ -184,7 +184,7 @@ fn decodes_css_custom_sections_into_named_style_sheets() {
 
 #[test]
 fn rejects_corrupt_style_sections() {
-  let sections = fixtures::sections("css-custom-sections");
+  let sections = fixtures::sections("config-css-custom-sections");
   let corrupt = |bytes: &Option<Vec<u8>>| {
     let mut bytes = bytes.clone().unwrap();
     let end = bytes.len();
