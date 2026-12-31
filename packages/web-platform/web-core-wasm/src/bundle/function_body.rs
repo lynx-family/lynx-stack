@@ -12,9 +12,10 @@
 //! declare the same names. The Lynx names are globals of the realm.
 //!
 //! `root` and `main-thread` of a lazy bundle, one whose own configuration has
-//! `isLazy`, are expressions, whose value is the component's. A custom section
-//! named `*.json` is its text. Every other chunk is a program. web-core's
-//! decode worker also writes the expression form for a lazy bundle alone.
+//! `isLazy`, are expressions, whose value is the component's, unless they are
+//! empty: there is no value to assign then. A custom section named `*.json` is
+//! its text. Every other chunk is a program. web-core's decode worker also
+//! writes the expression form for the nonempty code of a lazy bundle alone.
 //!
 //! [`FunctionBodyTable`] is every body the main-thread realm can load of a
 //! decoded template, under its URL (`section_url.rs`). The URLs, and the
@@ -72,7 +73,7 @@ fn function_body(section: Section, name: &str, lazy: bool, body: &str) -> String
   let name = bare(name);
   if section == Section::Custom && json_path(name) {
     body.to_owned()
-  } else if lazy && matches!(name, ROOT | MAIN_THREAD) {
+  } else if lazy && matches!(name, ROOT | MAIN_THREAD) && !body.is_empty() {
     expression(body)
   } else {
     program(body)
@@ -192,6 +193,15 @@ mod tests {
     assert_eq!(ends(Some("true")), written(true));
     assert_eq!(ends(Some("false")), written(false));
     assert_eq!(ends(None), written(false));
+  }
+
+  #[test]
+  fn an_empty_root_or_main_thread_of_a_lazy_bundle_is_a_program() {
+    for name in ["main-thread", "root"] {
+      let lazy = |body| function_body(Section::Lepus, name, true, body);
+      assert_eq!(lazy(""), main_thread_body(name, ""));
+      assert!(lazy(" ").ends_with("{ module.exports =  \n})();"));
+    }
   }
 
   #[test]
