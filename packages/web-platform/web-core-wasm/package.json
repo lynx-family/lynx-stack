@@ -49,6 +49,6 @@
     "@rsbuild/core": "catalog:rsbuild",
     "@rstest/core": "catalog:rstest",
     "fb-dotslash": "^0.5.8",
-    "jsdom": "^27.4.0"
+    "jsdom": "^31.3.0"
   }
 }
