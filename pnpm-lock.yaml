@@ -1695,8 +1695,8 @@ importers:
         specifier: ^1.1.2
         version: 1.1.2(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       xml-formatter:
-        specifier: ^3.8.1
-        version: 3.8.1
+        specifier: ^3.8.2
+        version: 3.8.2
     devDependencies:
       '@lynx-js/config-rsbuild-plugin':
         specifier: workspace:*
@@ -13526,8 +13526,8 @@ packages:
       utf-8-validate:
         optional: true
 
-  xml-formatter@3.8.1:
-    resolution: {integrity: sha512-JK68IKST2AlvPLv5C7nI8scLnXeAtIOnCtuf3FRpIv9C4JykvDCO+oLoEioDupGeZvHAlHOt7IFpnbMjv3DGvw==}
+  xml-formatter@3.8.2:
+    resolution: {integrity: sha512-q0pquJySCaRdz5QDarPX/DQlR4Z7HBeLrmhSQARjFDSKcFvfpmtsAkZjiRbLnuXr4NWusZy5hs/xoOfh23VdCA==}
     engines: {node: '>= 20'}
 
   xml-name-validator@5.0.0:
@@ -24399,7 +24399,7 @@ snapshots:
 
   ws@8.21.3: {}
 
-  xml-formatter@3.8.1:
+  xml-formatter@3.8.2:
     dependencies:
       xml-parser-xo: 4.1.8
 
