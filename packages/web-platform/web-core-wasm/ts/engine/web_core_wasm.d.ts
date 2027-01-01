@@ -88,6 +88,7 @@ export class Engine {
     nodeOf(wire_id: number): number | undefined;
     nodeText(node_id: number): string | undefined;
     nodeType(node_id: number): number;
+    numberElement(member: string, node_id: number): number;
     parentNode(node_id: number): number | undefined;
     pictureFailed(source: string): void;
     pictureLoaded(source: string, width: number, height: number): void;
@@ -116,6 +117,7 @@ export class Engine {
     setProgressTimelines(scroll: boolean, view: boolean): void;
     shadowHost(node_id: number): number | undefined;
     shadowRoot(node_id: number): number | undefined;
+    supportsStyleProperty(name: string): boolean;
     swapElement(a: number, b: number): void;
     syncClock(now: number): void;
     tagName(node_id: number): string;
@@ -185,6 +187,7 @@ export interface InitOutput {
     readonly engine_nodeOf: (a: number, b: number) => [number, number];
     readonly engine_nodeText: (a: number, b: number) => [number, number, number, number];
     readonly engine_nodeType: (a: number, b: number) => [number, number, number];
+    readonly engine_numberElement: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly engine_parentNode: (a: number, b: number) => [number, number, number, number];
     readonly engine_pictureFailed: (a: number, b: number, c: number) => void;
     readonly engine_pictureLoaded: (a: number, b: number, c: number, d: number, e: number) => void;
@@ -213,6 +216,7 @@ export interface InitOutput {
     readonly engine_setProgressTimelines: (a: number, b: number, c: number) => void;
     readonly engine_shadowHost: (a: number, b: number) => [number, number, number, number];
     readonly engine_shadowRoot: (a: number, b: number) => [number, number, number, number];
+    readonly engine_supportsStyleProperty: (a: number, b: number, c: number) => number;
     readonly engine_swapElement: (a: number, b: number, c: number) => [number, number];
     readonly engine_syncClock: (a: number, b: number) => void;
     readonly engine_tagName: (a: number, b: number) => [number, number, number, number];
