@@ -135,14 +135,6 @@ function contentBox(host: HTMLElement): Size {
   return { width: Math.max(0, width), height: Math.max(0, height) };
 }
 
-function observedContentBox(entry: ResizeObserverEntry): Size {
-  const box = entry.contentBoxSize[0];
-  if (box === undefined) {
-    return { width: entry.contentRect.width, height: entry.contentRect.height };
-  }
-  return { width: box.inlineSize, height: box.blockSize };
-}
-
 /** A card rendered into a `LynxViewElement`'s shadow root. */
 export class EngineLynxViewInstance implements LynxViewInstance {
   readonly #host: LynxViewElement;
@@ -382,8 +374,10 @@ export class EngineLynxViewInstance implements LynxViewInstance {
         this.#fail(error);
       });
     this.#resizeObserver = new ResizeObserver((entries) => {
-      const entry = entries.at(-1);
-      if (entry !== undefined) this.#resized(observedContentBox(entry));
+      const box = entries.at(-1)?.contentRect;
+      if (box !== undefined) {
+        this.#resized({ width: box.width, height: box.height });
+      }
     });
     this.#resizeObserver.observe(this.#host);
     this.#attributeObserver = new MutationObserver(this.#remeasure);
