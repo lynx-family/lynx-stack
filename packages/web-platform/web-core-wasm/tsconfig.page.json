@@ -10,12 +10,13 @@
   "include": ["ts"],
   "exclude": [
     "ts/background",
+    "ts/builtins",
     "ts/decode-worker",
     "ts/engine-realm",
     "ts/engine-worker"
   ],
   "references": [
     { "path": "../web-core/tsconfig.json" },
-    { "path": "../web-core-wasm-builtins/tsconfig.json" }
+    { "path": "./tsconfig.builtins.json" }
   ]
 }

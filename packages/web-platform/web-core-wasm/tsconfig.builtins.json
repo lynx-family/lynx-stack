@@ -1,0 +1,14 @@
+{
+  // The built-ins of a card's main-thread script (`ts/builtins`), checked with
+  // ES2025 alone, no DOM, no Worker and no Node globals, so that a name of a card
+  // is read from its scope. There is no ambient `console` either: a module that
+  // logs is given the diagnostics of the card. `ts/builtins/globals/bare-names.ts`
+  // holds that none of the names exists here. The type of the Element PAPI is the
+  // inferred one of the function that makes it, hence no `isolatedDeclarations`.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2025"],
+    "isolatedDeclarations": false
+  },
+  "include": ["ts/builtins"]
+}

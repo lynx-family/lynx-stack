@@ -7,7 +7,7 @@
 // which order it runs a capturing listener and another is the browser's.
 
 import { beforeEach, expect, it } from '@rstest/core';
-import { createContext } from '../src/event-target.ts';
+import { createContext } from '../../ts/builtins/event-target.ts';
 
 const reports: unknown[] = [];
 const make = () =>

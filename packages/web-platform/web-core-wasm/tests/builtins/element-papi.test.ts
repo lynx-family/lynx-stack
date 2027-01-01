@@ -15,7 +15,7 @@ import {
   createElementPapi,
   type ElementHost,
   type ElementPapi,
-} from '../src/element-papi.ts';
+} from '../../ts/builtins/element-papi.ts';
 
 /** The PAPI of a fresh realm over `native`, whose global is Node's. */
 function createPapi(native: MockWebCoreWasm = mock): ElementPapi {
@@ -1790,7 +1790,7 @@ function tree() {
  * `bubbles` is the event's own, and the default is what every routed Lynx
  * event is: the two that are not are an `<image>`'s `load` and `error`.
  */
-/** Segmented dispatch mode bits, mirrored from `src/element-papi.ts`. */
+/** Segmented dispatch mode bits, mirrored from `ts/builtins/element-papi.ts`. */
 const DISPATCH_BEGIN = 1;
 const DISPATCH_END = 2;
 const DISPATCH_GLOBAL = 4;
@@ -1854,7 +1854,7 @@ function dispatch(
   );
 }
 
-/** The detail kinds, mirrored from `src/element-papi.ts`. */
+/** The detail kinds, mirrored from `ts/builtins/element-papi.ts`. */
 const DETAIL_POSITION = 0;
 const DETAIL_EMPTY = 2;
 const DETAIL_EXPOSURE = 3;

@@ -61,12 +61,9 @@ import type {
   FieldsCallbackRes,
   InvokeCallbackRes,
 } from '@lynx-js/web-core/endpoints';
-import type {
-  ElementMethodCall,
-  NodeSelection,
-} from '@lynx-js/web-core-wasm-builtins';
 import type { Rpc } from '@lynx-js/web-worker-rpc';
 
+import type { ElementMethodCall, NodeSelection } from '../builtins/index.js';
 import type { CardCalls, CardProgram } from '../engine-realm/card-host.js';
 import type { PageRequests } from '../runtime/protocol.js';
 import type { Containers } from './containers.js';

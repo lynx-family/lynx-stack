@@ -33,8 +33,7 @@
 // and options read from the element, and ends the exposure of a node whose
 // element goes. The two have no code in common beyond a set of numbers.
 
-import type { IntersectionEntry } from '@lynx-js/web-core-wasm-builtins';
-
+import type { IntersectionEntry } from '../builtins/index.js';
 import type { CreateIntersectionObserverMessage } from './protocol.js';
 
 export interface IntersectionObserversOptions {

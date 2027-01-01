@@ -18,7 +18,7 @@
 // are kept here, where the ranges of an edit are applied. The texts of an edit
 // that is refused are not kept.
 
-import { splitRecord } from '@lynx-js/web-core-wasm-builtins/record';
+import { splitRecord } from '../builtins/record.js';
 import type { InspectorHost } from '../engine-realm/card-host.js';
 import {
   CDPProtocolError,

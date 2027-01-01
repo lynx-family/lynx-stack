@@ -32,7 +32,7 @@ import type {
   BackgroundCalls,
   IntersectionEntry,
   WebCoreWasmNative,
-} from '@lynx-js/web-core-wasm-builtins';
+} from '../../builtins/index.js';
 import type {
   BundleSections,
   CardRequests,

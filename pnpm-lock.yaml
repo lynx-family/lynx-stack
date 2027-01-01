@@ -3350,9 +3350,6 @@ importers:
       '@lynx-js/web-core':
         specifier: workspace:*
         version: link:../web-core
-      '@lynx-js/web-core-wasm-builtins':
-        specifier: workspace:*
-        version: link:../web-core-wasm-builtins
       '@lynx-js/web-worker-rpc':
         specifier: workspace:*
         version: link:../web-worker-rpc
@@ -3369,12 +3366,6 @@ importers:
       jsdom:
         specifier: ^27.4.0
         version: 27.4.0(supports-color@10.2.2)
-
-  packages/web-platform/web-core-wasm-builtins:
-    devDependencies:
-      '@rstest/core':
-        specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
 
   packages/web-platform/web-elements:
     dependencies:

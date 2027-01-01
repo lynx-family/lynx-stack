@@ -11,14 +11,14 @@ import {
   it,
   rstest,
 } from '@rstest/core';
-import type { ElementPapi } from '../src/element-papi.ts';
+import type { ElementPapi } from '../../ts/builtins/element-papi.ts';
 import {
   createMainThreadRuntime,
   type MainThreadRuntime,
   type Startup,
-} from '../src/main-thread-runtime.ts';
-import type { WebCoreWasmNative } from '../src/native.ts';
-import type { BackgroundCalls } from '../src/background-calls.ts';
+} from '../../ts/builtins/main-thread-runtime.ts';
+import type { WebCoreWasmNative } from '../../ts/builtins/native.ts';
+import type { BackgroundCalls } from '../../ts/builtins/background-calls.ts';
 
 const switchExposure = rstest.fn();
 // One PAPI member, which the main-thread runtime puts on the realm's global.

@@ -38,8 +38,7 @@
 //
 // Below, the main thread is the page's side.
 
-import type { IntersectionEntry } from '@lynx-js/web-core-wasm-builtins';
-
+import type { IntersectionEntry } from '../builtins/index.js';
 import type {
   InspectorAnswer,
   InspectorCalls,

@@ -25,7 +25,7 @@ import {
   createMainThreadRuntime,
   type MainThreadRuntime,
   type Startup,
-} from '@lynx-js/web-core-wasm-builtins';
+} from '../builtins/index.js';
 import type { CardCalls, CardHost } from './card-host.js';
 import type { EngineContext, RealmContext } from './host/context.js';
 import type { RealmHost } from './host/host.js';

@@ -6,10 +6,13 @@ import { beforeEach, describe, expect, it, rstest } from '@rstest/core';
 import type {
   IntersectionObserverCommand,
   IntersectionObserverPayload,
-} from '../src/background-calls.ts';
-import type { ElementPapi } from '../src/element-papi.ts';
-import { createIntersectionObservers } from '../src/intersection-observer.ts';
-import type { IntersectionEntry, WebCoreWasmNative } from '../src/native.ts';
+} from '../../ts/builtins/background-calls.ts';
+import type { ElementPapi } from '../../ts/builtins/element-papi.ts';
+import { createIntersectionObservers } from '../../ts/builtins/intersection-observer.ts';
+import type {
+  IntersectionEntry,
+  WebCoreWasmNative,
+} from '../../ts/builtins/native.ts';
 
 type Observe = WebCoreWasmNative['observeIntersections'];
 

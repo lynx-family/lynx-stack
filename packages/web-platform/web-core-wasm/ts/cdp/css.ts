@@ -23,7 +23,7 @@
 // The engine's sheet numbers are of one card. After a reset the card is
 // another, so the sheets are forgotten and not removed.
 
-import { splitRecord } from '@lynx-js/web-core-wasm-builtins/record';
+import { splitRecord } from '../builtins/record.js';
 import {
   checkObject,
   checkString,

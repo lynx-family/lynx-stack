@@ -22,6 +22,6 @@
   ],
   "references": [
     { "path": "../web-core/tsconfig.json" },
-    { "path": "../web-core-wasm-builtins/tsconfig.json" }
+    { "path": "./tsconfig.builtins.json" }
   ]
 }

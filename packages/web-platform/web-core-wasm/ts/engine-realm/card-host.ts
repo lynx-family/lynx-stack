@@ -18,10 +18,7 @@
 // card outside its program: its containers, the hot update of its styles and the
 // page's modules.
 
-import type {
-  BackgroundCalls,
-  BackgroundRequests,
-} from '@lynx-js/web-core-wasm-builtins';
+import type { BackgroundCalls, BackgroundRequests } from '../builtins/index.js';
 import type { Engine } from '../engine/web_core_wasm.js';
 import type {
   BundleSections,

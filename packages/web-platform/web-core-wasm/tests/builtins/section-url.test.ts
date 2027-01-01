@@ -12,7 +12,7 @@
 // `form_urlencoded` does, with a space as `%20`.
 
 import { describe, expect, it } from '@rstest/core';
-import { sectionURL, styleSheetURL } from '../src/section-url.ts';
+import { sectionURL, styleSheetURL } from '../../ts/builtins/section-url.ts';
 
 const BUNDLE = 'https://cdn.test/app/card.web.bundle';
 
