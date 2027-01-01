@@ -12,6 +12,7 @@
 import { encode as encodeBundle } from '@lynx-js/web-core/encode';
 
 import { expect, test as base } from '../../fixtures.js';
+import { backgroundWorkers } from './support/background-card.js';
 import { DECODE_WORKER } from './support/client-files.js';
 import { test } from './support/engine-tap.js';
 import { addView } from './support/view.js';
@@ -112,6 +113,32 @@ base(
         performance.getEntriesByType('resource').map(({ name }) => name)
       )).filter((name) => DECODE_WORKER.test(name)).length,
     ).toBe(1);
+  },
+);
+
+// As above, the view reports an error.
+base(
+  'a view whose bundle cannot be loaded keeps no background Worker',
+  async ({ page }) => {
+    const answer = Promise.withResolvers<void>();
+    await page.route('**/none.web.bundle', async (route) => {
+      await answer.promise;
+      await route.fulfill({ status: 404 });
+    });
+    await page.goto('/');
+    await page.evaluate(() => {
+      globalThis.viewEvents = { loads: [], errors: [] };
+      document.addEventListener('error', (event: Event) => {
+        if (!(event instanceof CustomEvent)) return;
+        viewEvents.errors.push([event.detail.error.message]);
+      }, true);
+    });
+    await addView(page, 'none', '/none.web.bundle', STYLE);
+    await expect.poll(() => backgroundWorkers(page).length).toBe(1);
+    answer.resolve();
+    await expect.poll(() => page.evaluate(() => viewEvents.errors))
+      .toEqual([['Failed to fetch template: Not Found']]);
+    await expect.poll(() => backgroundWorkers(page).length).toBe(0);
   },
 );
 

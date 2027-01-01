@@ -1010,6 +1010,8 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     this.#resizeObserver.disconnect();
     this.#attributeObserver.disconnect();
     globalThis.removeEventListener('resize', this.#remeasure);
+    // A card that runs there goes on until the view is removed.
+    if (!this.#background.started) this.#background.leave();
     this.#reportError(
       error instanceof Error ? error : new Error(messageOf(error)),
       '',
