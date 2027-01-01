@@ -2,16 +2,46 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, resolve } from 'node:path';
+import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { defineConfig } from '@rslib/core';
 import type { RslibConfig } from '@rslib/core';
+import ts from 'typescript';
 
 const packageDir = dirname(fileURLToPath(import.meta.url));
 const localRequire = createRequire(import.meta.url);
+
+// Legacy Radon, compiler-only, and timing globals declared in
+// `@lynx-js/type-element-api` that are disallowed or absent on Fiber MTS.
+const STRIPPED_ELEMENT_PAPI_GLOBALS = new Set<string>([
+  '__AddEvent',
+  '__AddTimingListener',
+  '__BindPipelineIDWithTimingFlag',
+  '__CreateFor',
+  '__CreateGestureDetector',
+  '__CreateIf',
+  '__CreateStyleObject',
+  '__GeneratePipelineOptions',
+  '__MarkTiming',
+  '__OnPipelineStart',
+  '__SetLepusInitData',
+  '__SetStaticStyle',
+  '__SetStyleObject',
+  '__UpdateForChildCount',
+  '__UpdateIfNodeIndex',
+  '__UpdateStyleObject',
+]);
 
 function findPackageDir(entryPath: string): string {
   let current = dirname(entryPath);
@@ -47,19 +77,6 @@ function formatLicenseBlock(title: string, text: string): string[] {
 
 function buildBundledLicenseHeader(): string {
   const acornLicense = readPackageFile(localRequire, 'acorn', 'LICENSE');
-  const eslintScopePkgPath = localRequire.resolve(
-    'eslint-scope-9/package.json',
-  );
-  const eslintScopeRequire = createRequire(eslintScopePkgPath);
-  const eslintScopeLicense = readFileSync(
-    resolve(dirname(eslintScopePkgPath), 'LICENSE'),
-    'utf8',
-  ).trim();
-  const estraverseLicense = readPackageFile(
-    eslintScopeRequire,
-    'estraverse',
-    'LICENSE.BSD',
-  );
   const lynxXmlPkgPath = localRequire.resolve(
     '@lynx-js/lynx-xml/package.json',
   );
@@ -83,19 +100,152 @@ function buildBundledLicenseHeader(): string {
     '/*!',
     ' * Bundled third-party software notices:',
     ...formatLicenseBlock('acorn (MIT)', acornLicense),
-    ...formatLicenseBlock('eslint-scope (BSD-2-Clause)', eslintScopeLicense),
-    ' *',
-    ' * --- estraverse & esrecurse (BSD-2-Clause) ---',
-    ' * Copyright (C) 2012-2014 Yusuke Suzuki <utatane.tea@gmail.com>',
-    ' * Copyright (C) 2012 Ariya Hidayat <ariya.hidayat@gmail.com>',
-    ' *',
-    ...estraverseLicense
-      .split('\n')
-      .map((line) => (line ? ` * ${line}` : ' *')),
     ...formatLicenseBlock('htmlparser2 (MIT)', htmlparser2License),
     ...formatLicenseBlock('entities (BSD-2-Clause)', entitiesLicense),
     ' */',
   ].join('\n');
+}
+
+function findInstalledFile(
+  startDir: string,
+  relativeNodeModulesPath: string,
+): string {
+  let current = startDir;
+  for (;;) {
+    const candidate = resolve(current, 'node_modules', relativeNodeModulesPath);
+    if (existsSync(candidate)) {
+      return candidate;
+    }
+    const parent = dirname(current);
+    if (parent === current) {
+      throw new Error(
+        `Could not locate node_modules/${relativeNodeModulesPath} from ${startDir}`,
+      );
+    }
+    current = parent;
+  }
+}
+
+function buildElementPapiDts(): string {
+  const rawApiDts = readFileSync(
+    findInstalledFile(
+      packageDir,
+      '@lynx-js/type-element-api/types/element-api.d.ts',
+    ),
+    'utf8',
+  );
+  const sourceFile = ts.createSourceFile(
+    'element-api.d.ts',
+    rawApiDts,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+
+  const edits: Array<{ start: number; end: number; replacement: string }> = [];
+  const strippedFound = new Set<string>();
+  let narrowedSetInlineStyles = false;
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isFunctionDeclaration(node) && node.name !== undefined) {
+      const name = node.name.text;
+      if (STRIPPED_ELEMENT_PAPI_GLOBALS.has(name)) {
+        strippedFound.add(name);
+        edits.push({
+          start: node.getFullStart(),
+          end: node.getEnd(),
+          replacement: '',
+        });
+        return;
+      }
+      if (name === '__SetInlineStyles' && node.parameters.length >= 2) {
+        const valueParam = node.parameters[1]!;
+        if (valueParam.type !== undefined) {
+          narrowedSetInlineStyles = true;
+          edits.push({
+            start: valueParam.type.getStart(sourceFile),
+            end: valueParam.type.getEnd(),
+            replacement: 'string | Record<string, unknown>',
+          });
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+
+  const missingStrips = [...STRIPPED_ELEMENT_PAPI_GLOBALS].filter(
+    (name) => !strippedFound.has(name),
+  );
+  if (missingStrips.length > 0) {
+    throw new Error(
+      `Expected declarations not found in @lynx-js/type-element-api: ${
+        missingStrips.join(', ')
+      }`,
+    );
+  }
+  if (!narrowedSetInlineStyles) {
+    throw new Error(
+      'Failed to narrow __SetInlineStyles parameter type in @lynx-js/type-element-api.',
+    );
+  }
+
+  edits.sort((a, b) => b.start - a.start);
+  let trimmed = rawApiDts;
+  for (const edit of edits) {
+    trimmed = `${trimmed.slice(0, edit.start)}${edit.replacement}${
+      trimmed.slice(edit.end)
+    }`;
+  }
+
+  const extrasPath = resolve(
+    packageDir,
+    'src/type-env/element-papi-extras.d.ts',
+  );
+  const extras = readFileSync(extrasPath, 'utf8').trim();
+  return `${trimmed.trimEnd()}\n\n${extras}\n`;
+}
+
+function copyDtsTree(srcRoot: string, destRoot: string): void {
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = resolve(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(fullPath);
+      } else if (entry.isFile() && entry.name.endsWith('.d.ts')) {
+        const target = resolve(destRoot, relative(srcRoot, fullPath));
+        mkdirSync(dirname(target), { recursive: true });
+        copyFileSync(fullPath, target);
+      }
+    }
+  };
+  walk(srcRoot);
+}
+
+function emitBundledTypeEnv(): void {
+  const typesOutDir = resolve(packageDir, 'scripts/types');
+  rmSync(typesOutDir, { recursive: true, force: true });
+  mkdirSync(typesOutDir, { recursive: true });
+
+  copyFileSync(
+    resolve(packageDir, 'src/type-env/mts-ambient.d.ts'),
+    resolve(typesOutDir, 'mts-ambient.d.ts'),
+  );
+  copyFileSync(
+    resolve(packageDir, 'src/type-env/bts-ambient.d.ts'),
+    resolve(typesOutDir, 'bts-ambient.d.ts'),
+  );
+  writeFileSync(
+    resolve(typesOutDir, 'element-papi.d.ts'),
+    buildElementPapiDts(),
+    'utf8',
+  );
+
+  const lynxRuntimePkgPath = localRequire.resolve(
+    '@lynx-js/lynx-runtime/package.json',
+  );
+  const lynxRuntimeDist = resolve(dirname(lynxRuntimePkgPath), 'dist');
+  copyDtsTree(lynxRuntimeDist, resolve(typesOutDir, 'lynx-runtime'));
 }
 
 const config: RslibConfig = defineConfig({
@@ -123,7 +273,7 @@ const config: RslibConfig = defineConfig({
   },
   plugins: [
     {
-      name: 'embed-third-party-licenses',
+      name: 'embed-third-party-licenses-and-type-env',
       setup(api) {
         api.onAfterBuild(() => {
           const outFile = resolve(packageDir, 'scripts/check-lynxml.mjs');
@@ -134,6 +284,7 @@ const config: RslibConfig = defineConfig({
             ? `${shebang}${header}\n${content.slice(shebang.length)}`
             : `${shebang}${header}\n${content}`;
           writeFileSync(outFile, updated, 'utf8');
+          emitBundledTypeEnv();
         });
       },
     },

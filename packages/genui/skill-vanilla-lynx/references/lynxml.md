@@ -74,7 +74,8 @@ the source of truth and compile the deliverable (see `lynx-xml`
 ## Pre-delivery Validation
 
 Run the bundled static checker (`SKILL_DIR` is the directory containing
-`SKILL.md`) on `.lynxml` files before delivery:
+`SKILL.md`) on authoring-time `.lynxml` source files (before inlining external
+`@lynx-js/lynx-runtime` scripts via `--merge-resources`) before delivery:
 
 ```bash
 # Validate a file on disk:
@@ -87,11 +88,22 @@ node "$SKILL_DIR/scripts/check-lynxml.mjs" - <<'EOF'
 EOF
 ```
 
-Add `--json` for structured `{ ok, files }` output. Exit `0` means static
-validation passed; exit `1` reports `<target>:<line>:<column> error [<code>[/<thread>]] <message>`
+Add `--json` for structured `{ ok, files, warnings? }` output. Exit `0` means
+checks ran without errors; exit `1` reports
+`<target>:<line>:<column> error [<code>[/<thread>]] <message>`
 (`envelope-error`, `syntax-error`, `unsupported-syntax`, `forbidden-api`,
-`wrong-thread-global`, `undeclared-global`). For format-only validation, run
-`npx @lynx-js/lynx-xml check <file|->`.
+`wrong-thread-global`, `undeclared-global`, `type-error`).
+
+- Validation runs in two layers: Layer A (always active: envelope, `<page>`,
+  closing-tag traps, Classic Script syntax, BTS wrapper boundaries, `@ts-*`
+  suppression ban) and Layer B (type-driven Element PAPI, `lynx`, `LynxRuntime`,
+  and thread-global checks powered by TypeScript 5.x/6.x `createProgram`).
+- `typescript` is resolved dynamically from `LYNX_CHECK_TYPESCRIPT_PATH`, the
+  current workspace, or package ancestors. If a compatible TypeScript 5.x/6.x
+  installation is unavailable, the checker emits a `WARN` message (and
+  `warnings` in `--json`) and falls back to Layer A without failing exit `0`.
+  Automated callers that require Layer B should assert `warnings` is absent.
+- For format-only validation, run `npx @lynx-js/lynx-xml check <file|->`.
 
 - When authoring or modifying a document, fix reported issues and re-run until
   exit `0`.
