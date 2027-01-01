@@ -20,6 +20,7 @@ import { test as base } from '../../fixtures.js';
 import { DIST } from './support/applier-page.js';
 import { expect } from './support/expect.js';
 import { openModulePage, SETTLE_MS } from './support/module-page.js';
+import { wav } from './support/wav.js';
 
 type Detail = Record<string, unknown>;
 
@@ -45,29 +46,6 @@ const TONES: Record<string, number> = {
   'whole': 5,
   'long': 60,
 };
-
-/** A tone as a WAV file: 8 bits a sample, one channel. */
-function wav(seconds: number): Buffer {
-  const rate = 8000;
-  const samples = rate * seconds;
-  const file = Buffer.alloc(44 + samples);
-  file.write('RIFF', 0);
-  file.writeUInt32LE(36 + samples, 4);
-  file.write('WAVEfmt ', 8);
-  file.writeUInt32LE(16, 16);
-  file.writeUInt16LE(1, 20);
-  file.writeUInt16LE(1, 22);
-  file.writeUInt32LE(rate, 24);
-  file.writeUInt32LE(rate, 28);
-  file.writeUInt16LE(1, 32);
-  file.writeUInt16LE(8, 34);
-  file.write('data', 36);
-  file.writeUInt32LE(samples, 40);
-  for (let sample = 0; sample < samples; sample += 1) {
-    file[44 + sample] = 128 + (sample % 16 < 8 ? 2 : -2);
-  }
-  return file;
-}
 
 class Player {
   readonly page: Page;
