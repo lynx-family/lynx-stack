@@ -628,7 +628,9 @@ edits of the call, is of one moment. The answers are the card's:
 - **UI methods** (`Element.invoke` of a main-thread ref, `SelectorQuery`'s
   `invoke`). `boundingClientRect` is answered by the main thread: the DOM
   rectangle, transforms and the browser's scrolling included, relative to
-  the `<lynx-view-exp>`, with the element's `id` and no `dataset`. Every other
+  the `<lynx-view-exp>`, with the element's `id` and no `dataset`. The methods
+  of an `x-webview` and an `x-audio-tt` run on the main thread too
+  ("`x-webview` and `x-audio-tt`" below). Every other
   method is the engine's (`web-core-engine/src/lynx`), with its codes: 0; 3 for an unknown method; 4 for
   params the method refuses; 7 for a state it cannot run in; 8 for a failed
   operation. web-core calls any
@@ -789,10 +791,12 @@ edits of the call, is of one moment. The answers are the card's:
     `loop-count` and `autoplay="false"` have no effect, and the methods that stop
     or resume a moving picture answer success and do nothing: the browser plays
     the file.
-- **`x-webview` and `x-audio-tt` are not run yet.** An `x-webview` is laid out
-  and drawn as an empty `<iframe>`, and an `x-audio-tt` plays nothing. Their
-  attributes have no effect, no event of theirs is fired, and their own UI methods
-  (`reload`, `play` and the others) answer code 3.
+- **`x-webview` and `x-audio-tt`.** Web-elements' own behaviour in an `<iframe>`
+  and an `<audio>` (`ts/runtime/web-view.ts`; `audio-player.ts`, whose header
+  lists five small differences). An `x-webview` without a box (`display: none`)
+  does not exist on the page: it loads nothing and its `reload` answers
+  `NO_UI_FOR_NODE`, where web-core's keeps running. An `x-audio-tt` plays
+  while it is in the document, as in web-core.
 - **`Element.animate`** (`lynx.getElementById(id).animate`, a main-thread
   ref's `animate`). Run by the browser's Web Animations API on the
   drawn element, as in web-core. The engine checks the call first, so a

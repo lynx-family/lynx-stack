@@ -10,6 +10,7 @@
     "ts/engine",
     "ts/engine-realm",
     "ts/engine-worker",
+    "ts/runtime/main-thread-methods.ts",
     "ts/runtime/protocol.ts",
     "ts/shared/cdp-params.ts",
     "ts/shared/describe.ts",

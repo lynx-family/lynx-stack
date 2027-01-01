@@ -45,6 +45,7 @@
 import type { Engine } from '../engine/web_core_wasm.js';
 import type {
   ElementRectResultMessage,
+  MethodAnsweredMessage,
   PictureEvent,
   RequestMessage,
   StartMessage,
@@ -91,7 +92,7 @@ function hasJSDataProcessor(config: string | undefined): boolean {
 
 type Queued = Exclude<
   ProgramMessage,
-  ElementRectResultMessage | RequestMessage
+  ElementRectResultMessage | MethodAnsweredMessage | RequestMessage
 >;
 
 /** Makes the program of one card, whose global object is `scope`. */
@@ -105,6 +106,7 @@ export const createCard: CreateCard = (scope, cardHost) => {
     dispatchExposureRecords,
     dispatchRouted,
     elementRectAnswered,
+    methodAnswered,
     reportThrown,
     scheduleEngineEvents,
   } = host;
@@ -409,6 +411,9 @@ export const createCard: CreateCard = (scope, cardHost) => {
     switch (message.type) {
       case 'elementRectResult':
         if (!failed) elementRectAnswered(message);
+        return;
+      case 'methodAnswered':
+        if (!failed) methodAnswered(message);
         return;
       case 'request':
         void answer(message);

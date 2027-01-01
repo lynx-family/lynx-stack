@@ -188,8 +188,8 @@ export type PictureEventMessage = { type: 'pictureEvent' } & PictureEvent;
  *   as `identifier, x, y, flags` (flags: 1 in `touches`, 2 in
  *   `targetTouches`, 4 in `changedTouches`).
  * - `key`: `keydown` or `keyup`, the `KeyboardEvent` members.
- * - `cloned`: `load` or `error` of the `LynxViewElement` that draws a frame.
- *   `detail` is the event's own, which becomes the Lynx event's `detail`
+ * - `cloned`: `load` or `error` of the `LynxViewElement` that draws a frame, or
+ *   an event of a web view or a sound. `detail` is the event's own, which becomes the Lynx event's `detail`
  *   unchanged: the engine carries it and never reads it.
  * - `exposure`: `uiappear` or `uidisappear` of the target. No value crosses:
  *   the built-ins make the detail from the target's own exposure attributes.
@@ -390,6 +390,13 @@ export interface MethodAnswer {
   data: unknown;
 }
 
+/** The answer to `callMethod` number `id`. */
+export interface MethodAnsweredMessage {
+  type: 'methodAnswered';
+  id: number;
+  answer: MethodAnswer;
+}
+
 /** The `data` of `boundingClientRect`: CSS pixels relative to the `LynxViewElement`'s border box. */
 export interface ElementRect {
   id: string;
@@ -438,6 +445,7 @@ export type MainToEngine =
   | MainThreadModulesMessage
   | SendToBackgroundMessage
   | ElementRectResultMessage
+  | MethodAnsweredMessage
   | PageAnswerMessage
   | RequestMessage;
 
@@ -518,7 +526,8 @@ export interface I18nResourceMissedMessage {
 /**
  * `boundingClientRect` of a node, called in either realm: the main thread reads
  * it from the element, after the flushes sent before it, and answers
- * `elementRectResult`. Every other UI method is the engine's.
+ * `elementRectResult`. A method of an element the main thread runs is
+ * `callMethod`; every other UI method is the engine's.
  */
 export interface ElementRectMessage {
   type: 'elementRect';
@@ -528,6 +537,16 @@ export interface ElementRectMessage {
   target: number | null;
   /** The node's `id` attribute, which goes into the answer. */
   elementId: string;
+}
+
+/** A UI method of a web view or a sound (`main-thread-methods.ts`), answered `methodAnswered`; `params` is JSON text. */
+export interface CallMethodMessage {
+  type: 'callMethod';
+  id: number;
+  /** The engine node id, `null` for a node no flush ever named. */
+  target: number | null;
+  method: string;
+  params: string;
 }
 
 /** One keyframe of an `animate`: its offset and easing when the card gave them, and its properties by IDL attribute name. */
@@ -607,6 +626,7 @@ export interface ModuleFailedMessage {
 export type EngineToMain =
   | FlushMessage
   | ElementRectMessage
+  | CallMethodMessage
   | AnimateMessage
   | ControlAnimationMessage
   | ErrorMessage
