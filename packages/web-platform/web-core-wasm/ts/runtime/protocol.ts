@@ -18,7 +18,10 @@
 // asks of the page is a request the other way (`PageRequests`), or has an
 // answer message of its own kind.
 //
-// What the element sends the background script goes by the card
+// The card's background thread is another Worker, which the page starts
+// (`StartBackgroundMessage`). The card has the port to it, which `start`
+// brings, so what the card's two scripts tell each other is not here. What the
+// element sends the background script goes by the card
 // (`SendToBackgroundMessage`), in the order of the card's other messages.
 //
 // Every message is a small tagged object. No message carries a
@@ -34,6 +37,8 @@
 // (`PageRequests.loadBundle`).
 //
 // Below, the main thread is the page's side.
+
+import type { IntersectionEntry } from '@lynx-js/web-core-wasm-builtins';
 
 import type {
   InspectorAnswer,
@@ -135,6 +140,8 @@ export interface StartMessage {
   /** The card's bundle, whose buffers are transferred. */
   bundle: BundleSections;
   manifest: LoadedBundle['manifest'];
+  /** The card's end of the channel to its background thread, transferred. */
+  background: MessagePort;
   mainThreadModules: ModuleUrls;
   screen: ScreenMetrics;
   initData: unknown;
@@ -342,6 +349,13 @@ export interface ExposureRecordsMessage {
   records: ExposureRecord[];
 }
 
+/** What the browser reported of intersection observer `observer` in one call, each target by its engine node id. */
+export interface IntersectionsMessage {
+  type: 'intersections';
+  observer: number;
+  entries: IntersectionEntry[];
+}
+
 export interface UpdateDataMessage {
   type: 'updateData';
   /** Matches a later acknowledgement to the call that sent it. */
@@ -374,6 +388,12 @@ export interface SendToBackgroundMessage {
   type: 'sendToBackground';
   call: 'sendGlobalEvent' | 'sendDevtoolEvent' | 'sendNativeModuleEvent';
   name: string;
+  data: unknown;
+}
+
+/** What the page's `onNapiModulesCall` sends the card's NAPI listeners. */
+export interface NapiDispatchMessage {
+  type: 'napiDispatch';
   data: unknown;
 }
 
@@ -439,17 +459,19 @@ export type MainToEngine =
   | FieldMessage
   | SelectionMessage
   | ExposureRecordsMessage
+  | IntersectionsMessage
   | UpdateDataMessage
   | UpdateGlobalPropsMessage
   | UpdateI18nResourcesMessage
   | MainThreadModulesMessage
   | SendToBackgroundMessage
+  | NapiDispatchMessage
   | ElementRectResultMessage
   | MethodAnsweredMessage
   | PageAnswerMessage
   | RequestMessage;
 
-/** What the page sends one card: `open` makes it, before any other message for it, and `close` ends it. */
+/** What the page sends one card: `open` makes it, before any other message for it, and `close` ends it. After that only what its background script asked is answered, until that has ended. */
 export interface CardMessage {
   card: number;
   message: MainToEngine | { type: 'open' } | { type: 'close' };
@@ -517,6 +539,32 @@ export interface SwitchExposureMessage {
   sendEvent: boolean;
 }
 
+/**
+ * Makes the card's intersection observer number `observer`
+ * (`intersection-observers.ts`), which observes nothing yet.
+ */
+export interface CreateIntersectionObserverMessage {
+  type: 'createIntersectionObserver';
+  observer: number;
+  /** The engine node id of the root, or the page's element, or the browser's viewport for `'screen'`. */
+  root: number | 'page' | 'screen';
+  /** The root margin's top, right, bottom and left, as CSS lengths. */
+  margins: string[];
+  thresholds: number[];
+}
+
+/** Adds the node `target` to intersection observer `observer`, whether or not it is drawn. */
+export interface ObserveIntersectionMessage {
+  type: 'observeIntersection';
+  observer: number;
+  target: number;
+}
+
+export interface DropIntersectionObserverMessage {
+  type: 'dropIntersectionObserver';
+  observer: number;
+}
+
 /** The card looked up an i18n resource the page has not given: the `detail` of the element's `i18nResourceMissed`. */
 export interface I18nResourceMissedMessage {
   type: 'i18nResourceMissed';
@@ -566,6 +614,8 @@ export interface AnimateMessage {
   timing: {
     duration: number;
     delay: number;
+    endDelay?: number;
+    iterationStart?: number;
     iterations: number;
     direction: string;
     fill: string;
@@ -589,20 +639,53 @@ export interface AnswerMessage {
 }
 
 /**
- * What a card asks of the page: what needs the element, or the document's
- * decode worker. It is answered by `pageAnswer`.
+ * Has the page start the card's background thread, once: it posts the card's
+ * Worker the start message, with the other end of the channel and what the
+ * element gives the background script. What the card has sent on its end by
+ * then waits in the channel.
+ */
+export interface StartBackgroundMessage {
+  type: 'startBackground';
+  /** The card's processed data. */
+  initData: unknown;
+  systemInfo: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * What a card asks of the page, for itself or for its background script: what
+ * needs the element, or the document's decode worker. A call the card waits for
+ * is answered by `pageAnswer`.
  */
 export interface PageRequests {
   /** The bundle at the absolute `url`, through the element's `fetch` event. */
   loadBundle(url: string): LoadedBundle;
   /** The sections of the bundle `bytes` are. */
   decodeBundle(bytes: Uint8Array): BundleSections;
+  /** What the listeners of the element's `fetch` event give for the absolute `url`: web-core's `FetchEventResult`. */
+  dispatchFetchEvent(url: string): Transferring;
+  nativeModulesCall(name: string, data: unknown, module: string): unknown;
+  napiModulesCall(
+    name: string,
+    data: unknown,
+    module: string,
+  ): Transferring | undefined;
+  /** Dispatches an event the background script made, on the element. */
+  dispatchViewEvent(type: string, detail: unknown): void;
+  /** Reports an error of the background script with the element's `error` event. */
+  reportError(error: Error, release: string): void;
+  reload(): void;
+}
+
+/** A value with the parts of it that are transferred at each hop to the background script. */
+export interface Transferring {
+  data: unknown;
+  transfer?: Transferable[];
 }
 
 export interface PageRequestMessage {
   type: 'pageRequest';
-  /** Matches the answer. */
-  id: number;
+  /** Matches the answer; absent when the card waits for none. */
+  id: number | undefined;
   call: keyof PageRequests;
   args: unknown[];
 }
@@ -623,6 +706,11 @@ export interface ModuleFailedMessage {
   error: unknown;
 }
 
+/** The background script of a closed card has ended: the last message of a card whose background thread was started. */
+export interface BackgroundEndedMessage {
+  type: 'backgroundEnded';
+}
+
 export type EngineToMain =
   | FlushMessage
   | ElementRectMessage
@@ -634,10 +722,15 @@ export type EngineToMain =
   | SourceMapReleaseMessage
   | UpdatedMessage
   | SwitchExposureMessage
+  | CreateIntersectionObserverMessage
+  | ObserveIntersectionMessage
+  | DropIntersectionObserverMessage
   | I18nResourceMissedMessage
   | AnswerMessage
+  | StartBackgroundMessage
   | PageRequestMessage
-  | ModuleFailedMessage;
+  | ModuleFailedMessage
+  | BackgroundEndedMessage;
 
 /** A face of a card's `@font-face` rule, by a number the Worker gave it. */
 export interface CardFontFace extends FontFaceData {

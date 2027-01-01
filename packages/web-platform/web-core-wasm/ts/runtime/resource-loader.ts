@@ -10,7 +10,7 @@
 // style sections and the main-thread scripts are asked for as the bytes the
 // bundle has, which the engine decodes; the page configuration comes decoded
 // and goes on as JSON text. The background scripts come as a blob URL each,
-// which is revoked here.
+// which whoever loads the bundle revokes; a load that fails revokes them here.
 // Nothing is given on before the worker's `done`, so a bundle
 // that breaks in a later section gives nothing.
 //
@@ -38,7 +38,7 @@ import type {
   SectionMessage,
   TransferableResponse,
 } from '@lynx-js/web-core/decode-worker/client';
-import type { BundleSections, LoadedBundle } from './protocol.js';
+import type { BundleSections, LoadedBundle, Transferring } from './protocol.js';
 
 const RAW_SECTIONS = [
   TemplateSectionLabel.StyleInfo,
@@ -213,14 +213,13 @@ export async function loadBundle(
     dispatchFetchEvent(host, request),
     decodeWorker(),
   ]);
-  const bundle = await inTurn(url, () => loadInWorker(url, answered));
-  revokeScripts(bundle);
-  return bundle;
+  return inTurn(url, () => loadInWorker(url, answered));
 }
 
 /**
  * The sections of the bundle that `bytes` are, as one from the absolute `url`:
- * nothing is fetched and no `fetch` event dispatched.
+ * nothing is fetched and no `fetch` event dispatched. Its background scripts
+ * are not kept.
  */
 export async function decodeBundle(
   url: string,
@@ -232,4 +231,23 @@ export async function decodeBundle(
   );
   revokeScripts(bundle);
   return bundle.sections;
+}
+
+/**
+ * What the listeners of the `fetch` event of `host` give for the absolute
+ * `url` a background script loads, as web-core's handler answers it: nothing
+ * when none responds.
+ */
+export async function viewFetchEvent(
+  host: EventTarget,
+  url: string,
+): Promise<Transferring> {
+  try {
+    const answer = dispatchFetchEvent(host, new Request(url));
+    if (answer === undefined) return { data: undefined };
+    const { response, transfer } = await answer;
+    return { data: { response }, transfer };
+  } catch (error) {
+    return { data: { error: (error as Error).message } };
+  }
 }
