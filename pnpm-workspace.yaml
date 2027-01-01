@@ -155,10 +155,10 @@ catalogs:
 
   # Rstest monorepo packages
   rstest:
-    "@rstest/adapter-rsbuild": "0.12.6"
-    "@rstest/adapter-rslib": "0.12.6"
-    "@rstest/coverage-istanbul": "0.12.6"
-    "@rstest/core": "0.12.6"
+    "@rstest/adapter-rsbuild": "1.0.1"
+    "@rstest/adapter-rslib": "1.0.1"
+    "@rstest/coverage-istanbul": "1.0.1"
+    "@rstest/core": "1.0.1"
 
 overrides:
   # Published @lynx-js/lynx-ui-* (pulled in by packages/genui/a2ui) peer-depend on

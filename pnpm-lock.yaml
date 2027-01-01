@@ -198,17 +198,17 @@ catalogs:
       version: 2.3.4
   rstest:
     '@rstest/adapter-rsbuild':
-      specifier: 0.12.6
-      version: 0.12.6
+      specifier: 1.0.1
+      version: 1.0.1
     '@rstest/adapter-rslib':
-      specifier: 0.12.6
-      version: 0.12.6
+      specifier: 1.0.1
+      version: 1.0.1
     '@rstest/core':
-      specifier: 0.12.6
-      version: 0.12.6
+      specifier: 1.0.1
+      version: 1.0.1
     '@rstest/coverage-istanbul':
-      specifier: 0.12.6
-      version: 0.12.6
+      specifier: 1.0.1
+      version: 1.0.1
 
 overrides:
   '@lynx-js/react': workspace:*
@@ -255,10 +255,10 @@ importers:
         version: 2.3.4(@swc/helpers@0.5.24)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       '@rstest/coverage-istanbul':
         specifier: catalog:rstest
-        version: 0.12.6(@rstest/core@0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1))(supports-color@10.2.2)
+        version: 1.0.1(@rstest/core@1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1))(supports-color@10.2.2)
       '@svitejs/changesets-changelog-github-compact':
         specifier: ^1.2.0
         version: 1.2.0
@@ -754,7 +754,7 @@ importers:
         version: 2.3.3(core-js@3.50.0)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       '@types/react':
         specifier: ^19.2.18
         version: 19.2.18
@@ -1491,7 +1491,7 @@ importers:
         version: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@26.6.11))(core-js@3.50.0)(typescript@6.0.3)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       '@types/react':
         specifier: ^19.2.18
         version: 19.2.18
@@ -1510,7 +1510,7 @@ importers:
     devDependencies:
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -1535,7 +1535,7 @@ importers:
     devDependencies:
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -1550,7 +1550,7 @@ importers:
         version: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@26.6.11))(core-js@3.50.0)(typescript@6.0.3)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -1581,7 +1581,7 @@ importers:
         version: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@26.6.11))(core-js@3.50.0)(typescript@6.0.3)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       '@types/eslint-scope':
         specifier: ^3.7.7
         version: 3.7.7
@@ -1599,7 +1599,7 @@ importers:
         version: 4.1.0
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
 
   packages/genui/openui:
     dependencies:
@@ -1627,7 +1627,7 @@ importers:
         version: 4.1.0
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
 
   packages/genui/playground:
     dependencies:
@@ -1721,7 +1721,7 @@ importers:
         version: 2.1.1(@rsbuild/core@2.3.3(core-js@3.50.0))(@rspack/core@2.3.4(@swc/helpers@0.5.24))
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       '@types/qrcode':
         specifier: ^1.5.6
         version: 1.5.6
@@ -1767,7 +1767,7 @@ importers:
         version: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@26.6.11))(core-js@3.50.0)(typescript@6.0.3)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -1798,7 +1798,7 @@ importers:
         version: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@26.6.11))(core-js@3.50.0)(typescript@6.0.3)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -1862,7 +1862,7 @@ importers:
         version: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@26.6.11))(core-js@3.50.0)(typescript@6.0.3)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -1888,7 +1888,7 @@ importers:
         version: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@26.6.11))(core-js@3.50.0)(typescript@6.0.3)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -1967,7 +1967,7 @@ importers:
         version: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@26.6.11))(core-js@3.50.0)(typescript@6.0.3)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -1986,7 +1986,7 @@ importers:
         version: 7.60.1(@types/node@26.6.11)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
 
   packages/lynx/autolink-codegen:
     devDependencies:
@@ -2199,10 +2199,10 @@ importers:
         version: 2.3.3(core-js@3.50.0)
       '@rstest/adapter-rsbuild':
         specifier: catalog:rstest
-        version: 0.12.6(@rsbuild/core@2.3.3(core-js@3.50.0))(@rstest/core@0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1))
+        version: 1.0.1(@rsbuild/core@2.3.3(core-js@3.50.0))(@rstest/core@1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1))
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       '@testing-library/dom':
         specifier: ^10.4.1
         version: 10.4.1
@@ -2365,7 +2365,7 @@ importers:
         version: 2.0.1(@rsbuild/core@2.3.3(core-js@3.50.0))(csso@5.0.5)(esbuild@0.28.1)(lightningcss@1.33.0)(webpack@5.109.2(@swc/core@1.15.47(@swc/helpers@0.5.24))(cssnano@7.1.2(postcss@8.5.25))(csso@5.0.5)(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.25))
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       '@swc/core':
         specifier: ^1.15.47
         version: 1.15.47(@swc/helpers@0.5.24)
@@ -2449,17 +2449,17 @@ importers:
         specifier: 2.1.1
         version: 2.1.1(@rsbuild/core@2.3.3(core-js@3.50.0))(@rspack/core@2.3.4(@swc/helpers@0.5.24))
       '@rsbuild/plugin-type-check':
-        specifier: 1.6.1
-        version: 1.6.1(@rsbuild/core@2.3.3(core-js@3.50.0))(@rspack/core@2.3.4(@swc/helpers@0.5.24))(@typescript/native-preview@7.0.0-dev.20260707.2)(typescript@6.0.3)
+        specifier: 2.0.0
+        version: 2.0.0(@rsbuild/core@2.3.3(core-js@3.50.0))(@rspack/core@2.3.4(@swc/helpers@0.5.24))(typescript@6.0.3)
       '@rslib/core':
         specifier: catalog:rslib
         version: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@26.6.11))(core-js@3.50.0)(typescript@6.0.3)
       '@rstest/adapter-rslib':
         specifier: catalog:rstest
-        version: 0.12.6(@rslib/core@1.0.7(@microsoft/api-extractor@7.60.1(@types/node@26.6.11))(core-js@3.50.0)(typescript@6.0.3))(@rstest/core@0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@27.4.0(supports-color@10.2.2)))(typescript@6.0.3)
+        version: 1.0.1(@rslib/core@1.0.7(@microsoft/api-extractor@7.60.1(@types/node@26.6.11))(core-js@3.50.0)(typescript@6.0.3))(@rstest/core@1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@27.4.0(supports-color@10.2.2)))
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@27.4.0(supports-color@10.2.2))
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@27.4.0(supports-color@10.2.2))
       '@testing-library/dom':
         specifier: ^10.4.1
         version: 10.4.1
@@ -2490,7 +2490,7 @@ importers:
     devDependencies:
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
 
   packages/rspeedy/lynx-bundle-rslib-config:
     devDependencies:
@@ -2526,7 +2526,7 @@ importers:
         version: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@26.6.11))(core-js@3.50.0)(typescript@6.0.3)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
 
   packages/rspeedy/plugin-config:
     dependencies:
@@ -2554,7 +2554,7 @@ importers:
         version: 2.3.4(@swc/helpers@0.5.24)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       '@types/object.pick':
         specifier: ^1.3.4
         version: 1.3.4
@@ -2659,7 +2659,7 @@ importers:
         version: 2.3.3(core-js@3.50.0)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       '@swc/core':
         specifier: ^1.15.47
         version: 1.15.47(@swc/helpers@0.5.24)
@@ -2774,7 +2774,7 @@ importers:
         version: 1.3.0(@rsbuild/core@2.3.3(core-js@3.50.0))
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       rsbuild-plugin-arethetypeswrong:
         specifier: 0.4.0
         version: 0.4.0(@rsbuild/core@2.3.3(core-js@3.50.0))(typescript@6.0.3)
@@ -2822,7 +2822,7 @@ importers:
         version: 2.3.4(@swc/helpers@0.5.24)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       '@types/semver':
         specifier: ^7.8.0
         version: 7.8.0
@@ -3268,7 +3268,7 @@ importers:
         version: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@26.6.11))(core-js@3.50.0)(typescript@6.0.3)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@27.4.0(supports-color@10.2.2))
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@27.4.0(supports-color@10.2.2))
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -3331,7 +3331,7 @@ importers:
         version: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@26.6.11))(core-js@3.50.0)(typescript@6.0.3)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       nyc:
         specifier: ^18.0.0
         version: 18.0.0(supports-color@10.2.2)
@@ -3362,7 +3362,7 @@ importers:
         version: 2.3.3(core-js@3.50.0)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@27.4.0(supports-color@10.2.2))
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@27.4.0(supports-color@10.2.2))
       fb-dotslash:
         specifier: ^0.5.8
         version: 0.5.8
@@ -3374,7 +3374,7 @@ importers:
     devDependencies:
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
 
   packages/web-platform/web-elements:
     dependencies:
@@ -3457,7 +3457,7 @@ importers:
         version: 2.3.4(@swc/helpers@0.5.24)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       '@types/loader-utils':
         specifier: ^3.0.0
         version: 3.0.0(@swc/core@1.15.47(@swc/helpers@0.5.24))(cssnano@7.1.2(postcss@8.5.25))(csso@5.0.5)(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.25)
@@ -3478,7 +3478,7 @@ importers:
         version: 2.3.3(core-js@3.50.0)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       rsbuild-plugin-arethetypeswrong:
         specifier: 0.4.0
         version: 0.4.0(@rsbuild/core@2.3.3(core-js@3.50.0))(typescript@6.0.3)
@@ -3490,7 +3490,7 @@ importers:
     devDependencies:
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
 
   packages/webpack/cache-events-webpack-plugin:
     dependencies:
@@ -3509,7 +3509,7 @@ importers:
         version: 2.3.4(@swc/helpers@0.5.24)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
 
   packages/webpack/chunk-loading-webpack-plugin:
     dependencies:
@@ -3528,7 +3528,7 @@ importers:
         version: 2.3.4(@swc/helpers@0.5.24)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       css-loader:
         specifier: ^7.1.4
         version: 7.1.4(@rspack/core@2.3.4(@swc/helpers@0.5.24))(webpack@5.109.2(@swc/core@1.15.47(@swc/helpers@0.5.24))(cssnano@7.1.2(postcss@8.5.25))(csso@5.0.5)(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.25))
@@ -3552,7 +3552,7 @@ importers:
         version: 2.3.4(@swc/helpers@0.5.24)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       css-loader:
         specifier: ^7.1.4
         version: 7.1.4(@rspack/core@2.3.4(@swc/helpers@0.5.24))(webpack@5.109.2(@swc/core@1.15.47(@swc/helpers@0.5.24))(cssnano@7.1.2(postcss@8.5.25))(csso@5.0.5)(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.25))
@@ -3577,7 +3577,7 @@ importers:
         version: 2.3.4(@swc/helpers@0.5.24)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       bar:
         specifier: ./test/helpers/external-bundle-mock/bar
         version: link:test/helpers/external-bundle-mock/bar
@@ -3613,7 +3613,7 @@ importers:
         version: 1.3.0
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -3662,7 +3662,7 @@ importers:
         version: 1.3.0
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       css-loader:
         specifier: ^7.1.4
         version: 7.1.4(@rspack/core@2.3.4(@swc/helpers@0.5.24))(webpack@5.109.2(@swc/core@1.15.47(@swc/helpers@0.5.24))(cssnano@7.1.2(postcss@8.5.25))(csso@5.0.5)(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.25))
@@ -3684,7 +3684,7 @@ importers:
         version: 2.3.4(@swc/helpers@0.5.24)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
 
   packages/webpack/runtime-wrapper-webpack-plugin:
     dependencies:
@@ -3703,7 +3703,7 @@ importers:
         version: 2.3.4(@swc/helpers@0.5.24)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -3746,7 +3746,7 @@ importers:
         version: 2.3.4(@swc/helpers@0.5.24)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       '@types/css-tree':
         specifier: ^3.2.0
         version: 3.2.0
@@ -3770,7 +3770,7 @@ importers:
         version: 2.3.4(@rspack/core@2.3.4(@swc/helpers@0.5.24))(@swc/core@1.15.47(@swc/helpers@0.5.24))(cssnano@7.1.2(postcss@8.5.25))(csso@5.0.5)(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.25)(webpack@5.109.2(@swc/core@1.15.47(@swc/helpers@0.5.24))(cssnano@7.1.2(postcss@8.5.25))(csso@5.0.5)(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.25))
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       '@types/fs-extra':
         specifier: 11.0.4
         version: 11.0.4
@@ -3812,7 +3812,7 @@ importers:
         version: 2.3.4(@swc/helpers@0.5.24)
       '@rstest/core':
         specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+        version: 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
 
   website:
     dependencies:
@@ -3896,8 +3896,8 @@ importers:
         specifier: 2.0.1
         version: 2.0.1(@rsbuild/core@2.3.3(core-js@3.50.0))
       '@rsbuild/plugin-type-check':
-        specifier: 1.6.1
-        version: 1.6.1(@rsbuild/core@2.3.3(core-js@3.50.0))(@rspack/core@2.3.4(@swc/helpers@0.5.24))(@typescript/native-preview@7.0.0-dev.20260707.2)(typescript@6.0.3)
+        specifier: 2.0.0
+        version: 2.0.0(@rsbuild/core@2.3.3(core-js@3.50.0))(@rspack/core@2.3.4(@swc/helpers@0.5.24))(typescript@6.0.3)
       '@rsbuild/plugin-typed-css-modules':
         specifier: 1.3.0
         version: 1.3.0(@rsbuild/core@2.3.3(core-js@3.50.0))
@@ -6621,6 +6621,16 @@ packages:
       core-js:
         optional: true
 
+  '@rsbuild/core@2.4.0':
+    resolution: {integrity: sha512-8SHcguDw+Kc1gG7HAo5mzDqfjVw+Wn6mYJkmN9btr1mQEWYsfzlHNxwILvlXS/DG4pYUY/pwoEUwJcl3ti6T9A==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    hasBin: true
+    peerDependencies:
+      core-js: '>= 3.0.0'
+    peerDependenciesMeta:
+      core-js:
+        optional: true
+
   '@rsbuild/plugin-babel@2.1.0':
     resolution: {integrity: sha512-62u4BRYrMxMZRsxCcc4UGr2KsXEem6Y2XFH7o8Zg0xnCiH6FW890NcsaorQpMwDaTlAeOH8F6iaha8qdE03aEA==}
     peerDependencies:
@@ -6678,15 +6688,14 @@ packages:
       '@rsbuild/core':
         optional: true
 
-  '@rsbuild/plugin-type-check@1.6.1':
-    resolution: {integrity: sha512-g165ahVlnw4/tj5NssoyEWElMKoS8aloWfbKXk+jWZUXzvEGsFAxgjvTbg0CEKgQU9sSl3Wxg/dZPNlZAVKTpA==}
+  '@rsbuild/plugin-type-check@2.0.0':
+    resolution: {integrity: sha512-shPHaioFYGIt4W5NgupSXUn3cVIJaeNznA6E3Dz7PH6DFL1Qfi1eRdrlVxHEDxRMFf8InZhTb/Pme4vh4nabkA==}
+    engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
-      '@rsbuild/core': ^1.0.0 || ^2.0.0-0
-      '@typescript/native-preview': ^7.0.0-0
+      '@rsbuild/core': ^2.0.0
+      typescript: '>=5.8.0'
     peerDependenciesMeta:
       '@rsbuild/core':
-        optional: true
-      '@typescript/native-preview':
         optional: true
 
   '@rsbuild/plugin-typed-css-modules@1.3.0':
@@ -6874,28 +6883,26 @@ packages:
     resolution: {integrity: sha512-rxprP/B80f7iFjlCGAKjuR1BFDyXYBNKJU26l2rPdlJVnUqAcZ7Kal/cUHhgMR3QkWiSuxxafh+ckGFAyJl8sA==}
     engines: {node: ^20.19.0 || >=22.12.0}
 
-  '@rstest/adapter-rsbuild@0.12.6':
-    resolution: {integrity: sha512-Dj4i3h8ttF3Aq8U+ZotlNMK0Od4CN7SUJyHkQvwnjBP3Q/czGmgS1fDN5jlwFqDgkUTrpkQAjrhhi/m7fD4H7w==}
+  '@rstest/adapter-rsbuild@1.0.1':
+    resolution: {integrity: sha512-5k2PiBgAyV4ZndSeGRTAykG0Xc7TVDhFx/fzrUkYssAg2kTDaefmCJPzstCgy+mIsgcd4iYBO+43/0rHEO0v6A==}
+    engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
       '@rsbuild/core': ^1.0.0 || ^2.0.0
-      '@rstest/core': ^0.12.0
+      '@rstest/core': ^1.0.0
 
-  '@rstest/adapter-rslib@0.12.6':
-    resolution: {integrity: sha512-nU30P6gen7NF2BJVfzVkbZDg2F/jodO3RZutvOv7mlqnQS7OM/JoX/d5GzerpKSNi93K/1q/7NCRwASmvxVj3Q==}
+  '@rstest/adapter-rslib@1.0.1':
+    resolution: {integrity: sha512-seH5IvmCKDEZ3mFvMoDoTK2LhkM3jgtameiBbAmfBQtQn8cXNno18nPb2THtGlLyvTX1Ra1Q/6r45KHvys4Icw==}
+    engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
       '@rslib/core': '>=0.18.6 || ^1.0.0-0'
-      '@rstest/core': ^0.12.0
-      typescript: ^5.0.0 || ^6.0.0 || ^7.0.0
-    peerDependenciesMeta:
-      typescript:
-        optional: true
+      '@rstest/core': ^1.0.0
 
-  '@rstest/core@0.12.6':
-    resolution: {integrity: sha512-pOOij4Gj7h9fOJiRhcQ7zmVK+l3wSINpocwlsgq34ri60UOl9FACf5qyu7LMS2A3P4feqPdKmwS7QAT3vPk5ww==}
+  '@rstest/core@1.0.1':
+    resolution: {integrity: sha512-Tj9856yj07lRt+be2xcgVwigAnvCjoszLT0MDsQ3st5L1yZVZfsnZVwuRJzgQLAOadoUgIZWzeY4+CTJgU+pAQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
     peerDependencies:
-      happy-dom: ^20.8.3
+      happy-dom: '>=20.0.0'
       jsdom: '>=15.0.0'
     peerDependenciesMeta:
       happy-dom:
@@ -6903,10 +6910,11 @@ packages:
       jsdom:
         optional: true
 
-  '@rstest/coverage-istanbul@0.12.6':
-    resolution: {integrity: sha512-y4f9rUIimhWJunkeLs6QCHTTHUZFxcKe2X4SRiMmRh0I8DnqHPSrserf8uqFu8noyZ7oWT+OY9IU/zonmI3m1g==}
+  '@rstest/coverage-istanbul@1.0.1':
+    resolution: {integrity: sha512-A09LA30Xs234SsD47+JFqfyRpzpZYq3izd9bmbSlfCgvQ6INkRqcwFZaCQaZ8gs6qXHe7YDSaivd8ZWjvywldA==}
+    engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
-      '@rstest/core': ^0.12.0
+      '@rstest/core': ^1.0.0
 
   '@rtsao/scc@1.1.0':
     resolution: {integrity: sha512-zt6OdqaDoOnJ1ZYsCYGt9YmWzDXl4vQdKTyJev62gFhRGKdx7mcT54V9KIjg+d2wi9EXsPvAPKe7i7WjfVWB8g==}
@@ -7573,53 +7581,6 @@ packages:
   '@typescript-eslint/visitor-keys@8.71.1':
     resolution: {integrity: sha512-0GxiUGqMU0qXJt58cBsiG3DP8lUmBaFo2vChtUX+CT7PnR3v/VGLLrzVP4K9r1lNiZXjHYefMBbPunplr09v6w==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
-
-  '@typescript/native-preview-darwin-arm64@7.0.0-dev.20260707.2':
-    resolution: {integrity: sha512-wny2pgKjGbiZtnOIHVa3tXC1UfDqxNEFzyPGmiqybedG8hipG2Nfp0l5UxbaKCjkLacUpH/W5bP2hBOMVhCOzg==}
-    engines: {node: '>=16.20.0'}
-    cpu: [arm64]
-    os: [darwin]
-
-  '@typescript/native-preview-darwin-x64@7.0.0-dev.20260707.2':
-    resolution: {integrity: sha512-Afc7M5zOwo+GpfcYwz5Z8HMB2tPVsui7nNIqEuuFB73MPdVqNn/Wmpe4tP4MRri0AtJnJknoHBaTJ/VDAp/Jhw==}
-    engines: {node: '>=16.20.0'}
-    cpu: [x64]
-    os: [darwin]
-
-  '@typescript/native-preview-linux-arm64@7.0.0-dev.20260707.2':
-    resolution: {integrity: sha512-iITBa2WjjTI5N9t5l7Z4KoOSI+2zBlhbvFzsD/f8qX8QoKjz/Y4DPyBDgezYi8nkqjjksbgSOJ3/ykzhwrB9cg==}
-    engines: {node: '>=16.20.0'}
-    cpu: [arm64]
-    os: [linux]
-
-  '@typescript/native-preview-linux-arm@7.0.0-dev.20260707.2':
-    resolution: {integrity: sha512-hJm/UOqZTr9FHmR7uNm8VGX4oKtfWk0Jem0zPeJFNC8ckGUfSBueyiEYMZB+XmRc1aG4x1E46y3CplP4CLHvGQ==}
-    engines: {node: '>=16.20.0'}
-    cpu: [arm]
-    os: [linux]
-
-  '@typescript/native-preview-linux-x64@7.0.0-dev.20260707.2':
-    resolution: {integrity: sha512-du0dzi6y97Po5vDNdPJTyyijHCpaS22JLRnKZEJXBDaO9gCIymOv/5QQokFRuOlQm0bWl3i9PF4OVdGP6uAOQA==}
-    engines: {node: '>=16.20.0'}
-    cpu: [x64]
-    os: [linux]
-
-  '@typescript/native-preview-win32-arm64@7.0.0-dev.20260707.2':
-    resolution: {integrity: sha512-SsAwfhyHJ1akgBc+99z4+hwdbHsdWaKB8EwCNIMA6JfSLMeUjffrYvxu+vfMyxVtOVOz7RrRXRoiDiu4a2sCtg==}
-    engines: {node: '>=16.20.0'}
-    cpu: [arm64]
-    os: [win32]
-
-  '@typescript/native-preview-win32-x64@7.0.0-dev.20260707.2':
-    resolution: {integrity: sha512-DL4u27stv0fo71sVhOzHSwE+YMZsbBijVI+kg5dLDLilSH79WFTJ8RSQ46vJrCMt+Gjlv/JOZP1PuLJDfioYeQ==}
-    engines: {node: '>=16.20.0'}
-    cpu: [x64]
-    os: [win32]
-
-  '@typescript/native-preview@7.0.0-dev.20260707.2':
-    resolution: {integrity: sha512-oUGp+Rep/hqMhPunyinsALUwSlzHINSxitifPiSaeqoKOKD2OlR9NE3TaPqwsl4NlGslsOSUXI1JotWQzpYCPg==}
-    engines: {node: '>=16.20.0'}
-    hasBin: true
 
   '@typescript/typescript-aix-ppc64@7.0.2':
     resolution: {integrity: sha512-MTKKkWB7p/0E9xi1d1tHtZ5PiLkGEMIq88pK2CubZjOsLtYTLqhgIgi6zepFa+9GHZ6h05NMCkQxGKiPXMxXtQ==}
@@ -8457,12 +8418,12 @@ packages:
     resolution: {integrity: sha512-7VT13fmjotKpGipCW9JEQAusEPE+Ei8nl6/g4FBAmIm0GOOLMua9NDDo/DWp0ZAxCr3cPq5ZpBqmPAQgDda2Pw==}
     engines: {node: '>= 8.10.0'}
 
-  chokidar@4.0.3:
-    resolution: {integrity: sha512-Qgzu8kfBvo+cA4962jnP1KkS6Dop5NS6g7R5LFYJr4b8Ub94PPQXUksCw9PvXoeXPRRddRNC5C1JQUR2SMGtnA==}
-    engines: {node: '>= 14.16.0'}
-
   chokidar@5.0.0:
     resolution: {integrity: sha512-TQMmc3w+5AxjpL8iIiwebF73dRDF4fBIieAqGn9RGCWaEVwQ6Fb2cGe31Yns0RRIzii5goJ1Y7xbMwo1TxMplw==}
+    engines: {node: '>= 20.19.0'}
+
+  chokidar@6.0.1:
+    resolution: {integrity: sha512-DdCUGv60+pqzfkIoaZhg1n+tbyRB7BpSoBgcTX0d+rIVjrOqOC0VjBjkqMN207DzuCyzSpKOS4rqNCTS7VMCpA==}
     engines: {node: '>= 20.19.0'}
 
   chrome-trace-event@1.0.4:
@@ -11936,12 +11897,8 @@ packages:
     resolution: {integrity: sha512-hOS089on8RduqdbhvQ5Z37A0ESjsqz6qnRcffsMU3495FuTdqSm+7bhJ29JvIOsBDEEnan5DPu9t3To9VRlMzA==}
     engines: {node: '>=8.10.0'}
 
-  readdirp@4.1.2:
-    resolution: {integrity: sha512-GDhwkLfywWL2s6vEjyhri+eXmfH6j1L7JE27WhqLeYzoh/A3DBaYGEj2H/HFZCn/kMfim73FXxEJTw06WtxQwg==}
-    engines: {node: '>= 14.18.0'}
-
-  readdirp@5.0.0:
-    resolution: {integrity: sha512-9u/XQ1pvrQtYyMpZe7DXKv2p5CNvyVwzUB6uhLAnQwHMSgKMBR62lc7AHljaeteeHXn11XTAaLLUVZYVZyuRBQ==}
+  readdirp@5.1.1:
+    resolution: {integrity: sha512-Kko+Y5XQ6fM+Ce3dq3m9YGxnacYZYl9cA1wZjaF3Vbry2L3i1qVg8+CAgNPsXRArPMUMCaOR7oa9Nqntc43JKA==}
     engines: {node: '>= 20.19.0'}
 
   recma-build-jsx@1.0.0:
@@ -12751,9 +12708,6 @@ packages:
       '@swc/core': ^1.2.147
       webpack: '>=2'
 
-  swc-plugin-coverage-instrument@0.0.33:
-    resolution: {integrity: sha512-zM17DgG3jURPNOrEHye0MtrkrsZ9BtCMf3W5osQTHAtlNolfDUtZl7740wdx7XhUSL322qdph//DgHzZe62wHg==}
-
   symbol-tree@3.2.4:
     resolution: {integrity: sha512-9QNk5KwDF+Bvz+PyObkmSYjI5ksVUYtjW7AU22r2NKcfLJcXp96hkDWU3+XndOsUb+AQ9QhfzfCT2O+CNWT5Tw==}
 
@@ -12970,16 +12924,14 @@ packages:
     resolution: {integrity: sha512-TU6coIZm6RxGgAjroRKmi6aCQ7Pq7cT+1I+bTKBepD6joOuWqUCOptVlz+eurqTnatnQOimlR8XB5sQZ6ULwbw==}
     engines: {node: '>=18.0.0'}
 
-  ts-checker-rspack-plugin@1.8.0:
-    resolution: {integrity: sha512-Vd/i6zi1X8p/LQyfKvh2gQLbvlUyHDAjA4hPOAAo0kC1XaqKdcr4WxBaVWQpQz1kJHCUo+dnIQYOAc4hIZCbrg==}
+  ts-checker-rspack-plugin@2.0.1:
+    resolution: {integrity: sha512-Dz8hYasQ/RFStIXBj1yB2uWbUHaN/7IheYZ9e6CaT06FF+nmzgnNf8LVKdqLZgcKDv2mwyrrf3o7xBw56IVpqQ==}
+    engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
       '@rspack/core': 2.3.4
-      '@typescript/native-preview': ^7.0.0-0
-      typescript: '>=3.8.0'
+      typescript: '>=5.8.0'
     peerDependenciesMeta:
       '@rspack/core':
-        optional: true
-      '@typescript/native-preview':
         optional: true
 
   ts-declaration-location@1.0.7:
@@ -16740,6 +16692,15 @@ snapshots:
     transitivePeerDependencies:
       - '@module-federation/runtime-tools'
 
+  '@rsbuild/core@2.4.0(core-js@3.50.0)':
+    dependencies:
+      '@rspack/core': 2.3.4(@swc/helpers@0.5.24)
+      '@swc/helpers': 0.5.24
+    optionalDependencies:
+      core-js: 3.50.0
+    transitivePeerDependencies:
+      - '@module-federation/runtime-tools'
+
   '@rsbuild/plugin-babel@2.1.0(@rsbuild/core@2.3.3(core-js@3.50.0))(@rspack/core@2.3.4(@swc/helpers@0.5.24))(supports-color@10.2.2)(webpack@5.109.2(@swc/core@1.15.47(@swc/helpers@0.5.24))(cssnano@7.1.2(postcss@8.5.25))(csso@5.0.5)(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.25))':
     dependencies:
       '@babel/core': 7.29.7(supports-color@10.2.2)
@@ -16818,18 +16779,17 @@ snapshots:
     optionalDependencies:
       '@rsbuild/core': 2.3.3(core-js@3.50.0)
 
-  '@rsbuild/plugin-type-check@1.6.1(@rsbuild/core@2.3.3(core-js@3.50.0))(@rspack/core@2.3.4(@swc/helpers@0.5.24))(@typescript/native-preview@7.0.0-dev.20260707.2)(typescript@6.0.3)':
+  '@rsbuild/plugin-type-check@2.0.0(@rsbuild/core@2.3.3(core-js@3.50.0))(@rspack/core@2.3.4(@swc/helpers@0.5.24))(typescript@6.0.3)':
     dependencies:
       deepmerge: 4.3.1
       json5: 2.2.3
-      reduce-configs: 1.1.2
-      ts-checker-rspack-plugin: 1.8.0(@rspack/core@2.3.4(@swc/helpers@0.5.24))(@typescript/native-preview@7.0.0-dev.20260707.2)(typescript@6.0.3)
+      reduce-configs: 2.0.1
+      ts-checker-rspack-plugin: 2.0.1(@rspack/core@2.3.4(@swc/helpers@0.5.24))(typescript@6.0.3)
+      typescript: 6.0.3
     optionalDependencies:
       '@rsbuild/core': 2.3.3(core-js@3.50.0)
-      '@typescript/native-preview': 7.0.0-dev.20260707.2
     transitivePeerDependencies:
       - '@rspack/core'
-      - typescript
 
   '@rsbuild/plugin-typed-css-modules@1.3.0(@rsbuild/core@2.3.3(core-js@3.50.0))':
     optionalDependencies:
@@ -17062,21 +17022,19 @@ snapshots:
 
   '@rstackjs/create-toolkit@2.2.7': {}
 
-  '@rstest/adapter-rsbuild@0.12.6(@rsbuild/core@2.3.3(core-js@3.50.0))(@rstest/core@0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1))':
+  '@rstest/adapter-rsbuild@1.0.1(@rsbuild/core@2.3.3(core-js@3.50.0))(@rstest/core@1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1))':
     dependencies:
       '@rsbuild/core': 2.3.3(core-js@3.50.0)
-      '@rstest/core': 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+      '@rstest/core': 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
 
-  '@rstest/adapter-rslib@0.12.6(@rslib/core@1.0.7(@microsoft/api-extractor@7.60.1(@types/node@26.6.11))(core-js@3.50.0)(typescript@6.0.3))(@rstest/core@0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@27.4.0(supports-color@10.2.2)))(typescript@6.0.3)':
+  '@rstest/adapter-rslib@1.0.1(@rslib/core@1.0.7(@microsoft/api-extractor@7.60.1(@types/node@26.6.11))(core-js@3.50.0)(typescript@6.0.3))(@rstest/core@1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@27.4.0(supports-color@10.2.2)))':
     dependencies:
       '@rslib/core': 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@26.6.11))(core-js@3.50.0)(typescript@6.0.3)
-      '@rstest/core': 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@27.4.0(supports-color@10.2.2))
-    optionalDependencies:
-      typescript: 6.0.3
+      '@rstest/core': 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@27.4.0(supports-color@10.2.2))
 
-  '@rstest/core@0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@27.4.0(supports-color@10.2.2))':
+  '@rstest/core@1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@27.4.0(supports-color@10.2.2))':
     dependencies:
-      '@rsbuild/core': 2.3.3(core-js@3.50.0)
+      '@rsbuild/core': 2.4.0(core-js@3.50.0)
       '@types/chai': 5.2.3
       cjs-module-lexer: 2.3.0
     optionalDependencies:
@@ -17086,9 +17044,9 @@ snapshots:
       - '@module-federation/runtime-tools'
       - core-js
 
-  '@rstest/core@0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)':
+  '@rstest/core@1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)':
     dependencies:
-      '@rsbuild/core': 2.3.3(core-js@3.50.0)
+      '@rsbuild/core': 2.4.0(core-js@3.50.0)
       '@types/chai': 5.2.3
       cjs-module-lexer: 2.3.0
     optionalDependencies:
@@ -17098,14 +17056,14 @@ snapshots:
       - '@module-federation/runtime-tools'
       - core-js
 
-  '@rstest/coverage-istanbul@0.12.6(@rstest/core@0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1))(supports-color@10.2.2)':
+  '@rstest/coverage-istanbul@1.0.1(@rstest/core@1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1))(supports-color@10.2.2)':
     dependencies:
-      '@rstest/core': 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+      '@rstest/core': 1.0.1(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+      '@types/istanbul-lib-coverage': 2.0.6
       istanbul-lib-coverage: 3.2.2
       istanbul-lib-report: 3.0.1
       istanbul-lib-source-maps: 5.0.6(supports-color@10.2.2)
       istanbul-reports: 3.2.0
-      swc-plugin-coverage-instrument: 0.0.33
     transitivePeerDependencies:
       - supports-color
 
@@ -17777,38 +17735,6 @@ snapshots:
     dependencies:
       '@typescript-eslint/types': 8.71.1
       eslint-visitor-keys: 5.0.1
-
-  '@typescript/native-preview-darwin-arm64@7.0.0-dev.20260707.2':
-    optional: true
-
-  '@typescript/native-preview-darwin-x64@7.0.0-dev.20260707.2':
-    optional: true
-
-  '@typescript/native-preview-linux-arm64@7.0.0-dev.20260707.2':
-    optional: true
-
-  '@typescript/native-preview-linux-arm@7.0.0-dev.20260707.2':
-    optional: true
-
-  '@typescript/native-preview-linux-x64@7.0.0-dev.20260707.2':
-    optional: true
-
-  '@typescript/native-preview-win32-arm64@7.0.0-dev.20260707.2':
-    optional: true
-
-  '@typescript/native-preview-win32-x64@7.0.0-dev.20260707.2':
-    optional: true
-
-  '@typescript/native-preview@7.0.0-dev.20260707.2':
-    optionalDependencies:
-      '@typescript/native-preview-darwin-arm64': 7.0.0-dev.20260707.2
-      '@typescript/native-preview-darwin-x64': 7.0.0-dev.20260707.2
-      '@typescript/native-preview-linux-arm': 7.0.0-dev.20260707.2
-      '@typescript/native-preview-linux-arm64': 7.0.0-dev.20260707.2
-      '@typescript/native-preview-linux-x64': 7.0.0-dev.20260707.2
-      '@typescript/native-preview-win32-arm64': 7.0.0-dev.20260707.2
-      '@typescript/native-preview-win32-x64': 7.0.0-dev.20260707.2
-    optional: true
 
   '@typescript/typescript-aix-ppc64@7.0.2':
     optional: true
@@ -18671,13 +18597,13 @@ snapshots:
     optionalDependencies:
       fsevents: 2.3.3
 
-  chokidar@4.0.3:
-    dependencies:
-      readdirp: 4.1.2
-
   chokidar@5.0.0:
     dependencies:
-      readdirp: 5.0.0
+      readdirp: 5.1.1
+
+  chokidar@6.0.1:
+    dependencies:
+      readdirp: 5.1.1
 
   chrome-trace-event@1.0.4: {}
 
@@ -22662,9 +22588,7 @@ snapshots:
     dependencies:
       picomatch: 2.3.1
 
-  readdirp@4.1.2: {}
-
-  readdirp@5.0.0: {}
+  readdirp@5.1.1: {}
 
   recma-build-jsx@1.0.0:
     dependencies:
@@ -23567,8 +23491,6 @@ snapshots:
       '@swc/counter': 0.1.3
       webpack: 5.109.2(@swc/core@1.15.47(@swc/helpers@0.5.24))(cssnano@7.1.2(postcss@8.5.25))(csso@5.0.5)(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.25)
 
-  swc-plugin-coverage-instrument@0.0.33: {}
-
   symbol-tree@3.2.4: {}
 
   sync-child-process@1.0.2:
@@ -23750,16 +23672,14 @@ snapshots:
     dependencies:
       typescript: 6.0.3
 
-  ts-checker-rspack-plugin@1.8.0(@rspack/core@2.3.4(@swc/helpers@0.5.24))(@typescript/native-preview@7.0.0-dev.20260707.2)(typescript@6.0.3):
+  ts-checker-rspack-plugin@2.0.1(@rspack/core@2.3.4(@swc/helpers@0.5.24))(typescript@6.0.3):
     dependencies:
       '@rspack/lite-tapable': 1.3.0
-      chokidar: 4.0.3
+      chokidar: 6.0.1
       memfs: 4.80.1
-      picocolors: 1.1.1
       typescript: 6.0.3
     optionalDependencies:
       '@rspack/core': 2.3.4(@swc/helpers@0.5.24)
-      '@typescript/native-preview': 7.0.0-dev.20260707.2
 
   ts-declaration-location@1.0.7(typescript@6.0.3):
     dependencies:
