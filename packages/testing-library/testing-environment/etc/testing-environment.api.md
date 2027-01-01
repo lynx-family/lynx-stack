@@ -62,7 +62,7 @@ export const initElementTree: () => {
         jsFunction: any;
     } | undefined;
     __SetID(e: LynxElement, id: string): void;
-    __SetInlineStyles(e: LynxElement, styles: string | Record<string, string>): void;
+    __SetInlineStyles(e: LynxElement, styles: string | Record<string, string> | null | undefined): void;
     __AddDataset(e: LynxElement, key: string, value: string): void;
     __SetDataset(e: LynxElement, dataset: any): void;
     __SetGestureDetector(e: LynxElement, id: number, type: number, config: any, relationMap: Record<string, number[]>): void;

@@ -109,6 +109,30 @@ describe('element PAPI', () => {
     expect(elementTree.animationMap.get('anim-5').state).toBe('finished');
   });
 
+  it.each([
+    ['a string', 'color: red;'],
+    ['an object', { color: 'red' }],
+  ])('__SetInlineStyles should replace the old styles with %s', (_, styles) => {
+    const view = __CreateView(0);
+    __SetInlineStyles(view, 'display: none; opacity: 0.5;');
+    __SetInlineStyles(view, styles);
+
+    expect(view.style.cssText).toBe('color: red;');
+  });
+
+  it.each([
+    ['null', null],
+    ['undefined', undefined],
+    ['an empty string', ''],
+    ['an empty object', {}],
+  ])('__SetInlineStyles should clear the old styles with %s', (_, styles) => {
+    const view = __CreateView(0);
+    __AddInlineStyle(view, 'display', 'none');
+    __SetInlineStyles(view, styles);
+
+    expect(view.style.cssText).toBe('');
+  });
+
   it('__GetComputedStyleByKey should work', () => {
     const view = __CreateView(0);
     __AppendElement(__CreatePage('page', 0), view);
