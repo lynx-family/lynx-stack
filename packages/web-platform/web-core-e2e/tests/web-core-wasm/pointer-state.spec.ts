@@ -248,6 +248,39 @@ test('a pressed box is active until the release, wherever that is', async ({ pag
   expect(elsewhere.events).toEqual([]);
 });
 
+test('a box with listeners has the states too, and its card hears each event once', async ({ page, states }) => {
+  await states.open();
+  const { mouse } = page;
+  const log = page.locator('#log');
+  const listen = page.locator('#listen');
+  await listen.click();
+  await expect(listen).toHaveCSS('background-color', 'rgb(0, 0, 255)');
+  const heard = await states.middle('heard');
+  const second = await states.middle('second');
+  await mouse.move(heard.x, heard.y);
+  await mouse.down();
+  await states.expect(['heard'], ['heard']);
+  await mouse.up();
+  await expect(log).toHaveText('over down up');
+  const crossed = await states.during(async () => {
+    await mouse.move(second.x, second.y);
+    await states.expect([], ['second']);
+    await expect(log).toHaveText('over down up out');
+  });
+  // Without a listener the `pointerout` of a crossing is not sent.
+  expect(crossed.events).toEqual([['pointerout', true], ['pointerover', true]]);
+  expect(crossed.flushes.filter(({ hovered }) => hovered.length !== 1))
+    .toEqual([]);
+
+  await mouse.move(heard.x, heard.y);
+  await mouse.down();
+  await mouse.move(OUTSIDE.x, OUTSIDE.y);
+  await mouse.up();
+  await states.expect([], []);
+  // The release outside the view ends the press and is no event of the box.
+  await expect(log).toHaveText('over down up out over down out');
+});
+
 test('a release outside the window ends the press', async ({ page, states }) => {
   await states.open();
   const { mouse } = page;

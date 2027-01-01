@@ -20,3 +20,12 @@
 .tall {
   height: 400px;
 }
+
+.button {
+  width: 200px;
+  height: 20px;
+}
+
+.listening {
+  background-color: blue;
+}
