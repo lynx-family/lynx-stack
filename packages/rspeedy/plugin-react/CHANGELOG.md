@@ -1,5 +1,19 @@
 # @lynx-js/react-rsbuild-plugin
 
+## 0.22.11
+
+### Patch Changes
+
+- Keep the main-thread code of a lazy component built with `engineVersion` 3.9 or later on web. `lynx.loadScript('main-thread', { bundleName })` returned `{}` instead of the function of the lazy bundle, and in a development build it did not find the section, so the main-thread snapshots of the component were never registered. ([#4693](https://github.com/lynx-family/lynx-stack/pull/4693))
+- Updated dependencies []:
+  - @lynx-js/template-webpack-plugin@0.17.2
+  - @lynx-js/react-alias-rsbuild-plugin@0.22.11
+  - @lynx-js/use-sync-external-store@1.5.0
+  - @lynx-js/react-refresh-webpack-plugin@0.4.7
+  - @lynx-js/react-webpack-plugin@0.15.6
+  - @lynx-js/rsbuild-plugin@0.4.1
+  - @lynx-js/css-extract-webpack-plugin@0.11.3
+
 ## 0.22.10
 
 ### Patch Changes

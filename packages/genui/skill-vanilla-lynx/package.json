@@ -1,6 +1,6 @@
 {
   "name": "@lynx-js/skill-vanilla-lynx",
-  "version": "0.2.10",
+  "version": "0.2.11",
   "description": "Author interactive Vanilla Lynx .lynxml pages with declarative <page>, LynxRuntime, and Element PAPI.",
   "repository": {
     "type": "git",

@@ -1,5 +1,17 @@
 # @lynx-js/rspeedy
 
+## 0.19.7
+
+### Patch Changes
+
+- Show readable expected types in configuration errors instead of internal Typia names. ([#4735](https://github.com/lynx-family/lynx-stack/pull/4735))
+
+- Support projects using TypeScript 7 when loading `lynx.config.ts`. The register hook uses Node.js's built-in type stripping when available; otherwise it uses the TypeScript 7 synchronous compiler API, and only falls back to `ts-blank-space` for TypeScript 5 and 6 when the built-in stripper is unavailable. TypeScript 7.0 requires Node.js 22.13 or later; TypeScript 7.1 and later also work on older supported Node.js versions. The optional `typescript` peer dependency range is widened to `>=5.1.6 <7.2.0`. ([#4709](https://github.com/lynx-family/lynx-stack/pull/4709))
+
+  Closes [#4060](https://github.com/lynx-family/lynx-stack/issues/4060).
+- Updated dependencies []:
+  - @lynx-js/rsbuild-plugin@0.4.1
+
 ## 0.19.6
 
 ### Patch Changes

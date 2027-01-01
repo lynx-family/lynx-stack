@@ -1,5 +1,37 @@
 # @lynx-js/web-core
 
+## 0.33.0
+
+### Minor Changes
+
+- Add the `@lynx-js/web-core/background` and `@lynx-js/web-core/endpoints` entries, so that another runtime can run the background thread worker without the main thread code of `@lynx-js/web-core`. ([#4688](https://github.com/lynx-family/lynx-stack/pull/4688))
+
+  - `@lynx-js/web-core/background` is the worker entry, a side-effect module to import as the body of a module `Worker`.
+  - `@lynx-js/web-core/endpoints` exports the RPC endpoints of the worker, for `Rpc` from `@lynx-js/web-worker-rpc`, and the types of their payloads and of the `WorkerStartMessage` that starts a card.
+- Add the experimental `@lynx-js/web-core/decode-worker` and `@lynx-js/web-core/decode-worker/client` entries, so that another package can load bundles through the worker of `@lynx-js/web-core` with its own page side. ([#4691](https://github.com/lynx-family/lynx-stack/pull/4691))
+
+  - `@lynx-js/web-core/decode-worker` is the worker entry, a side-effect module to import as the body of a module `Worker`.
+  - `@lynx-js/web-core/decode-worker/client` exports the types of the worker's messages, `TemplateSectionLabel`, `templateAcceptHeader`, and `dispatchFetchEvent`, `transferResponse` and `LynxFetchEvent` for the `fetch` event of `<lynx-view>`.
+  - The `load` message has a new optional field `rawSections`. The worker posts the listed sections as the bytes they have in the bundle instead of decoding them.
+
+### Patch Changes
+
+- Fix blank `<lynx-view>`s when a bundle finished loading before the view was ready. The decoded sections were not kept, and later views of the same URL received an empty bundle from the cache. ([#4692](https://github.com/lynx-family/lynx-stack/pull/4692))
+
+- Keep the main-thread code of a lazy component built with `engineVersion` 3.9 or later on web. `lynx.loadScript('main-thread', { bundleName })` returned `{}` instead of the function of the lazy bundle, and in a development build it did not find the section, so the main-thread snapshots of the component were never registered. ([#4693](https://github.com/lynx-family/lynx-stack/pull/4693))
+
+- Fix `lynx.getI18nResource()` being unavailable to background scripts on Web. It synchronously returns the current card's translation JSON or an empty string until a resource is ready. A cache miss preserves the last successful translation. ([#4740](https://github.com/lynx-family/lynx-stack/pull/4740))
+
+- Fix CSS rules with an attribute selector not applying on web: `.a[data-x="1"]` was decoded from a `.web.bundle` into the invalid selector `.a[[data-x="1"]]`. Existing bundles are fixed by updating `@lynx-js/web-core`, without being rebuilt. ([#4690](https://github.com/lynx-family/lynx-stack/pull/4690))
+
+- Implement `setProperty` on background `createElement()` instances so `lynx.getElementById(id).setProperty(...)` updates inline styles and CSS custom properties on web instead of throwing `TypeError: this._element.setProperty is not a function`. ([#4702](https://github.com/lynx-family/lynx-stack/pull/4702))
+
+- Fix the uncaught `SyntaxError` on web when a lazy bundle has no main-thread code, for example an `import()` of a module that holds only data. ([#4718](https://github.com/lynx-family/lynx-stack/pull/4718))
+- Updated dependencies [[`7e8e4e0`](https://github.com/lynx-family/lynx-stack/commit/7e8e4e06d2373b50dd1b14690a798952fec59477), [`d0f13cd`](https://github.com/lynx-family/lynx-stack/commit/d0f13cdd9670edf1738e845f3df98743658a70fd), [`3d6dba8`](https://github.com/lynx-family/lynx-stack/commit/3d6dba82b534488d952c1f421ab25d332d403ad8), [`0862cd7`](https://github.com/lynx-family/lynx-stack/commit/0862cd76a5e9482b4aa4598449f49193db56c9c1)]:
+  - @lynx-js/lynx-xml@0.6.0
+  - @lynx-js/web-elements@0.12.24
+  - @lynx-js/web-worker-rpc@0.33.0
+
 ## 0.32.0
 
 ### Minor Changes

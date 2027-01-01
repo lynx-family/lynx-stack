@@ -1,5 +1,17 @@
 # @lynx-js/lynx-xml
 
+## 0.6.0
+
+### Minor Changes
+
+- Add `--map <url>=<file>` and `--allow-remote` flags to `lynxml build --target lynx --merge-resources` so standalone `.lynxml` documents with external `<script src>` or `<style src>` references can be bundled offline via explicit local mappings or via opt-in bounded HTTP(S) fetching. ([#4721](https://github.com/lynx-family/lynx-stack/pull/4721))
+
+- Add optional `resolvedResources` (`ReadonlyMap<string, string>`) to `compileLynxXMLPage` so callers can merge pre-resolved external `<script src>` and `<style src>` blocks in declaration order without adding I/O to `@lynx-js/lynx-xml/transform`, escape `<` as `\u003c` in lowered `<page>` JS string literals to prevent Native `</script >` truncation, and reject async scripts, hashbang scripts, unsafe closing sequences, and external CSS `@import` / relative `url()` / `image-set()` references when merging. ([#4720](https://github.com/lynx-family/lynx-stack/pull/4720))
+
+### Patch Changes
+
+- Unify `lynx-xml` container, multi-resource (`<script src>`, `<style src>`, `<base>`, `async`), and CLI/build documentation into `references/format.md` and `references/build.md`, remove redundant `source-blocks.md` and `compatibility.md`, and remove upward references to upper-layer skills. ([#4713](https://github.com/lynx-family/lynx-stack/pull/4713))
+
 ## 0.5.0
 
 ### Minor Changes
