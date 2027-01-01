@@ -124,6 +124,34 @@ const sentCount = (view: Locator): Promise<number> =>
     engineCards.findLast(({ view }) => view === element)!.sent.length
   );
 
+/** That each run of text is drawn where the engine laid it out. `tree` has its elements. */
+async function expectRuns(view: Locator, tree: EngineTree): Promise<void> {
+  const texts = [...tree.nodes.values()].filter(({ lines }) =>
+    lines !== undefined
+  );
+  const wrong: unknown[] = [];
+  let runs = 0;
+  for (const { id, lines } of texts) {
+    const found = await linesOf(view, id);
+    expect(found.map((line) => line.map(({ text }) => text)))
+      .toEqual(lines!.map((line) => line.runs.map(({ text }) => text)));
+    lines!.forEach(({ baseline, height, runs: laidOut }, line) => {
+      laidOut.forEach((run, at) => {
+        runs += 1;
+        const own = found[line]![at]!;
+        const near = (a: number, b: number) => Math.abs(a - b) <= TEXT_STEP;
+        if (
+          !near(own.left, run.x) || !near(own.width, run.width)
+          || !near(own.boxWidth, run.width) || !near(own.height, height)
+          || !near(own.baseline, baseline) || own.rects !== 1 || !own.hit
+        ) wrong.push({ own, run, baseline, height });
+      });
+    });
+  }
+  expect(wrong).toEqual([]);
+  expect(runs).toBeGreaterThanOrEqual(4);
+}
+
 /** A page with the card in the view `#a`. */
 const test = base.extend<{ view: Locator }>({
   view: async ({ page, engine: _ }, use) => {
@@ -183,9 +211,9 @@ test('a card starts in the engine\'s Worker, in a page that is not cross-origin 
     .toEqual([await engine.cardOf(view)]);
   expect(
     page.workers().map((worker) =>
-      /(?:decode|engine)-worker/.exec(worker.url())?.[0]
+      /(?:background|decode|engine)-worker/.exec(worker.url())?.[0]
     ).toSorted(),
-  ).toEqual(['decode-worker', 'engine-worker']);
+  ).toEqual(['background-worker', 'decode-worker', 'engine-worker']);
   // The first screen is one flush.
   expect(
     await view.evaluate(() =>
@@ -219,31 +247,7 @@ test('a card starts in the engine\'s Worker, in a page that is not cross-origin 
 test('the boxes and the runs of text are where the engine laid them out', async ({ view }) => {
   const tree = await EngineTree.of(view);
   await tree.expectBoxes();
-
-  const texts = [...tree.nodes.values()].filter(({ lines }) =>
-    lines !== undefined
-  );
-  const wrong: unknown[] = [];
-  let runs = 0;
-  for (const { id, lines } of texts) {
-    const found = await linesOf(view, id);
-    expect(found.map((line) => line.map(({ text }) => text)))
-      .toEqual(lines!.map((line) => line.runs.map(({ text }) => text)));
-    lines!.forEach(({ baseline, height, runs: laidOut }, line) => {
-      laidOut.forEach((run, at) => {
-        runs += 1;
-        const own = found[line]![at]!;
-        const near = (a: number, b: number) => Math.abs(a - b) <= TEXT_STEP;
-        if (
-          !near(own.left, run.x) || !near(own.width, run.width)
-          || !near(own.boxWidth, run.width) || !near(own.height, height)
-          || !near(own.baseline, baseline) || own.rects !== 1 || !own.hit
-        ) wrong.push({ own, run, baseline, height });
-      });
-    });
-  }
-  expect(wrong).toEqual([]);
-  expect(runs).toBeGreaterThanOrEqual(4);
+  await expectRuns(view, tree);
   const body = tree.find('class', 'body').lines!;
   // It wraps, and begins with its first word.
   expect(body.length).toBeGreaterThanOrEqual(2);
@@ -372,6 +376,25 @@ test('a fixed box stays in the page root, or in the view that contains it', asyn
   });
 });
 
+test('a tap changes the class and the text of the card, each in its place', async ({ page, engine, view }) => {
+  const flushes = await flushCount(view);
+  const button = classed(view, 'button');
+  await expect(button).toHaveCSS('background-color', 'rgb(51, 85, 170)');
+  await classed(view, 'badge').click();
+  await expect(button).toHaveCSS('background-color', 'rgb(204, 51, 85)');
+  await settle(page, engine, view);
+  // What the background script made of the tap is one flush.
+  expect(await flushCount(view)).toBe(flushes + 1);
+  const tree = await EngineTree.of(view);
+  await tree.expectBoxes();
+  await expectRuns(view, tree);
+  expect(tree.find('class', 'body').lines![0]!.runs[0]!.text)
+    .toMatch(/^Tapped/);
+
+  await classed(view, 'badge').click();
+  await expect(button).toHaveCSS('background-color', 'rgb(51, 85, 170)');
+});
+
 test('a click names the inline element it is on, and one nobody hears changes nothing', async ({ page, engine, view }) => {
   const flushes = await flushCount(view);
   const picture = (await classed(view, 'picture').boundingBox())!;
@@ -401,6 +424,8 @@ test('a key outside the view names no target, and a wheel turn has its place and
     );
   await page.keyboard.press('Shift+Q');
   await expect.poll(() => last('keydown')).toMatchObject({ target: null });
+  // The card has in its `id` what its background script heard.
+  await expect(classed(view, 'card')).toHaveAttribute('id', 'Q KeyQ true|');
 
   const card = (await classed(view, 'card').boundingBox())!;
   await page.mouse.move(card.x + 4, card.y + 4);
@@ -415,6 +440,8 @@ test('a key outside the view names no target, and a wheel turn has its place and
       deltaY: 30,
     },
   });
+  await expect(classed(view, 'card'))
+    .toHaveAttribute('id', 'Q KeyQ true|wheel 30');
 });
 
 test('a new width lays the page out again, and a transform around the view does not', async ({ page, engine, view }) => {
