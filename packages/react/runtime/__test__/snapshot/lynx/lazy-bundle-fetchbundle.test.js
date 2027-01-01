@@ -17,7 +17,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('loadLazyBundle (FetchBundle) — main thread sync', () => {
+describe('loadLazyBundle (FetchBundle) — main thread', () => {
   let fetchBundle;
   let waitMock;
   let loadScript;
@@ -70,23 +70,62 @@ describe('loadLazyBundle (FetchBundle) — main thread sync', () => {
     expect(thenCalled).toBe(true);
   });
 
-  test('async mode (mode !== sync) warms the cache via fetchBundle but renders nothing', async () => {
-    const { loadLazyBundle } = await import(
-      '../../../src/core/lynx/lazy-bundle'
-    );
+  test('explicit async renders an inline response through a synchronous then chain without wait', async () => {
+    fetchBundle.mockReturnValueOnce({
+      then: cb => cb({ code: 0, url: 'cached-url' }),
+    });
+    const evaluate = vi.fn(() => ({ Component: 'MTChunk' }));
+    loadScript.mockReturnValueOnce(evaluate);
+    loadStyleSheet.mockReturnValueOnce({ id: 'sheet' });
 
-    const promise = loadLazyBundle('foo', 'async');
+    const { __dynamicImport } = await import('../../../src/core/lynx/dynamic-import');
+    const render = vi.fn();
+    __dynamicImport('foo', { with: { type: 'component', mode: 'async' } })
+      .then(({ Component }) => ({ default: Component }))
+      .then(render);
 
-    // The main thread fires fetchBundle (fire-and-forget) to warm the native
-    // cache so the background async path waits less...
-    expect(fetchBundle).toHaveBeenCalledWith('foo', {});
-    // ...but does no rendering work here and never resolves.
-    expect(loadScript).not.toHaveBeenCalled();
-    promise.then(
-      () => expect.fail('should not resolve'),
-      () => expect.fail('should not reject'),
-    );
+    expect(render).toHaveBeenCalledWith({ default: 'MTChunk' });
+    expect(loadScript).toHaveBeenCalledWith('main-thread', { bundleName: 'cached-url' });
+    expect(evaluate).toHaveBeenCalledWith('foo');
+    expect(loadStyleSheet).toHaveBeenCalledWith('CSS', 'cached-url');
+    expect(adoptStyleSheet).toHaveBeenCalledWith({ id: 'sheet' });
+  });
+
+  test('an async response arriving after the first render does not evaluate the bundle', async () => {
+    const then = vi.fn();
+    fetchBundle.mockReturnValueOnce({ then, wait: waitMock });
+    const { loadLazyBundle } = await import('../../../src/core/lynx/lazy-bundle');
+    const settled = vi.fn();
+    loadLazyBundle('foo', 'async').then(settled, settled);
+
+    expect(waitMock).not.toHaveBeenCalled();
+    then.mock.calls[0][0]({ code: 0, url: 'foo' });
     await Promise.resolve();
+    expect(loadScript).not.toHaveBeenCalled();
+    expect(settled).not.toHaveBeenCalled();
+  });
+
+  test('a failed inline async response does not evaluate the bundle', async () => {
+    fetchBundle.mockReturnValueOnce({ then: cb => cb({ code: 1, url: 'foo' }) });
+    const { loadLazyBundle } = await import('../../../src/core/lynx/lazy-bundle');
+    const settled = vi.fn();
+    loadLazyBundle('foo', 'async').then(settled, settled);
+    await Promise.resolve();
+
+    expect(loadScript).not.toHaveBeenCalled();
+    expect(settled).not.toHaveBeenCalled();
+  });
+
+  test('omitting mode still only warms the cache', async () => {
+    const then = vi.fn();
+    fetchBundle.mockReturnValueOnce({ then, wait: waitMock });
+    const { loadLazyBundle } = await import('../../../src/core/lynx/lazy-bundle');
+    loadLazyBundle('foo');
+
+    expect(fetchBundle).toHaveBeenCalledWith('foo', {});
+    expect(then).not.toHaveBeenCalled();
+    expect(waitMock).not.toHaveBeenCalled();
+    expect(loadScript).not.toHaveBeenCalled();
   });
 
   test('async mode: fetchBundle throw is swallowed → still never-resolving', async () => {
@@ -481,6 +520,77 @@ describe('loadLazyBundle (FetchBundle) — background async (cb-as-readiness)', 
         getCustomSectionSync,
         getNativeApp,
       });
+  });
+
+  test('explicit async renders an inline fetch response before hydration', async () => {
+    thenMock.mockImplementationOnce(cb => cb({ code: 0, url: 'resolved' }));
+    getCustomSectionSync.mockReturnValueOnce({ background: 'background.cafebabe' });
+    loadScript.mockReturnValueOnce({ default: 'BG' });
+    const { loadLazyBundle } = await import('../../../src/core/lynx/lazy-bundle');
+    const render = vi.fn();
+
+    loadLazyBundle('foo', 'async', 'host').then(mod => mod).then(render);
+    expect(render).toHaveBeenCalledWith({ default: 'BG' });
+    expect(getCustomSectionSync).toHaveBeenCalledWith('__sectionMap', 'resolved');
+    expect(getCustomSectionSync).toHaveBeenCalledTimes(1);
+    expect(loadScript).toHaveBeenCalledWith('background.cafebabe', { bundleName: 'resolved' });
+    expect(callLepusMethod).toHaveBeenCalledWith(
+      'rLynxPrepareLazyBundleMTS',
+      { url: 'foo', host: 'host' },
+      expect.any(Function),
+    );
+    expect(callLepusMethod.mock.invocationCallOrder[0]).toBeLessThan(render.mock.invocationCallOrder[0]);
+
+    loadLazyBundle('foo', 'async', 'host').then(render);
+    expect(render).toHaveBeenCalledTimes(2);
+    expect(loadScript).toHaveBeenCalledTimes(1);
+    expect(callLepusMethod).toHaveBeenCalledTimes(1);
+    expect(fetchBundle).toHaveBeenCalledTimes(1);
+  });
+
+  test.each(['section', 'script', 'prepare'])('an inline %s error rejects without fetching again', async stage => {
+    const error = new Error(stage + ' failed');
+    thenMock.mockImplementationOnce(cb => cb({ code: 0, url: 'resolved' }));
+    loadScript.mockReturnValue({ default: 'BG' });
+    const trigger = stage === 'section' ? getCustomSectionSync : stage === 'script' ? loadScript : callLepusMethod;
+    trigger.mockImplementationOnce(() => {
+      throw error;
+    });
+    const { loadLazyBundle } = await import('../../../src/core/lynx/lazy-bundle');
+
+    await expect(loadLazyBundle('foo', 'async')).rejects.toBe(error);
+    expect(fetchBundle).toHaveBeenCalledTimes(1);
+    if (stage !== 'prepare') {
+      expect(callLepusMethod).not.toHaveBeenCalled();
+    }
+  });
+
+  test('an inline response error rejects without looking up a background section', async () => {
+    thenMock.mockImplementationOnce(cb => cb({ code: 1, url: 'foo' }));
+    const { loadLazyBundle } = await import('../../../src/core/lynx/lazy-bundle');
+
+    await expect(loadLazyBundle('foo', 'async')).rejects.toThrow('Lazy bundle load failed');
+    expect(fetchBundle).toHaveBeenCalledTimes(1);
+    expect(getCustomSectionSync).not.toHaveBeenCalled();
+    expect(callLepusMethod).not.toHaveBeenCalled();
+  });
+
+  test('explicit async waits for prepare on a late fetch response', async () => {
+    loadScript.mockReturnValueOnce({ default: 'BG' });
+    const { loadLazyBundle } = await import('../../../src/core/lynx/lazy-bundle');
+    const render = vi.fn();
+    const promise = loadLazyBundle('foo', 'async').then(render);
+    expect(fetchBundle).toHaveBeenCalledWith('foo', {});
+    expect(getCustomSectionSync).not.toHaveBeenCalled();
+    expect(loadScript).not.toHaveBeenCalled();
+    thenMock.mock.calls[0][0]({ code: 0, url: 'resolved' });
+    expect(loadScript).toHaveBeenCalledWith('background', { bundleName: 'resolved' });
+    await Promise.resolve();
+    expect(render).not.toHaveBeenCalled();
+    callLepusMethod.mock.calls[0][2]();
+    await promise;
+    expect(render).toHaveBeenCalledWith({ default: 'BG' });
+    expect(fetchBundle).toHaveBeenCalledTimes(1);
   });
 
   test('happy path: .then → loadScript → callLepusMethod → cb resolves', async () => {

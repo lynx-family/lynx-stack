@@ -2,6 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import type { BundleInfo } from '@lynx-js/types';
+
 // Inlined rather than imported from `snapshot/` so this `core/` module stays
 // free of runtime-backend dependencies (enforced by
 // `guardrails/snapshot-containment`). `PREPARE_LAZY_BUNDLE_MTS` must stay in
@@ -106,7 +108,9 @@ function loadBackgroundBundle<T>(bundleName: string, entry: string): T {
  * `import(..., { with: { mode } })` import attribute (see `lynx_acm`), so each
  * lazy import carries its own mode instead of relying on shared mutable state.
  * @param source - where dynamic component template.js locates
- * @param mode - `'sync'` (first-screen blocking) or `'async'` (default)
+ * @param mode - With FetchBundle, `'sync'` waits for the bundle and `'async'`
+ *   renders on the first screen only if the result is available immediately.
+ *   Omitting the mode only preloads the bundle on the main thread.
  * @returns
  * @public
  */
@@ -202,20 +206,19 @@ export const loadLazyBundle: <
     T extends { default: React.ComponentType<any> },
   >(source: string, mode?: LazyBundleMode, host?: string): Promise<T> {
     if (__MAIN_THREAD__) {
-      if (mode !== 'sync') {
-        // Fire the fetch and ignore the result so the request goes out early
-        // and warms the native bundle cache; the background `async` path then
-        // waits less. The main thread renders nothing here.
-        try {
-          lynx.fetchBundle(source, {});
-        } catch {}
-        return new Promise(() => {});
-      }
-      let response;
+      let response: BundleInfo | undefined;
       try {
-        response = lynx.fetchBundle(source, {}).wait(
-          LYNX_LAZY_SYNC_TIMEOUT_SECONDS,
-        );
+        // Without an explicit mode the fetch only warms the native cache.
+        const handler = lynx.fetchBundle(source, {});
+        if (mode === 'sync') {
+          response = handler.wait(LYNX_LAZY_SYNC_TIMEOUT_SECONDS);
+        } else if (mode === 'async') {
+          // A native handler can deliver a cache hit inline. A later callback
+          // cannot contribute to this render and leaves loading to the background.
+          handler.then(value => {
+            response = value;
+          });
+        }
       } catch {
         return new Promise(() => {});
       }
@@ -245,49 +248,38 @@ export const loadLazyBundle: <
         return r;
       }
       if (mode === 'sync') {
-        let response;
         try {
-          response = lynx.fetchBundle(source, {}).wait(
+          const response = lynx.fetchBundle(source, {}).wait(
             LYNX_LAZY_SYNC_TIMEOUT_SECONDS,
           );
-        } catch (e) {
-          return Promise.reject(e instanceof Error ? e : new Error(String(e)));
-        }
-        if (!response || response.code !== 0) {
-          console.error('Lazy bundle load failed', response);
-          const e = new Error('Lazy bundle load failed, schema: ' + source);
-          e.cause = JSON.stringify(response);
-          return Promise.reject(e);
-        }
-        let result: T;
-        try {
-          result = loadBackgroundBundle<T>(response.url, source);
-        } catch (e) {
-          return Promise.reject(e instanceof Error ? e : new Error(String(e)));
-        }
-        // A sync bundle that wasn't part of the first-screen main-thread render
-        // still needs its main-thread section prepared on the MT (the
-        // createSnapshot side effect), or a later patch referencing it hits
-        // "snapshot not found". Runs synchronously — the bundle is already in
-        // the native cache — just like the async path below.
-        try {
+          if (!response || response.code !== 0) {
+            console.error('Lazy bundle load failed', response);
+            const e = new Error('Lazy bundle load failed, schema: ' + source);
+            e.cause = JSON.stringify(response);
+            return Promise.reject(e);
+          }
+          const result = loadBackgroundBundle<T>(response.url, source);
+          // Native availability does not guarantee that the main-thread
+          // snapshots were registered. Queue preparation before any patches.
           lynx.getNativeApp().callLepusMethod(
             PREPARE_LAZY_BUNDLE_MTS,
             { url: source, host },
             () => {},
           );
+          fetchBundleBgCache.set(source, result);
+          const r: Promise<T> = Promise.resolve(result);
+          r.then = makeSyncThen(result);
+          return r;
         } catch (e) {
           return Promise.reject(e instanceof Error ? e : new Error(String(e)));
         }
-        // Fully loaded and prepared — cache so repeat loads skip the work above.
-        fetchBundleBgCache.set(source, result);
-        const r: Promise<T> = Promise.resolve(result);
-        r.then = makeSyncThen(result);
-        return r;
       }
 
-      // async (default)
-      return new Promise<T>((resolve, reject) => {
+      // An explicit async import can participate in hydration only when the
+      // native response arrives before handler.then returns.
+      let inline = mode === 'async';
+      let inlineResult: T | undefined;
+      const pending = new Promise<T>((resolve, reject) => {
         let handler;
         try {
           handler = lynx.fetchBundle(source, {});
@@ -310,25 +302,32 @@ export const loadLazyBundle: <
             reject(e instanceof Error ? e : new Error(String(e)));
             return;
           }
-          // Bundle is now in native cache, so MT's `.then` fires sync and
-          // the whole prepare runs synchronously inside `Call`, meaning the
-          // cb fires only after MT snapshots are registered.
+          const finish = () => {
+            fetchBundleBgCache.set(source, btsResult);
+            resolve(btsResult);
+          };
           try {
+            // As in sync mode, queue preparation before any patches on an
+            // inline hit. A late response still waits for preparation.
             lynx.getNativeApp().callLepusMethod(
               PREPARE_LAZY_BUNDLE_MTS,
               { url: source, host },
-              () => {
-                // Fully loaded and MT-prepared — cache so repeat loads skip
-                // the fetch / background eval / MT prepare above.
-                fetchBundleBgCache.set(source, btsResult);
-                resolve(btsResult);
-              },
+              inline ? () => {} : finish,
             );
+            if (inline) {
+              inlineResult = btsResult;
+              finish();
+            }
           } catch (e) {
             reject(e instanceof Error ? e : new Error(String(e)));
           }
         });
       });
+      inline = false;
+      if (inlineResult !== undefined) {
+        pending.then = makeSyncThen(inlineResult);
+      }
+      return pending;
     }
 
     throw new Error('unreachable');
