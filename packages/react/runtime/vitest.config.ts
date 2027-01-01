@@ -60,6 +60,8 @@ function transformReactLynxPlugin(): Plugin {
 }
 
 export default defineConfig({
+  // The test transform generates HMR-compatible snapshot creators.
+  define: { 'import.meta.webpackHot': 'true' },
   plugins: [
     transformReactLynxPlugin(),
   ],

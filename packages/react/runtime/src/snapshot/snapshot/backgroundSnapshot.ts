@@ -620,7 +620,8 @@ function createPageSnapshotRoot(): BackgroundSnapshotRoot {
 
 export const pageSnapshotRoot: BackgroundSnapshotRoot = /* @__PURE__ */ createPageSnapshotRoot();
 
-if (__DEV__ && __JS__) {
+// Only HMR builds generate background snapshot creators that can run on the main thread.
+if (__DEV__ && __JS__ && (import.meta as ImportMeta & { webpackHot?: unknown }).webpackHot) {
   const devOnlySentSnapshots = new Set<string>();
   setSnapshotCreatorMap(
     new Proxy(snapshotCreatorMap, {
