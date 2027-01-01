@@ -65,7 +65,7 @@ export function createI18n(
     added: I18nResource[],
     options: I18nResourceOptions,
   ): void {
-    resources = resources.concat(added);
+    resources = added.concat(resources);
     matching(added, options);
   }
 
