@@ -635,6 +635,15 @@ test.describe('two cards of one group', () => {
         const now = await ticks();
         return [now.one > before.one, now.two > before.two];
       }).toEqual([true, true]);
+      // Nor is a new timer of the first refused.
+      expect(
+        await background.evaluate(() =>
+          new Promise((resolve) => {
+            backgroundCards['one']!.setTimeout
+              .call(undefined, () => resolve('ran'), 0);
+          })
+        ),
+      ).toBe('ran');
       expect(
         await background.evaluate(() => {
           const { lynx } = backgroundCards['two']!;
