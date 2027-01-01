@@ -1644,10 +1644,7 @@ test.describe('reactlynx3 tests', () => {
       await page.locator('#target1').click();
       await wait(100);
       await expect(page.locator('#target')).toHaveText(
-        // web-core-wasm, owner's ruling 2026-12-22: one element keeps one
-        // handler per event name, as native Lynx does, so the later `bindtap`
-        // replaces the `capture-bindtap`.
-        isWebCoreWasm(test.info()) ? '[bind tap]' : '[capture tap][bind tap]',
+        '[capture tap][bind tap]',
       );
     });
     test('basic-event-child-trigger', async ({ page }, { title }) => {
@@ -1655,10 +1652,7 @@ test.describe('reactlynx3 tests', () => {
       await page.locator('#target2').click();
       await wait(100);
       await expect(page.locator('#target')).toHaveText(
-        // web-core-wasm, owner's ruling 2026-12-22: one element keeps one
-        // handler per event name, as native Lynx does, so the later `bindtap`
-        // replaces the `capture-bindtap`.
-        isWebCoreWasm(test.info()) ? '[bind tap]' : '[capture tap][bind tap]',
+        '[capture tap][bind tap]',
       );
     });
   });

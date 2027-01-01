@@ -320,12 +320,14 @@ test('a scroll-view scrolls as far as the engine says and tells it where it is',
       }],
     }),
   ]);
+  // The background script hears of it and sets the `id`, which is the one flush.
+  await expect(scroller).toHaveAttribute('id', 'scroll 50');
   await settle(page, engine, view);
-  // The offset is all that is sent, and the engine answers it with nothing.
+  // The offset is all that is sent.
   const events = await engine.sent(view, 'event');
   expect(events.filter(({ name }) => String(name).includes('scroll')))
     .toEqual([]);
-  expect(await flushCount(view)).toBe(flushes);
+  expect(await flushCount(view)).toBe(flushes + 1);
   expect(await scroller.evaluate(({ scrollTop }) => scrollTop)).toBe(50);
   expect(await row.boundingBox()).toEqual({ ...rowAt!, y: rowAt!.y - 50 });
   expect(await fixed.boundingBox()).toEqual(fixedAt);
