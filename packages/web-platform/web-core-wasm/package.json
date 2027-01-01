@@ -1,0 +1,52 @@
+{
+  "name": "@lynx-js/web-core-wasm",
+  "version": "0.0.0",
+  "private": true,
+  "description": "An experimental browser runtime for Lynx cards: a WebAssembly engine lays the page out and plain elements draw it",
+  "license": "Apache-2.0",
+  "sideEffects": true,
+  "type": "module",
+  "exports": {
+    "./client": {
+      "types": "./dist/client/index.d.ts",
+      "default": "./dist/client/index.js"
+    },
+    "./cdp": {
+      "types": "./dist/cdp/index.d.ts",
+      "default": "./dist/cdp/index.js"
+    },
+    "./ui-ops": {
+      "types": "./dist/ops.d.ts",
+      "default": "./dist/ops.js"
+    },
+    "./ui-op-applier": {
+      "types": "./dist/applier.d.ts",
+      "default": "./dist/applier.js"
+    },
+    "./client.prod.js": {
+      "default": "./dist/client_prod/static/js/client.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/client/index.js",
+  "files": [
+    "dist",
+    "binary",
+    "!dist/**/*.map"
+  ],
+  "scripts": {
+    "build": "rsbuild build",
+    "build:wasm": "node scripts/build-wasm.ts",
+    "test": "rstest run"
+  },
+  "dependencies": {
+    "@lynx-js/web-core": "workspace:*",
+    "@lynx-js/web-core-wasm-builtins": "workspace:*"
+  },
+  "devDependencies": {
+    "@rsbuild/core": "catalog:rsbuild",
+    "@rstest/core": "catalog:rstest",
+    "fb-dotslash": "^0.5.8",
+    "jsdom": "^27.4.0"
+  }
+}

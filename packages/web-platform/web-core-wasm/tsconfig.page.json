@@ -1,0 +1,20 @@
+{
+  // The modules of the page. `composite` refuses an import of a file that is not
+  // of the project, so no page module imports one of a Worker. The modules both
+  // sides use are in this project and in the Workers', so that they
+  // type-check with either library; both write the same output.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM"]
+  },
+  "include": ["ts"],
+  "exclude": [
+    "ts/decode-worker",
+    "ts/engine-realm",
+    "ts/engine-worker"
+  ],
+  "references": [
+    { "path": "../web-core/tsconfig.json" },
+    { "path": "../web-core-wasm-builtins/tsconfig.json" }
+  ]
+}

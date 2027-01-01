@@ -1,0 +1,21 @@
+{
+  // The compiler options of every project of the package, and the projects that
+  // write `dist/`: one for each set of globals a realm of the package has.
+  // `packages/web-platform/tsconfig.json` builds them.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": [],
+    "rootDir": "./ts",
+    "outDir": "./dist",
+    "exactOptionalPropertyTypes": true,
+    "isolatedDeclarations": true,
+    // The bundlers of the product and of the tests strip types file by file.
+    "erasableSyntaxOnly": true,
+    "noUncheckedSideEffectImports": true,
+  },
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.page.json" },
+    { "path": "./tsconfig.worker.json" },
+  ],
+}
