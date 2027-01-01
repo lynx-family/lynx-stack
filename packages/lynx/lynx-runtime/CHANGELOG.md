@@ -1,5 +1,11 @@
 # @lynx-js/lynx-runtime
 
+## 0.0.6
+
+### Patch Changes
+
+- Rewrite the `lynx-runtime` skill to focus on public MTS/BTS/`scope` APIs, `<script src>` / ESM loading, messaging handshakes, flush routing, and scope-based unit testing, removing raw host lifecycle internals and upper-layer references. ([#4710](https://github.com/lynx-family/lynx-stack/pull/4710))
+
 ## 0.0.5
 
 ### Patch Changes

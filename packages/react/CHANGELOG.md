@@ -1,5 +1,19 @@
 # @lynx-js/react
 
+## 0.130.3
+
+### Patch Changes
+
+- Fix incorrect or duplicate `item-key` values when a list item moves or is removed in the same batch that changes its `full-span` or `estimated-main-axis-size-px` attribute. ([#4730](https://github.com/lynx-family/lynx-stack/pull/4730))
+
+- Fix stale content appearing alongside new content in a nested `<list>` when a removed outer row and its inner items are reused. ([#4644](https://github.com/lynx-family/lynx-stack/pull/4644))
+
+- Fix a memory leak where `runOnMainThread` kept the function and its captured values alive on the background thread after the call finished. Each queued invocation now has its own callback identity, even when the same function is called repeatedly before a commit. ([#4680](https://github.com/lynx-family/lynx-stack/pull/4680))
+
+- Keep Snapshot and Element Template trace marks for `setState` calls during `componentWillMount` without linking them to a later update or error boundary retry. ([#4745](https://github.com/lynx-family/lynx-stack/pull/4745))
+- Updated dependencies [[`3af6893`](https://github.com/lynx-family/lynx-stack/commit/3af689364decff61264f196f429f8d7c5bea448d)]:
+  - @lynx-js/lynx-runtime@0.0.6
+
 ## 0.130.2
 
 ### Patch Changes

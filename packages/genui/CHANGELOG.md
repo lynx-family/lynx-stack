@@ -1,5 +1,19 @@
 # @lynx-js/genui
 
+## 0.11.1
+
+### Patch Changes
+
+- Move GenUI's single-block XML source rules into `packages/genui/lynx-xml/src/prompt.ts` so `@lynx-js/genui/lynx-xml` no longer depends on `@lynx-js/lynx-xml/skill/references/source-blocks.md`. ([#4712](https://github.com/lynx-family/lynx-stack/pull/4712))
+
+- Rewrite the `vanilla-lynx` skill around declarative `<page>`, `LynxRuntime`, `__GetPageElement()`, and Element PAPI: retire raw host lifecycle references (`main-thread.md`, `event.md`, `background.md`), merge external-bundle guides into `references/external-bundles.md`, refresh the `.lynxml` examples and evals, and update `@lynx-js/genui/lynx-xml` prompt snapshots for the refreshed Element PAPI and Element Event references. ([#4715](https://github.com/lynx-family/lynx-stack/pull/4715))
+- Updated dependencies [[`f59f498`](https://github.com/lynx-family/lynx-stack/commit/f59f4984fa14b4dda9d12989692c9501d126c4dd), [`7e8e4e0`](https://github.com/lynx-family/lynx-stack/commit/7e8e4e06d2373b50dd1b14690a798952fec59477), [`d0f13cd`](https://github.com/lynx-family/lynx-stack/commit/d0f13cdd9670edf1738e845f3df98743658a70fd), [`0862cd7`](https://github.com/lynx-family/lynx-stack/commit/0862cd76a5e9482b4aa4598449f49193db56c9c1)]:
+  - @lynx-js/react-rsbuild-plugin@0.22.11
+  - @lynx-js/lynx-xml@0.6.0
+  - @lynx-js/react-signals@0.0.8
+  - @lynx-js/rsbuild-plugin@0.4.1
+  - @lynx-js/config-rsbuild-plugin@0.3.1
+
 ## 0.11.0
 
 ### Minor Changes

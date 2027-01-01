@@ -1,5 +1,13 @@
 # @lynx-js/islands
 
+## 0.3.1
+
+### Patch Changes
+
+- Updated dependencies [[`7e8e4e0`](https://github.com/lynx-family/lynx-stack/commit/7e8e4e06d2373b50dd1b14690a798952fec59477), [`d0f13cd`](https://github.com/lynx-family/lynx-stack/commit/d0f13cdd9670edf1738e845f3df98743658a70fd), [`3af6893`](https://github.com/lynx-family/lynx-stack/commit/3af689364decff61264f196f429f8d7c5bea448d), [`0862cd7`](https://github.com/lynx-family/lynx-stack/commit/0862cd76a5e9482b4aa4598449f49193db56c9c1)]:
+  - @lynx-js/lynx-xml@0.6.0
+  - @lynx-js/lynx-runtime@0.0.6
+
 ## 0.3.0
 
 ### Minor Changes
