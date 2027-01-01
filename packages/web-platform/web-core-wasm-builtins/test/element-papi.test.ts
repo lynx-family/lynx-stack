@@ -243,12 +243,14 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
       root: unknown,
       selector: unknown,
       firstOnly: unknown,
+      inclusive: unknown,
     ) => {
       calls.push([
         'queryElementIds',
         nodeId('queryElementIds', root),
         selector,
         firstOnly,
+        inclusive,
       ]);
       return host.answerQuery(
         root as number,
@@ -649,6 +651,9 @@ describe('installation', () => {
       [
         ...names,
         '__WebCoreWasmDispatchEvent',
+        '__WebCoreWasmElementByComponentId',
+        '__WebCoreWasmElementByUniqueId',
+        '__WebCoreWasmQueryElements',
         '__WebCoreWasmSendExposureRecords',
       ].sort(),
     );
@@ -4721,8 +4726,8 @@ describe('__QuerySelector and __QuerySelectorAll', () => {
     expect(__QuerySelectorAll(page, '.row', {})).toEqual([outer, inner]);
 
     expect(mock.named('queryElementIds')).toEqual([
-      ['queryElementIds', __GetElementUniqueID(page), '.row', 1],
-      ['queryElementIds', __GetElementUniqueID(page), '.row', 0],
+      ['queryElementIds', __GetElementUniqueID(page), '.row', 1, 0],
+      ['queryElementIds', __GetElementUniqueID(page), '.row', 0, 0],
     ]);
   });
 

@@ -11,7 +11,8 @@
 // uses this package adds it to `lynx`.
 //
 // What this realm tells the background script are calls of the host's functions
-// (`background-calls.ts`), behind the host member `background()`.
+// (`background-calls.ts`), behind the host member `background()`. What that script
+// asks of this realm is `__WebCoreWasmBackgroundRequests`.
 //
 // Card code has the names as globals of its realm, as in web-core: each is
 // assigned once, before any card code runs. A bare name is looked up at each
@@ -22,13 +23,18 @@
 // belongs to element-papi.ts, and background-thread-only bindings such as
 // `lynxCoreInject` do not belong in this realm.
 
-import type { BackgroundCalls } from './background-calls.js';
+import type {
+  BackgroundCalls,
+  BackgroundRequests,
+} from './background-calls.js';
+import { createBackgroundQueries } from './background-queries.js';
 import type { ElementPapi } from './element-papi.js';
 import {
   type ContextEvent,
   createContext,
   type EventGlobals,
 } from './event-target.js';
+import { createIntersectionObservers } from './intersection-observer.js';
 import type { WebCoreWasmNative } from './native.js';
 import {
   sectionURL,
@@ -528,7 +534,30 @@ export function createMainThreadRuntime(
     setTimeout,
   });
 
+  /** What the background script asks of this realm. */
+  const __WebCoreWasmBackgroundRequests: BackgroundRequests = {
+    ...createBackgroundQueries(host, papi),
+    callLepusMethod(name, data) {
+      const method = scope[name];
+      if (typeof method === 'function') {
+        return Reflect.apply(method, scope, [data]);
+      }
+      (scope['console'] as { error(message: string): void }).error(
+        `Method ${name} not found on mainThreadGlobalThis`,
+      );
+      return undefined;
+    },
+    receiveContextEvent({ type, data }) {
+      jsContext.receive({ type, data: data ?? {}, origin: 'JSContext' });
+    },
+    intersectionObserverCommand: createIntersectionObservers(host, papi),
+    evaluateComponent(url) {
+      evaluateComponent(url);
+    },
+  };
+
   return {
+    __WebCoreWasmBackgroundRequests,
     __WebCoreWasmBoot,
     __WebCoreWasmDispose,
     __WebCoreWasmUpdateData,
