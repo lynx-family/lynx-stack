@@ -54,10 +54,6 @@ const NOT_RULED: readonly (readonly [key: string, observed: string])[] = [
     'reactlynx.spec.ts › reactlynx3 tests › apis › api-SelectorQuery',
     'The tag selector `text` finds the element here and not in web-core, so 5295 pixels of the image differ.',
   ],
-  [
-    'reactlynx.spec.ts › reactlynx3 tests › elements › x-swiper › basic-element-x-swiper-bindchange',
-    'The swipe of the test, 100px in one burst, is a fling that passes the second item and ends on the third, so the last `change` has `current` 2. In web-core the browser ends it on the second.',
-  ],
 ];
 
 /** Every entry as it is listed, so that a key listed twice is here twice. */

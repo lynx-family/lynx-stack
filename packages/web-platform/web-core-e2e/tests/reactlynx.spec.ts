@@ -14,6 +14,7 @@ import type { Locator, Page, Worker } from '@playwright/test';
 import type { LynxViewElement } from '@lynx-js/web-core/client';
 import { expectedImage } from '../accepted-differences.js';
 import { ENGINE_WORKER } from './web-core-wasm/support/client-files.js';
+import { timedSwipe } from './web-core-wasm/support/input.js';
 const isSSR = !!process.env['ENABLE_SSR'];
 
 const wait = async (ms: number) => {
@@ -5027,12 +5028,26 @@ test.describe('reactlynx3 tests', () => {
           await wait(6600);
           if (browserName === 'chromium') {
             const cdpSession = await context.newCDPSession(page);
-            await swipe(cdpSession, {
-              x: 300,
-              y: 50,
-              xDistance: -100,
-              yDistance: 0,
-            });
+            if (isWebCoreWasm(test.info())) {
+              // Owner's ruling 2027-01-01: a swipe at the pace of a hand, 200px
+              // in half a second. The release is a fling here, which adds about
+              // another 200px, so it ends near the start of the second item,
+              // 393px away. The burst below is so fast that it ends on the third.
+              await timedSwipe(
+                cdpSession,
+                { x: 300, y: 50 },
+                { x: -200, y: 0 },
+                400,
+                'fling',
+              );
+            } else {
+              await swipe(cdpSession, {
+                x: 300,
+                y: 50,
+                xDistance: -100,
+                yDistance: 0,
+              });
+            }
             await wait(1000);
           }
 
