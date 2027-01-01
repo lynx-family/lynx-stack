@@ -67,6 +67,30 @@ test('a scroll-view opens at the child initial-scroll-to-index names', async ({ 
   await card.expectOffset('#bounce-view', 0, 300);
 });
 
+for (
+  const { type, ends } of [
+    { type: 'scrolltolower', ends: [10_000, 0] },
+    { type: 'scrolltoupper', ends: [0, 10_000] },
+  ] as const
+) {
+  test(`a card hears ${type} once each time the end is reached`, async ({ page, card }) => {
+    const heard: unknown[] = [];
+    page.on('console', (message) => {
+      // The card logs the event itself, which comes as an object.
+      void message.args()[0]?.evaluate((event) => (event as Event).type)
+        .then((type) => heard.push(type));
+    });
+    await card.show(`basic-element-scroll-view-event-${type}`);
+    const [at, away] = ends;
+    for (const times of [1, 2]) {
+      await card.scroll('#bounce-view', { top: away });
+      await card.expectOffset('#bounce-view', 0, Math.min(away, 300));
+      await card.scroll('#bounce-view', { top: at });
+      await expect.poll(() => heard).toEqual(Array(times).fill(type));
+    }
+  });
+}
+
 test('a pager has its pages in a row, and stays on the one it is scrolled to', async ({ card }) => {
   await card.show('basic-element-x-viewpager-ng-bindchange');
   const pages = (first: number): Part[] =>
