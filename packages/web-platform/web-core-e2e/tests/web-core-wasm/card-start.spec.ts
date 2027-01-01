@@ -129,6 +129,16 @@ test('a view as tall as its page grows with a lazy component, which one fetch ev
     ),
   ).toEqual([0, 0]);
   expect(await fetched()).toEqual([CARD, LAZY]);
+  expect(
+    await card.run(
+      `new Promise((resolve) => {
+        lynx.fetchBundle('/dist/none.web.bundle').then(({ code, errorMsg }) => resolve([code, errorMsg]))
+      })`,
+    ),
+  ).toEqual([
+    -1,
+    expect.stringMatching(/Failed to fetch template: Not Found$/),
+  ]);
 });
 
 test('a script runs once, without the names of the Worker, which keeps them', async ({ page, engine, card }) => {
