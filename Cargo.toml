@@ -62,7 +62,7 @@ stylo_atoms = "=0.25.0"
 stylo_dom = "=0.25.0"
 stylo_traits = { version = "=0.25.0", package = "stylo_traits" }
 sugar_path = "1.2.1"
-swc_core = "77.1.2"
+swc_core = "89.0.0"
 swc_sourcemap = "10.0.2"
 thiserror = "2.0.19"
 tokio = "1.53.1"
