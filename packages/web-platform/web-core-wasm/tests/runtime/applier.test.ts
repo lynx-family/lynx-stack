@@ -444,6 +444,26 @@ describe('a loose text', () => {
       'four',
     ]);
   });
+
+  test('is found after a scroll extent that came later', () => {
+    const { encoder, element, flush } = openLoose(1, 'one');
+    const host = element(1);
+    const characters = host.firstChild;
+    encoder.setLayout(1, BOX, LAYOUT_SCROLL_EXTENT, [10, 250]);
+    flush();
+    const extent = host.firstElementChild!;
+    expect(extent.hasAttribute(SCROLL_EXTENT_ATTRIBUTE)).toBe(true);
+    encoder.setLooseText(1, 'two');
+    flush();
+    expect(host.textContent).toBe('two');
+    expect(host.childNodes).toHaveLength(3);
+    expect(host.firstChild).toBe(extent);
+    expect(extent.nextSibling).toBe(characters);
+    encoder.setText(1, []);
+    flush();
+    expect(host.textContent).toBe('');
+    expect(host.firstChild).toBe(extent);
+  });
 });
 
 describe('the listeners', () => {

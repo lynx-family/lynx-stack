@@ -234,7 +234,14 @@ function snap(value: number): number {
 function looseNodes(host: Element): ChildNode[] {
   const nodes: ChildNode[] = [];
   if (!host.hasAttribute(LOOSE_TEXT_ATTRIBUTE)) return nodes;
-  for (let node = host.firstChild; node !== null; node = node.nextSibling) {
+  let node = host.firstChild;
+  if (
+    node?.nodeType === 1
+    && (node as Element).hasAttribute(SCROLL_EXTENT_ATTRIBUTE)
+  ) {
+    node = node.nextSibling;
+  }
+  for (; node !== null; node = node.nextSibling) {
     if (node.nodeType !== 3 && !(node as Element).matches(LINE_END)) break;
     nodes.push(node);
   }
