@@ -8,7 +8,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { expect, test } from '@rstest/core';
+import { expect, rstest, test } from '@rstest/core';
 
 import {
   Opcode,
@@ -55,8 +55,16 @@ test('the Rust writer fixture decodes to the op list the Rust reader dumps', () 
 
 test('strings are decoded once per flush', () => {
   const flush = new UiOpFlush(fixture());
-  expect(flush.string(0)).toBe('id');
-  expect(flush.string(0)).toBe(flush.string(0));
+  const decode = rstest.spyOn(TextDecoder.prototype, 'decode');
+  try {
+    expect(flush.string(0)).toBe('id');
+    expect(flush.string(0)).toBe('id');
+    expect(decode).toHaveBeenCalledTimes(1);
+    flush.string(1);
+    expect(decode).toHaveBeenCalledTimes(2);
+  } finally {
+    decode.mockRestore();
+  }
   expect(flush.stringCount).toBe(33);
 });
 
