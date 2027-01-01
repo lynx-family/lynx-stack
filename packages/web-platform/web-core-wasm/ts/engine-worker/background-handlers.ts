@@ -183,7 +183,8 @@ function registerQueries(rpc: Rpc, request: CardProgram['request']): void {
   let answered: Promise<unknown> = Promise.resolve();
   const inOrder = async <T>(asked: Promise<T>): Promise<T> => {
     const before = answered;
-    answered = Promise.allSettled([before, asked]);
+    // Without a value, which would hold every answer so far.
+    answered = Promise.allSettled([before, asked]).then(() => undefined);
     await before;
     return asked;
   };
