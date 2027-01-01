@@ -314,16 +314,7 @@ describe('WorkletEvent', () => {
         >
           <view>
             <text
-              event={
-                {
-                  "bindEvent:tap": {
-                    "type": "worklet",
-                    "value": {
-                      "_workletType": "main-thread",
-                    },
-                  },
-                }
-              }
+              event={{}}
             >
               <raw-text
                 text="1"
@@ -850,16 +841,7 @@ describe('WorkletEvent in spread', () => {
         >
           <view>
             <text
-              event={
-                {
-                  "bindEvent:tap": {
-                    "type": "worklet",
-                    "value": {
-                      "_workletType": "main-thread",
-                    },
-                  },
-                }
-              }
+              event={{}}
             >
               <raw-text
                 text="1"
