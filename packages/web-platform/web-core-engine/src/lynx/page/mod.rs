@@ -10,8 +10,7 @@
 //! no JavaScript engine and no thread.
 //!
 //! The script contract is here too, because it is written against the
-//! built-in TypeScript and not against a runtime: the names a chunk is given and the
-//! boot text (`script`), the Element PAPI's work over the document
+//! built-in TypeScript and not against a runtime: the Element PAPI's work over the document
 //! (`element`, `record`), the arguments of `Element.animate()`
 //! (`animation`), the event dispatch walk and its encoding (`dispatch`), and
 //! the primitive values that cross to a realm (`value`).
@@ -21,7 +20,6 @@ pub mod config;
 pub mod dispatch;
 pub mod element;
 pub mod record;
-pub mod script;
 pub mod style;
 pub mod tag;
 pub mod value;

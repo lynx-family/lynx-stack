@@ -34,6 +34,7 @@ pub use crate::style::computed::text_reader::{ComputedTextReader, LonghandEquals
 pub use crate::style::device::Viewport;
 #[cfg(feature = "layout-test-utils")]
 pub use crate::style::device::{Device, standards_device};
+pub(crate) use crate::style::engine::parse_font_family;
 pub use crate::style::engine::{
   CssDeclaration, CssKeyframe, CssRule, MountedSheet, ShadowSheet, StylesheetOrigin,
   UserAgentStylesheet,
