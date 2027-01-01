@@ -18,5 +18,5 @@ wasm-bindgen = ["dep:wasm-bindgen"]
 [dependencies]
 fnv = "1.0.7"
 lazy_static = { workspace = true }
-rkyv = { version = "0.7" }
+rkyv = { version = "0.8.18" }
 wasm-bindgen = { workspace = true, optional = true }
