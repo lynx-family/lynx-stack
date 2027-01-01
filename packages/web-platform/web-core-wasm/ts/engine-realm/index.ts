@@ -103,6 +103,7 @@ export const createCard: CreateCard = (scope, cardHost) => {
   const { installI18n, updateI18nResources } = createI18n(scope, cardHost);
   const host = createHost(scope, cardHost, realmContext);
   const {
+    deliverIntersections,
     dispatchExposureRecords,
     dispatchRouted,
     elementRectAnswered,
@@ -349,6 +350,9 @@ export const createCard: CreateCard = (scope, cardHost) => {
         scheduleEngineEvents();
         return;
       }
+      case 'intersections':
+        deliverIntersections(message);
+        return;
       case 'exposureRecords':
         dispatchExposureRecords(message.records);
         return;

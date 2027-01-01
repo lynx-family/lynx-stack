@@ -4,12 +4,18 @@
 //
 // One card in the engine's Worker, from the page's `open` to its `close`: its
 // scope, its program (`ts/engine-realm/`), its engine and what it waits for, and,
-// once `start` has come, what it has outside its program: its containers, the
-// hot update of its styles and the page's modules.
+// once `start` has come, what it has outside its program: the channel to its
+// background thread, its containers, the hot update of its styles and the page's
+// modules.
 //
 // The engine belongs to the Worker's WebAssembly instance (`instance.ts`) and
 // is freed here, once, when the card is closed. The program of a closed card
-// sends nothing: the page has forgotten it.
+// sends nothing: the page has forgotten it. The background script is told to end
+// then, and what it asks until it has is still passed on. The page hears of its
+// end, since it owns that script's Worker.
+//
+// A card whose engine failed runs no more of its main-thread script, but its
+// background script goes on, and what that asks of the page is answered.
 //
 // What a script throws is any value (`ts/shared/describe.ts`).
 
@@ -24,6 +30,9 @@ import type {
   StartMessage,
 } from '../runtime/protocol.js';
 import { describedError } from '../shared/describe.js';
+import { toMessageTime } from '../shared/message-time.js';
+import { registerHandlers } from './background-handlers.js';
+import { BackgroundThread } from './background-thread.js';
 import { Containers } from './containers.js';
 import { EntryStyle } from './entry-style.js';
 import { CardFonts, pageFontsSettled } from './fonts.js';
@@ -32,7 +41,6 @@ import type { Inspector } from './inspector.js';
 import { type EngineInstance, engineInstance } from './instance.js';
 import { MainThreadModules } from './main-thread-modules.js';
 import { CardNatives } from './natives.js';
-import { BackgroundThread } from './no-background-thread.js';
 import { createScope } from './scope.js';
 
 /** What the engine of a closed card answers a call with. */
@@ -143,6 +151,10 @@ export class Card {
       case 'pageAnswer':
         this.#answered(message);
         return;
+      // Ahead of the answer to the call it is sent from.
+      case 'napiDispatch':
+        this.#afterStart().background.dispatchNapiModule(message.data);
+        return;
     }
     if (this.#closed) return;
     if (message.type === 'mainThreadModules') {
@@ -177,7 +189,8 @@ export class Card {
     this.#program.scriptError(error);
   }
 
-  close(): void {
+  /** Ends the card; settles when its background script has ended too. */
+  async close(): Promise<void> {
     try {
       this.#program.dispose();
     } catch (error) {
@@ -188,6 +201,8 @@ export class Card {
     this.#fonts.close();
     if (this.#engine !== undefined) this.#instance?.free(this.#engine);
     this.#engine = undefined;
+    await this.#started?.background.end();
+    this.#send({ type: 'backgroundEnded' }, []);
   }
 
   /** Imports the inspector, which every request of the page is for. The requests that wait for it keep their order. */
@@ -208,7 +223,30 @@ export class Card {
     this.#baseUrl = message.baseUrl;
     const request: CardProgram['request'] = (call, ...args) =>
       this.#program.request(call, ...args);
-    const background = new BackgroundThread();
+    const background = new BackgroundThread({
+      url: message.url,
+      manifest: message.manifest,
+      port: message.background,
+      start: (start) => {
+        this.#post(start);
+      },
+      registerHandlers: (rpc) => {
+        registerHandlers(rpc, {
+          request,
+          ask: this.#ask,
+          tell: (call, ...args) => {
+            this.#request(undefined, call, args);
+          },
+          frame: () =>
+            new Promise((resolve) => {
+              this.#natives.requestAnimationFrame((time) => {
+                resolve(toMessageTime(time));
+              });
+            }),
+          containers,
+        });
+      },
+    });
     const containers = new Containers({
       baseUrl: message.baseUrl,
       load: (url) => this.#ask('loadBundle', url),
@@ -261,8 +299,9 @@ export class Card {
     else asked?.resolve(value);
   }
 
+  /** Asks the page, also for the background script of a closed card. */
   #request(
-    id: number,
+    id: number | undefined,
     call: keyof PageRequests,
     args: unknown[],
   ): void {

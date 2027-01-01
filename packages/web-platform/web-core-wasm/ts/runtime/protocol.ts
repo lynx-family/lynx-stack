@@ -706,7 +706,7 @@ export interface ModuleFailedMessage {
   error: unknown;
 }
 
-/** The background script of a closed card has ended: the last message of a card whose background thread was started. */
+/** The background script of a closed card has ended, if it had one: the last message of a card. */
 export interface BackgroundEndedMessage {
   type: 'backgroundEnded';
 }

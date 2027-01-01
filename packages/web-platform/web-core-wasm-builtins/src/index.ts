@@ -12,6 +12,7 @@ export type {
   BackgroundCalls,
   BackgroundRequests,
   ContextMessage,
+  ElementMethodCall,
   IntersectionObserverPayload,
   NodeSelection,
 } from './background-calls.js';
