@@ -46,7 +46,7 @@
   "dependencies": {
     "@lynx-js/lynx-runtime": "workspace:*",
     "@lynx-js/lynx-xml": "workspace:*",
-    "@lynx-js/type-element-api": "0.0.12"
+    "@lynx-js/type-element-api": "0.0.13"
   },
   "devDependencies": {
     "@lynx-js/react": "workspace:*",
