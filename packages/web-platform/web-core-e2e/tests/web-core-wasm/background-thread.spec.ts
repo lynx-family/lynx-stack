@@ -28,7 +28,7 @@ import {
 import { expect } from './support/expect.js';
 import { desktop } from './support/input.js';
 import { openRuntimePage } from './support/runtime-page.js';
-import { addView, drawn } from './support/view.js';
+import { addView } from './support/view.js';
 
 const STYLE = 'display: block; width: 300px; height: 200px';
 
@@ -558,7 +558,8 @@ test.describe('two cards of one group', () => {
           document.getElementById(id)!.addEventListener('error', (event) => {
             (globalThis as unknown as { groupErrors: string[] }).groupErrors
               .push(
-                `${id}: ${(event as CustomEvent<{ error: Error }>).detail.error
+                `${id}: ${(event as unknown as CustomEvent<{ error: Error }>)
+                  .detail.error
                   .message
                   .split('\n')[0]!}`,
               );
