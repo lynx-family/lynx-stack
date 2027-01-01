@@ -29,7 +29,7 @@ Little-endian. A sequence of 32-bit words followed by UTF-8 bytes.
 
 ```
 word 0  MAGIC        0x504F554C  (the bytes "LUOP")
-word 1  VERSION      3
+word 1  VERSION      5
 word 2  SEQUENCE     flush number, wrapping u32, starts at 0 and increases by 1
 word 3  OP_WORDS     number of words in the op section
 word 4  STRINGS      number of strings

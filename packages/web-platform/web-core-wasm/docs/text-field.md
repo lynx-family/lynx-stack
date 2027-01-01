@@ -227,7 +227,7 @@ card sees a difference from web-core.
 | `\u{61}`                                                   | 61 times `u`                                  | `a`                                      | leaves it                         |
 | `\<`, `\z`, `\B`, `\a`                                     | the characters; `\B` as the engine            | the start of a word, the end of the text | leaves it                         |
 | `(?i)`, `(?s)`, `a++`                                      | throws                                        | flags, a repetition                      | leaves it                         |
-| `(\\|a)*`: a repeated group that can be empty              | tries the next alternative                    | ends at the empty match                  | leaves it                         |
+| `(\|a)*`: a repeated group that can be empty               | tries the next alternative                    | ends at the empty match                  | leaves it                         |
 | `(a{999}){999}`, larger than `regex-lite`'s limit          | repeats                                       | does not compile                         | leaves it, from a smaller size on |
 
 What does not compile filters nothing. A pattern whose time is exponential in `RegExp`, such as `(a+)+b`,
