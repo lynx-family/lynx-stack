@@ -1152,6 +1152,8 @@ edits of the call, is of one moment. The answers are the card's:
     duration.
   - `setNativeProps` sets a name CSS has as a style whatever the value is;
     web-core sets it as an attribute where CSS does not take the value.
+  - `setNativeProps` with a `text` for a `text` element sets that prop alone on
+    the `raw-text` in it; web-core sets every prop after `text` there too.
   - The `composite` of a keyframe and of `Element.animate`'s options is not read.
   - A lazy bundle or a component that failed to load is asked for again by the
     next call.

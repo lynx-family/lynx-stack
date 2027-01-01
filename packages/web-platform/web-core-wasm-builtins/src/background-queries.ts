@@ -208,8 +208,9 @@ export function createBackgroundQueries(
     nodes,
     props,
   ) => {
-    for (let element of select(nodes).elements) {
+    for (const selected of select(nodes).elements) {
       for (const [name, value] of Object.entries(props)) {
+        let element = selected;
         if (name === 'text' && papi.__GetTag(element) === 'text') {
           const first = papi.__FirstElement(element);
           if (first !== null && papi.__GetTag(first) === 'raw-text') {

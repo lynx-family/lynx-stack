@@ -304,6 +304,18 @@ describe('setNativeProps', () => {
       .toBe('after');
     expect(papi.__GetAttributeByName(text, 'text')).toBeNull();
   });
+
+  it.each([
+    { text: 'after', width: '10px' },
+    { width: '10px', text: 'after' },
+  ])('sets the other props on the selected text: %j', (props) => {
+    queries.setNativeProps(selection('text'), props);
+    expect(papi.__GetAttributeByName(papi.__FirstElement(text), 'text'))
+      .toBe('after');
+    expect(host.setInlineStyleProperty.mock.calls).toEqual([
+      [papi.__GetElementUniqueID(text), 'width', '10px'],
+    ]);
+  });
 });
 
 describe('the element of lynx.getElementById', () => {
