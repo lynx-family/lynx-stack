@@ -398,6 +398,17 @@ test.describe('Element.animate', () => {
     await expect.poll(() => states(card)).toEqual([]);
   });
 
+  test('called by the background script runs for its time and holds the fill', async ({ card }) => {
+    await card.show('api-animate');
+    const target = card.element('#target');
+    await target.click();
+    await expect.poll(async () =>
+      (await animations(card)).map(({ timing }) => timing.duration)
+    ).toEqual([1000]);
+    await expect(target).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 100, 0)');
+    await expect.poll(() => states(card)).toEqual(['finished']);
+  });
+
   test('lets go of the name once it is finished, and holds the fill', async ({ card }) => {
     await card.show('api-animate');
     await operate(card, START, [{ opacity: 0 }], {
