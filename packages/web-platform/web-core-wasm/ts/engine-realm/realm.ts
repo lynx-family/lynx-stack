@@ -9,8 +9,9 @@
 // The built-ins
 // are made one after another, each from the host and those before it, and the
 // order is fixed: the runtime is made last because it takes the names of the Element PAPI from the PAPI. The realm then hands the host its entry
-// points, the event dispatch and the exposure records. What the page asks of the realm (`CardCalls` in `card-host.ts`) and
-// tells it is answered here, each an entry of its own.
+// points, the event dispatch and the exposure records. What the page and the
+// card's background script ask of the realm (`CardCalls` in `card-host.ts`) and
+// tell it is answered here, each an entry of its own.
 //
 // The shared `lynx` object has no `module`, since the modules are a property of
 // the `LynxViewElement` element. The realm adds web-core's, which answers from
@@ -68,6 +69,17 @@ export function createRealm(
     module: (name: string): unknown => cardHost.mainThreadModule(name),
   });
 
+  // What an event's listener throws is the card's error. What another call throws is its answer.
+  const { receiveContextEvent, ...calls } =
+    runtime.__WebCoreWasmBackgroundRequests;
+  const backgroundRequests = Object.fromEntries(
+    Object.entries(calls).map(([name, run]) => [
+      name,
+      (...args: never[]) =>
+        host.call(() => (run as (...given: never[]) => unknown)(...args)),
+    ]),
+  ) as unknown as typeof calls;
+
   return {
     boot: runtime.__WebCoreWasmBoot,
     updateData: (data, processorName) =>
@@ -82,6 +94,13 @@ export function createRealm(
       });
     },
     requests: {
+      ...backgroundRequests,
+      receiveContextEvent(event) {
+        host.enter(() => {
+          receiveContextEvent(event);
+        });
+      },
+      switchExposure: host.switchExposure,
       installContainer: host.installContainer,
       replaceEntrySheet: host.replaceEntrySheet,
       inspect: host.inspect,

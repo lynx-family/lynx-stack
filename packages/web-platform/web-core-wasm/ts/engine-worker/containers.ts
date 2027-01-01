@@ -3,7 +3,8 @@
 // LICENSE file in the root directory of this source tree.
 //
 // The containers a card loads after its own: lazy components
-// (`lynx.QueryComponent`) and external bundles (`lynx.fetchBundle`).
+// (`lynx.QueryComponent`) and external bundles (`lynx.fetchBundle`), from
+// either script thread.
 //
 // A container is fetched and installed once per view, whoever asks. The page
 // fetches it (`PageRequests.loadBundle`). Its sections go to the engine, which
@@ -22,9 +23,12 @@
 // script hears of it from here, outside that order, since what waits for its
 // turn may wait for the container.
 
+import type { ExternalBundleResponse } from '@lynx-js/web-core/endpoints';
+
 import type { CardProgram } from '../engine-realm/card-host.js';
 import type { LoadedBundle } from '../runtime/protocol.js';
-import type { BackgroundThread } from './no-background-thread.js';
+import { messageOf } from '../shared/describe.js';
+import type { BackgroundThread } from './background-thread.js';
 
 export interface ContainerHost {
   /** What the names of the containers resolve against. */
@@ -61,6 +65,22 @@ export class Containers {
       );
       this.#host.background.addChunks(name, manifest);
     });
+  }
+
+  /** `register`, answered as the background script's `lynx.fetchBundle` reads it. */
+  async fetchBundle(url: string): Promise<ExternalBundleResponse> {
+    try {
+      await this.register(url);
+      return { url, code: 0, errorMsg: '' };
+    } catch (error) {
+      return { url, code: -1, errorMsg: messageOf(error) };
+    }
+  }
+
+  /** `register`, then runs the component's main-thread script, unless it has run. */
+  async queryComponent(name: string): Promise<void> {
+    await this.register(name);
+    await this.#host.request('evaluateComponent', name);
   }
 
   async #install(url: string): Promise<Record<string, string>> {

@@ -4,7 +4,8 @@
 //
 // The Lynx elements that scroll, in compiled cards: where each opens and puts its
 // parts, and where it comes to rest. The page is scrolled as a script does it, or
-// by the element's own method. `scroll.spec.ts` has the wheel and the finger.
+// by the element's own method, and by a finger where the background script of the
+// card answers it. `scroll.spec.ts` has the wheel and the finger.
 
 import { expect } from '../../fixtures.js';
 import { type Part, test } from './support/card-view.js';
@@ -49,12 +50,46 @@ test.describe('the snap properties of a card', () => {
     await card.scroll('#pager', { left: 140 });
     await card.expectRest('pager', [200, 0]);
   });
+
+  test('that a card changes on a tap let the pager rest between two pages', async ({ card }) => {
+    await card.show('web-core-wasm-snap');
+    await card.element('#pager').click();
+    // `contain-bounce` is the engine's own value.
+    await expect.poll(() => card.styles('#pager', NAMES))
+      .toEqual(['none', 'auto', 'contain', 'contain']);
+    await card.scroll('#pager', { left: 140 });
+    await card.expectRest('pager', [140, 0]);
+  });
 });
 
 test('a scroll-view opens at the child initial-scroll-to-index names', async ({ card }) => {
   await card.show('basic-element-scroll-view-scroll-to-index');
   await card.expectOffset('#bounce-view', 0, 300);
 });
+
+for (
+  const { type, ends } of [
+    { type: 'scrolltolower', ends: [10_000, 0] },
+    { type: 'scrolltoupper', ends: [0, 10_000] },
+  ] as const
+) {
+  test(`a card hears ${type} once each time the end is reached`, async ({ page, card }) => {
+    const heard: unknown[] = [];
+    page.on('console', (message) => {
+      // The card logs the event itself, which comes as an object.
+      void message.args()[0]?.evaluate((event) => (event as Event).type)
+        .then((type) => heard.push(type));
+    });
+    await card.show(`basic-element-scroll-view-event-${type}`);
+    const [at, away] = ends;
+    for (const times of [1, 2]) {
+      await card.scroll('#bounce-view', { top: away });
+      await card.expectOffset('#bounce-view', 0, Math.min(away, 300));
+      await card.scroll('#bounce-view', { top: at });
+      await expect.poll(() => heard).toEqual(Array(times).fill(type));
+    }
+  });
+}
 
 test('a pager has its pages in a row, and stays on the one it is scrolled to', async ({ card }) => {
   await card.show('basic-element-x-viewpager-ng-bindchange');
@@ -134,4 +169,28 @@ test('a refresh view opens on its content, and its method pulls the header in', 
     [0, 1.063, 1, 0.063],
     [0, 1.125, 1, 0.3],
   ]);
+});
+
+test.describe('with fingers', () => {
+  test.use({ hasTouch: true });
+
+  test('a refresh view keeps the header or the footer a finger pulls in until the card ends it', async ({ card }) => {
+    await card.show('basic-element-x-refresh-view-demo');
+    const VIEW = '.refresh-view';
+    const pull = async (by: number) => {
+      const { x, y, width, height } = (await card.element(VIEW)
+        .boundingBox())!;
+      await card.drag({ x: x + width / 2, y: y + height / 4 }, 0, by);
+    };
+    // The content rests at 290 px, and the header and the footer are 50 px tall.
+    await card.expectOffset(VIEW, 0, 290);
+    await pull(90);
+    await card.expectOffset(VIEW, 0, 240);
+    await card.expectOffset(VIEW, 0, 290);
+
+    await card.scroll('.scroll-view', { top: 10_000 });
+    await pull(-90);
+    await card.expectOffset(VIEW, 0, 340);
+    await card.expectOffset(VIEW, 0, 290);
+  });
 });

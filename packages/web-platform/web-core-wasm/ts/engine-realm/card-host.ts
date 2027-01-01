@@ -13,11 +13,15 @@
 //
 // The program's own bare names, `performance` or `structuredClone`, are the
 // Worker's. What must end with the card comes from `cardHost` instead: the
-// timers, the frames, the queued tasks, the engine and the channel to the page. So does what the Worker keeps for the
+// timers, the frames, the queued tasks, the engine, the channel to the page and
+// that to the card's background thread. So does what the Worker keeps for the
 // card outside its program: its containers, the hot update of its styles and the
 // page's modules.
 
-import type { BackgroundCalls } from '@lynx-js/web-core-wasm-builtins';
+import type {
+  BackgroundCalls,
+  BackgroundRequests,
+} from '@lynx-js/web-core-wasm-builtins';
 import type { Engine } from '../engine/web_core_wasm.js';
 import type {
   BundleSections,
@@ -25,6 +29,7 @@ import type {
   EngineToMain,
   MainToEngine,
   MainThreadModulesMessage,
+  NapiDispatchMessage,
   PageAnswerMessage,
 } from '../runtime/protocol.js';
 
@@ -115,18 +120,20 @@ export interface CardHost {
   closed: Error;
 }
 
-/** The calls into the main-thread script realm, each an entry of its own: those of the page, and those the Worker makes for the card. */
-export interface CardCalls extends CardRequests {
+/** The calls into the main-thread script realm, each an entry of its own: those of the page, those of the card's background script, and those the Worker makes for the card. */
+export interface CardCalls extends CardRequests, BackgroundRequests {
   /** Installs the container fetched from the absolute `url`, mounts its `StyleInfo` for the whole page after the sheets already there, and flushes; throws when it cannot be. */
   installContainer(url: string, bundle: BundleSections): void;
   /** Puts the sheet of a `StyleInfo` section at the place of the card's own and flushes; throws when the bytes are none, and then changes nothing. */
   replaceEntrySheet(styleInfo: Uint8Array): void;
+  /** `lynx.stopExposure` or `lynx.resumeExposure` of the background script. */
+  switchExposure(on: boolean, sendEvent: boolean): void;
 }
 
 /** What the page sends the program; the rest is for the card around it. */
 export type ProgramMessage = Exclude<
   MainToEngine,
-  MainThreadModulesMessage | PageAnswerMessage
+  MainThreadModulesMessage | NapiDispatchMessage | PageAnswerMessage
 >;
 
 export interface CardProgram {

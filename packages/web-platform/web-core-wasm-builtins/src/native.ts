@@ -6,6 +6,11 @@
 // this package (`@lynx-js/web-core-wasm`) makes it. Its error texts name it
 // `web-core-wasm-internal:host`.
 
+import type {
+  BackgroundCalls,
+  IntersectionObserverRect,
+} from './background-calls.js';
+
 /** One keyframe: its `offset` and `easing` where the card gave them, and its properties. */
 export type AnimationKeyframe = Record<string, string | number>;
 
@@ -13,6 +18,10 @@ export type AnimationKeyframe = Record<string, string | number>;
 export interface AnimationTiming {
   duration: number;
   delay: number;
+  /** In milliseconds; the background script alone gives one. */
+  endDelay?: number;
+  /** The background script alone gives one. */
+  iterationStart?: number;
   iterations: number;
   direction: string;
   fill: string;
@@ -29,6 +38,24 @@ export interface ElementAnimation {
   cancel(): void;
   /** Throws the `InvalidStateError` of the standard for an animation that repeats forever. */
   finish(): void;
+}
+
+/** What the browser reports of one target. The origin of the rectangles is the view's, and the screen's for an observer of the screen. */
+export interface IntersectionEntry {
+  /** The `NodeId` of the target. */
+  target: number;
+  isIntersecting: boolean;
+  intersectionRatio: number;
+  rootBounds: IntersectionObserverRect | null;
+  boundingClientRect: IntersectionObserverRect;
+  intersectionRect: IntersectionObserverRect;
+}
+
+/** One browser `IntersectionObserver`, on the page. */
+export interface ObservedIntersections {
+  observe(nodeId: number): void;
+  /** Nothing is reported after it. */
+  disconnect(): void;
 }
 
 /**
@@ -59,14 +86,17 @@ export interface WebCoreWasmNative {
    */
   setInlineStyles(nodeId: number, declarations: string[]): void;
   setInlineStyleProperty(nodeId: number, name: string, value: string): void;
+  /** Whether CSS has a property of that name. */
+  supportsStyleProperty(name: string): boolean;
   /**
-   * The `NodeId`s matching `selector` under `root`, which is not itself
-   * considered, as in `Element.querySelector`.
+   * The `NodeId`s matching `selector` under `root`. Without `inclusive`, `root`
+   * is not itself considered, as in `Element.querySelector`.
    */
   queryElementIds(
     root: number,
     selector: string,
     firstOnly: 0 | 1,
+    inclusive: 0 | 1,
   ): number[];
   removeAttribute(nodeId: number, name: string): void;
   /** The attribute's value, or null when the element does not carry it. */
@@ -401,6 +431,28 @@ export interface WebCoreWasmNative {
    */
   switchExposure(on: boolean, sendEvent: boolean): void;
   /**
+   * Makes a browser `IntersectionObserver` on the page. `root` is a `NodeId`, or
+   * the page's element, or the browser's viewport for `'screen'`; `margins` are
+   * the top, right, bottom and left of its root margin. `report` is called with
+   * the entries in an entry of its own.
+   */
+  observeIntersections(
+    root: number | 'page' | 'screen',
+    margins: string[],
+    thresholds: number[],
+    report: (entries: IntersectionEntry[]) => void,
+  ): ObservedIntersections;
+  /**
+   * Dispatches the event `name` on the element, whose `detail` is the value
+   * itself, through the listeners of both scripts.
+   */
+  dispatchCustomEvent(
+    nodeId: number,
+    name: string,
+    bubbles: boolean,
+    detail: unknown,
+  ): void;
+  /**
    * The browser's four timer functions, whose timers end with the card. What
    * `handler` changes is committed after it, and what it throws is reported.
    */
@@ -460,7 +512,7 @@ export interface WebCoreWasmNative {
     entry: string | undefined,
   ): void;
   /** The card's background thread, as functions of the host (`background-calls.ts`). */
-  background(): import('./background-calls.js').BackgroundCalls;
+  background(): BackgroundCalls;
   /**
    * Has the container at `url` fetched and installed for the later loads by URL:
    * `true` when this view has it already, which `wait` of a bundle answers from,

@@ -5,7 +5,7 @@
 // The production bundle of the client, `dist/client_prod`: the page's module
 // `static/js/client.js` with the exports of `ts/client/index.ts`, and beside it
 // what the sources name by `import()`, `new Worker(new URL(…))` and
-// `new URL(…)`: the runtime, the two Workers, the inspector's half in the
+// `new URL(…)`: the runtime, the Workers, the inspector's half in the
 // engine's Worker, the glue of the engine and the WebAssembly files.
 //
 // The modules in `dist/` and the declarations are those of the root TypeScript

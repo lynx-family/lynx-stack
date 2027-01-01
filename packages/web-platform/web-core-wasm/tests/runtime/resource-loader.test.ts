@@ -67,7 +67,9 @@ const files: Record<string, BodyInit> = {
 const ORIGIN = 'http://cards.example';
 
 installDecodeWorker((path) => files[path]);
-const { loadBundle } = await import('../../ts/runtime/resource-loader.ts');
+const { loadBundle, viewFetchEvent } = await import(
+  '../../ts/runtime/resource-loader.ts'
+);
 
 function load(
   path: string,
@@ -203,10 +205,10 @@ describe('Lynx XML', () => {
       .toEqual(Object.keys(bundleSections(red)).toSorted());
   });
 
-  test('has its background script by path, with a URL that is revoked', async () => {
+  test('has its background script by path, with a URL that can be read', async () => {
     const { manifest } = await load('/two.xml');
     expect(Object.keys(manifest)).toEqual(['/app-service.js']);
-    expect(await readable(Object.values(manifest))).toEqual([false]);
+    expect(await readable(Object.values(manifest))).toEqual([true]);
   });
 
   for (
@@ -230,6 +232,45 @@ describe('Lynx XML', () => {
       }
     });
   }
+});
+
+describe('the fetch of a background script', () => {
+  const answerOf = (listener: (event: LynxFetchEvent) => void) => {
+    const target = new EventTarget();
+    target.addEventListener('fetch', listener as (event: Event) => void);
+    return viewFetchEvent(target, `${ORIGIN}/data.json`);
+  };
+
+  test('has no answer when no listener responds', async () => {
+    const heard: string[] = [];
+    expect(
+      await answerOf(({ request }) => {
+        heard.push(request.url);
+      }),
+    ).toEqual({ data: undefined });
+    expect(heard).toEqual([`${ORIGIN}/data.json`]);
+  });
+
+  test('has the response of a listener, whose body is transferred', async () => {
+    const { data, transfer } = await answerOf((event) => {
+      event.respondWith(new Response('text', { status: 201 }));
+    });
+    const { response } = data as {
+      response: { status: number; body: { stream: ReadableStream } };
+    };
+    expect(response.status).toBe(201);
+    expect(transfer).toEqual([response.body.stream]);
+  });
+
+  test('has the message of what a listener fails with', async () => {
+    expect(
+      await answerOf((event) => {
+        event.respondWith(Promise.reject(new Error('offline')));
+      }),
+    ).toEqual({
+      data: { error: 'The fetch event response was rejected: offline' },
+    });
+  });
 });
 
 test('every load goes through one worker', async () => {

@@ -11,7 +11,10 @@
 //
 // A card is a number in every message (`protocol.ts`). `EngineCard` makes the
 // card in the Worker as it is constructed, and closes it with a message. What the
-// Worker sent before it read that is dropped here.
+// Worker sent before it read that is dropped here. Only what the card's
+// background script asks of the page still passes, until the Worker answers that
+// the script has ended (`backgroundEnded`), or the time limit is over. The same
+// goes for a card whose engine failed, whose background script runs on.
 // `request` waits for an answer. The card is asked nothing more once it has
 // failed or is closed, and what was asked then ends without a value, as a call
 // into it did nothing.
@@ -25,6 +28,7 @@
 // every card. A later `error` event is of code nothing could be tied to, and the
 // browser has logged it.
 
+import { withinDeadline } from '../shared/dispose-deadline.js';
 import { addCardFace, onPageFont, removeCardFace } from './fonts.js';
 import type {
   CardMessage,
@@ -32,6 +36,8 @@ import type {
   EngineToMain,
   EngineToPage,
   MainToEngine,
+  NapiDispatchMessage,
+  PageAnswerMessage,
   PageToEngine,
 } from './protocol.js';
 
@@ -96,6 +102,7 @@ export class EngineCard {
   #asked = 0;
   /** The main-thread script has ended. */
   #over = false;
+  #backgroundEnded: () => void = () => undefined;
 
   constructor(
     receive: (message: EngineToMain) => void,
@@ -113,6 +120,14 @@ export class EngineCard {
 
   post(message: MainToEngine, transfer: Transferable[] = []): void {
     if (!this.#over) this.#send(message, transfer);
+  }
+
+  /** Posts what the card's background script gets, which may outlive the main-thread script. */
+  postToBackground(
+    message: PageAnswerMessage | NapiDispatchMessage,
+    transfer: Transferable[],
+  ): void {
+    if (this.#worker.cards.has(this.#number)) this.#send(message, transfer);
   }
 
   /** Makes one call into the card and answers what it answered, or rejects with what it threw. */
@@ -134,6 +149,14 @@ export class EngineCard {
 
   /** Takes a message of the Worker for this card. */
   receive(message: EngineToMain): void {
+    if (message.type === 'pageRequest') {
+      this.#receive(message);
+      return;
+    }
+    if (message.type === 'backgroundEnded') {
+      this.#backgroundEnded();
+      return;
+    }
     if (this.#over) return;
     if (message.type !== 'answer') {
       if (message.type === 'error') this.#end();
@@ -149,15 +172,23 @@ export class EngineCard {
   fail(error: Error): void {
     this.#worker.cards.delete(this.#number);
     this.#end();
+    this.#backgroundEnded();
     this.#failed(error);
   }
 
-  /** Ends the card in the Worker. */
-  close(): void {
+  /** Ends the card in the Worker, and settles once its background script has ended, if `waits`. */
+  async close(waits: boolean): Promise<void> {
     const { cards } = this.#worker;
     if (!cards.has(this.#number)) return;
     this.#end();
     this.#send({ type: 'close' });
+    if (waits) {
+      await withinDeadline(
+        new Promise((resolve) => {
+          this.#backgroundEnded = resolve;
+        }),
+      );
+    }
     cards.delete(this.#number);
   }
 

@@ -30,6 +30,7 @@
 
 import type {
   BackgroundCalls,
+  IntersectionEntry,
   WebCoreWasmNative,
 } from '@lynx-js/web-core-wasm-builtins';
 import type {
@@ -40,6 +41,7 @@ import type {
   ElementRectResultMessage,
   EventMessage,
   ExposureRecord,
+  IntersectionsMessage,
   MethodAnswer,
   MethodAnsweredMessage,
 } from '../../runtime/protocol.js';
@@ -65,9 +67,12 @@ const NODE_NOT_FOUND = 2;
 export interface RealmHost extends WebCoreWasmNative {
   /** Runs one entry into the realm, reports what it threw and schedules the commit. */
   enter<T>(run: () => T): T | undefined;
+  /** An entry whose answer, or what it threw, is for who asked (`CardProgram.request`, which has moved the clock). */
+  call<T>(run: () => T): T;
   scheduleEngineEvents(): void;
   reportThrown(error: unknown): void;
   dispatchRouted(message: EventMessage): void;
+  deliverIntersections(message: IntersectionsMessage): void;
   dispatchExposureRecords(records: ExposureRecord[]): void;
   elementRectAnswered(message: ElementRectResultMessage): void;
   methodAnswered(message: MethodAnsweredMessage): void;
@@ -107,16 +112,22 @@ export function createHost(
     natives.queueTask(commit);
   }
 
+  function call<T>(run: () => T): T {
+    try {
+      return run();
+    } finally {
+      scheduleCommit();
+    }
+  }
+
   /** Runs one entry into the realm, reports what it threw and schedules the commit. */
   function enter<T>(run: () => T): T | undefined {
     engine().syncClock(engineTime());
     try {
-      return run();
+      return call(run);
     } catch (error) {
       reportThrown(error);
       return undefined;
-    } finally {
-      scheduleCommit();
     }
   }
 
@@ -386,8 +397,15 @@ export function createHost(
     root: number,
     selector: string,
     firstOnly: 0 | 1,
+    inclusive: 0 | 1,
   ): number[] {
-    return unpackIds(engine().queryElementIds(root, selector, firstOnly, 0));
+    return unpackIds(
+      engine().queryElementIds(root, selector, firstOnly, inclusive),
+    );
+  }
+
+  function supportsStyleProperty(name: string): boolean {
+    return engine().supportsStyleProperty(name);
   }
 
   function setInlineStyleProperty(
@@ -501,7 +519,24 @@ export function createHost(
     keyframes,
     timing,
   ) => {
-    const { duration, delay, iterations, direction, fill, easing } = timing;
+    const {
+      duration,
+      delay,
+      endDelay = 0,
+      iterationStart = 0,
+      iterations,
+      direction,
+      fill,
+      easing,
+    } = timing;
+    if (!Number.isFinite(endDelay)) {
+      throw new TypeError('the endDelay of an animation must be finite');
+    }
+    if (!(iterationStart >= 0 && Number.isFinite(iterationStart))) {
+      throw new TypeError(
+        'the iterationStart of an animation must be finite and not negative',
+      );
+    }
     const refusal = engine().checkAnimation([
       nodeId,
       duration,
@@ -651,6 +686,77 @@ export function createHost(
     cardHost.post({ type: 'switchExposure', on, sendEvent });
   }
 
+  /** By number, what the card does with the entries of an observer. */
+  const intersections = new Map<
+    number,
+    (entries: IntersectionEntry[]) => void
+  >();
+  let nextObserver = 1;
+
+  /** The main thread observes the elements it draws (`ts/runtime/intersection-observers.ts`). */
+  const observeIntersections: WebCoreWasmNative['observeIntersections'] = (
+    root,
+    margins,
+    thresholds,
+    report,
+  ) => {
+    const numbered = (nodeId: number): number =>
+      engine().numberElement('observeIntersections', nodeId);
+    const observer = nextObserver;
+    nextObserver += 1;
+    intersections.set(observer, report);
+    cardHost.post({
+      type: 'createIntersectionObserver',
+      observer,
+      root: typeof root === 'number' ? numbered(root) : root,
+      margins,
+      thresholds,
+    });
+    return {
+      observe(nodeId) {
+        cardHost.post({
+          type: 'observeIntersection',
+          observer,
+          target: numbered(nodeId),
+        });
+      },
+      disconnect() {
+        intersections.delete(observer);
+        cardHost.post({ type: 'dropIntersectionObserver', observer });
+      },
+    };
+  };
+
+  /** What the browser reported of one observer, unless it was disconnected meanwhile. */
+  function deliverIntersections(
+    { observer, entries }: IntersectionsMessage,
+  ): void {
+    const report = intersections.get(observer);
+    if (report === undefined) return;
+    enter(() => {
+      report(entries.map((entry) => ({
+        ...entry,
+        target: engine().nodeOf(entry.target)!,
+      })));
+    });
+  }
+
+  function dispatchCustomEvent(
+    nodeId: number,
+    name: string,
+    bubbles: boolean,
+    detail: unknown,
+  ): void {
+    const begun = engine().beginClonedEvent(
+      name,
+      engine().numberElement('dispatchCustomEvent', nodeId),
+      bubbles,
+      detail,
+      timelineMilliseconds(),
+    );
+    if (begun) runDispatch();
+  }
+
   function setTimeout(
     handler: (...args: unknown[]) => void,
     delay?: number,
@@ -733,6 +839,7 @@ export function createHost(
     animateElement,
     attributeNames,
     background,
+    call,
     callElementMethod,
     cancelAnimationFrame,
     childElementIds,
@@ -744,6 +851,8 @@ export function createHost(
     createPlaceholders,
     createRawText,
     customSections,
+    deliverIntersections,
+    dispatchCustomEvent,
     dispatchExposureRecords,
     dispatchRouted,
     dropElement,
@@ -761,6 +870,7 @@ export function createHost(
     listenerOpened,
     loadModuleSync,
     methodAnswered,
+    observeIntersections,
     parentNode,
     queryElementIds,
     releaseElement,
@@ -782,6 +892,7 @@ export function createHost(
     setSourceMapRelease,
     setInterval,
     setTimeout,
+    supportsStyleProperty,
     swapElement,
     switchExposure,
     tagName,

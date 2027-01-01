@@ -29,9 +29,10 @@
 // is told, per element and name, in which passes something listens. There are two
 // forms of registration, which one delivery serves: `__AddEventListener` with the
 // identity of the DOM standard, and `__AddEvent` with the forms of Lynx, filed as
-// web-core files them. An event has the members of its W3C interface on itself and
-// what Lynx adds in `detail`. No handler can cancel one, as in web-core, whose root
-// listeners are passive.
+// native Lynx files them: one handler per event name, whatever its type, where
+// web-core keeps one of each type. An event has the members of its W3C
+// interface on itself and what Lynx adds in `detail`. No handler can cancel
+// one, as in web-core, whose root listeners are passive.
 //
 // Misuse is not checked: a value that is no handle has no node id, and the call
 // fails at the host.
@@ -109,8 +110,9 @@ function passOfType(type: string): number {
 const HANDLER_KINDS = ['string', 'object', 'function'];
 
 /**
- * What a handle files for its events, by event name. As in web-core there is one
- * background handler and one worklet of a type, and any number of callbacks. A
+ * What a handle files for its events, by event name. As in native Lynx there is
+ * one background handler and one worklet for the four types of the event path
+ * together, and one of each for `global-bindEvent`; callbacks are any number. A
  * list is replaced and never changed, so a dispatch goes on over the one it began
  * with.
  *
@@ -428,7 +430,7 @@ function indexedKeyframes(
  * converted. Which property names count, how absent offsets are computed, and
  * the `TypeError` for offsets out of order or outside `[0, 1]` are the host's.
  */
-function keyframeList(
+export function keyframeList(
   keyframes: Iterable<Record<string, unknown>> | Record<string, unknown> = [],
 ): AnimationKeyframe[] {
   const list = Symbol.iterator in keyframes
@@ -2685,11 +2687,13 @@ export function createElementPapi(scope: object, host: ElementHost) {
   }
 
   /**
-   * Files one handler for one element, event name and type, as web-core does: a
-   * string, which names a background handler, and a worklet
-   * (`{ type: 'worklet', value }`, what `main-thread:bind*` compiles to) each
-   * take the place of their own kind, and a nullish handler removes both. One of
-   * any other type, a function among them, is ignored.
+   * Files one handler for one element and event name: a string, which names a
+   * background handler, or a worklet (`{ type: 'worklet', value }`, what
+   * `main-thread:bind*` compiles to). As in native Lynx it takes the place of the
+   * one of its own kind whatever the type of that is, except that
+   * `global-bindEvent` and the types of the event path are filed apart. A nullish
+   * handler removes both kinds. One of any other type, a function among them, is
+   * ignored.
    */
   function __AddEvent(
     element: unknown,
@@ -2701,18 +2705,20 @@ export function createElementPapi(scope: object, host: ElementHost) {
     const type = String(eventType).toLowerCase();
     const name = String(eventName).toLowerCase();
     const filed = filedFor(handle, name);
+    const isGlobal = passOfType(type) === GLOBAL_PASS;
+    const replaces = (entry: FiledHandler, kind: string) =>
+      typeof entry.handler === kind
+      && (passOfType(entry.type) === GLOBAL_PASS) === isGlobal;
     if (handler === null || handler === undefined) {
       fileHandlers(
         handle,
         name,
         filed.filter((entry) =>
-          entry.type !== type || typeof entry.handler === 'function'
+          !replaces(entry, 'string') && !replaces(entry, 'object')
         ),
       );
     } else if (typeof handler === 'string' || typeof handler === 'object') {
-      const at = filed.findIndex((entry) =>
-        entry.type === type && typeof entry.handler === typeof handler
-      );
+      const at = filed.findIndex((entry) => replaces(entry, typeof handler));
       const entry = { type, handler };
       fileHandlers(
         handle,
@@ -3192,8 +3198,20 @@ export function createElementPapi(scope: object, host: ElementHost) {
   }
 
   /**
-   * The handles of `selector`'s matches under `element`, **excluding**
-   * `element` itself.
+   * The element of a component: the one made first of those with that id, as in
+   * web-core, attached or not.
+   */
+  function elementByComponentId(id: string): Handle | undefined {
+    for (const known of handlesByNodeId.values()) {
+      const handle = known.deref();
+      if (handle?.[componentSymbol]?.id === id) return handle;
+    }
+    return undefined;
+  }
+
+  /**
+   * The handles of `selector`'s matches under `element`, with `element` itself
+   * among them only when `inclusive` is 1.
    *
    * A selector the host refuses throws its error, as `querySelector` throws a
    * `SyntaxError` for one. The parent is read only for a match with no handle, a
@@ -3203,9 +3221,14 @@ export function createElementPapi(scope: object, host: ElementHost) {
     element: unknown,
     selector: unknown,
     firstOnly: 0 | 1,
+    inclusive: 0 | 1,
   ): Handle[] {
-    return queryElementIds(nodeIdOf(element), String(selector), firstOnly)
-      .map((id) => handleOf(id) ?? handleIn(parentNode(id)!, id)!);
+    return queryElementIds(
+      nodeIdOf(element),
+      String(selector),
+      firstOnly,
+      inclusive,
+    ).map((id) => handleOf(id) ?? handleIn(parentNode(id)!, id)!);
   }
 
   /**
@@ -3218,7 +3241,7 @@ export function createElementPapi(scope: object, host: ElementHost) {
     element: unknown,
     selector: unknown,
   ): object | undefined {
-    return queryHandles(element, selector, 1)[0];
+    return queryHandles(element, selector, 1, 0)[0];
   }
 
   /** Every match of `selector` under `element`, in tree order. */
@@ -3226,7 +3249,7 @@ export function createElementPapi(scope: object, host: ElementHost) {
     element: unknown,
     selector: unknown,
   ): object[] {
-    return queryHandles(element, selector, 0);
+    return queryHandles(element, selector, 0, 0);
   }
 
   /**
@@ -3325,6 +3348,16 @@ export function createElementPapi(scope: object, host: ElementHost) {
     __UpdateComponentInfo,
     __UpdateListCallbacks,
     __WebCoreWasmDispatchEvent: dispatchHostEvent,
+    __WebCoreWasmElementByComponentId: elementByComponentId,
+    __WebCoreWasmElementByUniqueId: handleOf as (
+      uniqueId: number,
+    ) => object | undefined,
+    __WebCoreWasmQueryElements: queryHandles as (
+      element: object,
+      selector: string,
+      firstOnly: 0 | 1,
+      inclusive: 0 | 1,
+    ) => object[],
     __WebCoreWasmSendExposureRecords: sendExposureRecords,
   };
 }

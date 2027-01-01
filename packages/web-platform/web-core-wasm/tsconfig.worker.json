@@ -1,19 +1,22 @@
 {
   // The modules of the Workers, which have no DOM: the engine's Worker with the
-  // program of a card, and the decode worker.
+  // program of a card, the background Worker, and the decode worker.
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "lib": ["ES2023", "WebWorker"]
   },
   "include": [
+    "ts/background",
     "ts/decode-worker",
     "ts/engine",
     "ts/engine-realm",
     "ts/engine-worker",
     "ts/runtime/main-thread-methods.ts",
     "ts/runtime/protocol.ts",
+    "ts/shared/background-end.ts",
     "ts/shared/cdp-params.ts",
     "ts/shared/describe.ts",
+    "ts/shared/dispose-deadline.ts",
     "ts/shared/inspector-calls.ts",
     "ts/shared/message-time.ts"
   ],

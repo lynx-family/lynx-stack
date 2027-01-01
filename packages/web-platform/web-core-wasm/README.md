@@ -7,7 +7,8 @@ compiled to WebAssembly (`src/`, over `web-core-engine`) reads the sections,
 computes style and layout, and sends UI ops. The page's code (`ts/`) applies them to plain HTML
 elements. The engine runs in one Worker of the page, with the main-thread script
 of every view. What that script finds by name, the Element PAPI among it, is in the
-package `@lynx-js/web-core-wasm-builtins`. A card's background script is not run yet.
+package `@lynx-js/web-core-wasm-builtins`. A card's background script runs in a second
+Worker, the one of `@lynx-js/web-core` on `@lynx-js/lynx-core` (`ts/background/`).
 Scrolling is decided on the page's thread, by TypeScript (`ts/scroll/machine/`), so that
 a drag does not wait for the Worker. The page itself loads no WebAssembly. The package
 is private and not published.

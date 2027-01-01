@@ -1,0 +1,30 @@
+.test {
+  width: 100px;
+  height: 40px;
+  background-color: rgb(255, 0, 0);
+  opacity: 0.5;
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.5;
+  }
+}
+@keyframes still {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.5;
+  }
+}
+@keyframes grow {
+  from {
+    width: 0px;
+  }
+  to {
+    width: 1000px;
+  }
+}

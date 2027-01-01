@@ -123,6 +123,9 @@ test('shows a card beside the client of web-core, without its injectStyleRules',
     await expect(target).toHaveCSS('background-color', 'rgb(255, 192, 203)');
     expect(await target.boundingBox())
       .toEqual({ x, y: 0, width: 100, height: 100 });
+    // The handler is in the card's background script.
+    await target.click();
+    await expect(target).toHaveCSS('background-color', 'rgb(0, 128, 0)');
   }
   expect(
     await page.evaluate(() =>

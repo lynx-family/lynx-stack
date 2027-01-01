@@ -6,8 +6,13 @@
 // `LynxViewElement` element creates through `ts/client/instance.ts`.
 //
 // It owns the card's place in the engine's Worker (the main-thread script, the
-// document, layout; `engine-worker.ts`), and the applier that draws the engine's
-// flushes into the element's shadow root, each as it arrives.
+// document, layout; `engine-worker.ts`), its place in a BTS Worker (the card's
+// app code, `background-worker.ts`), and the applier that draws the engine's
+// flushes into the element's shadow root, each as it arrives. The card's two
+// scripts have a channel of their own between the two Workers
+// (`background-thread.ts`): here passes only what they ask of the page
+// (`page-requests.ts`) and what the element sends them, which goes to the
+// engine's Worker in one order.
 //
 // Every resource a card's scripts load is fetched for the element
 // (`resource-loader.ts`). The bundle is requested while the engine loads
@@ -40,8 +45,8 @@
 // event finds what the user saw.
 //
 // The components are the engine's. What stays here is what only the browser
-// has: pictures, web views, sounds, the animations a card starts, exposure,
-// long presses, and where an element is on the screen.
+// has: pictures, web views, sounds, the animations a card starts, exposure and
+// intersections, long presses, and where an element is on the screen.
 
 import { ENGINE_ROOT_ATTRIBUTE, engineLayoutSheet } from '../engine-layout.js';
 import { UiOpApplier, type UiOpFlushInfo } from '../applier.js';
@@ -60,6 +65,8 @@ import type {
 } from '../client/types.js';
 import { messageOf } from '../shared/describe.js';
 import type { InspectedCard } from '../shared/inspected-card.js';
+import { BackgroundThread } from './background-thread.js';
+import { joinBackgroundWorker } from './background-worker.js';
 import { EngineCard } from './engine-worker.js';
 import {
   ACTIVE_STATE,
@@ -81,6 +88,7 @@ import {
   progressTimelines,
 } from './exported-animations.js';
 import { ExposureServices } from './exposure-services.js';
+import { IntersectionObservers } from './intersection-observers.js';
 import { ownFrame, reportFrameHeight } from './frame-height.js';
 import { LongPress, madeByPointer } from './long-press.js';
 import { ScrollDriver } from '../scroll/driver.js';
@@ -95,10 +103,10 @@ import { pageFontsSettled } from './fonts.js';
 import { buffersOf, pageRequests } from './page-requests.js';
 import { loadBundle } from './resource-loader.js';
 import type {
-  BundleSections,
   ElementRectMessage,
   EngineToMain,
   EventMessage,
+  LoadedBundle,
   MainToEngine,
   ModuleUrls,
   PageRequestMessage,
@@ -115,6 +123,18 @@ function screenMetrics(config: BrowserConfig | undefined): ScreenMetrics {
     pixelWidth: config?.pixelWidth ?? screen.availWidth * pixelRatio,
     pixelHeight: config?.pixelHeight ?? screen.availHeight * pixelRatio,
   };
+}
+
+/** The custom sections as values: the section is JSON text in UTF-16LE. */
+function customSections(
+  bytes: Uint8Array | undefined,
+): Record<string, Cloneable> {
+  return bytes === undefined
+    ? {}
+    : JSON.parse(new TextDecoder('utf-16le').decode(bytes)) as Record<
+      string,
+      Cloneable
+    >;
 }
 
 interface Size {
@@ -141,6 +161,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
   readonly #host: LynxViewElement;
   readonly #shadowRoot: ShadowRoot;
   readonly #engine: EngineCard;
+  readonly #background: BackgroundThread;
   readonly #answerRequest: (message: PageRequestMessage) => void;
   readonly #applier: UiOpApplier;
   readonly #resizeObserver: ResizeObserver;
@@ -155,6 +176,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
   readonly #scrollInput: ScrollInput;
   readonly #selectionSync: SelectionSync;
   readonly #exposure: ExposureServices;
+  readonly #intersections: IntersectionObservers;
   readonly #pictures: PictureLoader;
   readonly #media: MediaElements;
   readonly #textFields: TextFields;
@@ -266,6 +288,16 @@ export class EngineLynxViewInstance implements LynxViewInstance {
         if (!this.#stopped) this.#post({ type: 'exposureRecords', records });
       },
     });
+    this.#intersections = new IntersectionObservers({
+      view: this.#host,
+      page: () => this.#pageRoot() ?? undefined,
+      elementOf: (id) => this.#applier.elementOf(id),
+      onEntries: (observer, entries) => {
+        if (!this.#stopped) {
+          this.#post({ type: 'intersections', observer, entries });
+        }
+      },
+    });
     this.#pictures = new PictureLoader(this.#resolvePicture, (event) => {
       if (!this.#stopped) this.#post({ type: 'pictureEvent', ...event });
     });
@@ -314,6 +346,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
         else this.#media.add(id, kind, element!);
         this.#textFields.elementChanged(id, element, kind);
         this.#exposure.elementChanged(id);
+        this.#intersections.elementChanged(id);
       },
       onAttribute: (id, name) => {
         this.#exposure.attributeChanged(id, name);
@@ -341,9 +374,35 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       cardUrl,
       post: (message, transfer) => {
         this.#scroll.postReports();
-        this.#engine.post(message, transfer);
+        this.#engine.postToBackground(message, transfer);
+      },
+      reportError: (error, release) => {
+        this.#reportError(error, release, 'app-service.js');
+      },
+      own: (manifest) => {
+        this.#background.own(manifest);
       },
     });
+    this.#background = new BackgroundThread(
+      joinBackgroundWorker(
+        init.lynxGroupId,
+        init.lynxGroupScope,
+        (error) => {
+          this.#fail(error);
+        },
+        () => {
+          this.#background.hide();
+        },
+      ),
+      {
+        entryTemplateUrl: init.url,
+        globalProps: init.globalProps,
+        nativeModulesMap: init.nativeModulesMap ?? {},
+        nativeModulesInitData: init.nativeModulesInitData,
+        napiModulesMap: init.napiModulesMap ?? {},
+        isProfiling: init.isProfiling,
+      },
+    );
     const start = {
       type: 'start',
       url: init.url,
@@ -365,7 +424,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     } as const;
     Promise.all([
       loadBundle(this.#host, cardUrl).then((bundle) => {
-        this.#configureLongPress(bundle.sections);
+        this.#prepareBackground(bundle);
         return bundle;
       }),
       pageFontsSettled(),
@@ -374,15 +433,17 @@ export class EngineLynxViewInstance implements LynxViewInstance {
         if (this.#stopped) return;
         this.#started = true;
         const { sections, manifest } = bundle;
+        const { port } = this.#background;
         this.#engine.post({
           ...start,
           ...this.#earlyData,
           bundle: sections,
           manifest,
+          background: port,
           mainThreadModules: this.#moduleUrls(),
           viewport: this.#viewport,
           hostFontFamily: getComputedStyle(this.#host).fontFamily,
-        }, buffersOf(sections));
+        }, [port, ...buffersOf(sections)]);
         for (const waiting of this.#beforeStart.splice(0)) this.#post(waiting);
       })
       .catch((error: unknown) => {
@@ -468,6 +529,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     };
   }
 
+  /** Ends the card: the engine's Worker ends the main-thread script first and the background script after it, as in web-core. */
   async dispose(): Promise<void> {
     this.#stopped = true;
     this.#resizeObserver.disconnect();
@@ -477,6 +539,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     this.#textFields.dispose();
     this.#selectionSync.dispose();
     this.#exposure.dispose();
+    this.#intersections.dispose();
     this.#animations.dispose();
     this.#exported.dispose();
     this.#pictures.dispose();
@@ -484,14 +547,27 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     this.#scroll.dispose();
     this.#applier.dispose();
     this.#settleRequests();
-    this.#engine.close();
+    const { started } = this.#background;
+    const closed = this.#engine.close(started);
+    if (started) await closed;
+    this.#background.leave();
   }
 
-  #configureLongPress({ config }: BundleSections): void {
-    const { longPressDuration } = JSON.parse(config ?? '{}') as {
+  /** Gives the background thread what it needs of the card's bundle. */
+  #prepareBackground({ sections, manifest }: LoadedBundle): void {
+    const { cardType, longPressDuration } = JSON.parse(
+      sections.config ?? '{}',
+    ) as {
+      cardType?: string;
       longPressDuration?: string;
     };
     this.#longPress.configure(longPressDuration);
+    // Before what can throw: the URLs of the scripts are the view's from here.
+    this.#background.own(manifest);
+    this.#background.prepare({
+      cardType: cardType ?? '',
+      customSections: customSections(sections.customSections),
+    });
   }
 
   /** The element's `mainThreadModules` with absolute URLs, as they are now; one that is no URL is an `error` event. */
@@ -679,6 +755,9 @@ export class EngineLynxViewInstance implements LynxViewInstance {
           this.#reportScriptError(error);
         }
         return;
+      case 'startBackground':
+        this.#background.start(message);
+        return;
       case 'moduleFailed':
         this.#reportModuleError(message.name, message.url, message.error);
         return;
@@ -715,12 +794,22 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       case 'switchExposure':
         this.#exposure.switchExposureService(message.on, message.sendEvent);
         return;
+      case 'createIntersectionObserver':
+        this.#intersections.create(message);
+        return;
+      case 'observeIntersection':
+        this.#intersections.observe(message.observer, message.target);
+        return;
+      case 'dropIntersectionObserver':
+        this.#intersections.drop(message.observer);
+        return;
     }
   }
 
   #afterFlush(info: UiOpFlushInfo): void {
     this.#syncListeners();
     this.#exposure.afterFlush();
+    this.#intersections.afterFlush();
     this.#animations.afterFlush();
     this.#reportHeight();
     if (info.firstScreen && !this.#loaded) {
@@ -916,10 +1005,13 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     this.#detachAll();
     this.#media.dispose();
     this.#exposure.dispose();
+    this.#intersections.dispose();
     this.#scroll.dispose();
     this.#resizeObserver.disconnect();
     this.#attributeObserver.disconnect();
     globalThis.removeEventListener('resize', this.#remeasure);
+    // A card that runs there goes on until the view is removed.
+    if (!this.#background.started) this.#background.leave();
     this.#reportError(
       error instanceof Error ? error : new Error(messageOf(error)),
       '',

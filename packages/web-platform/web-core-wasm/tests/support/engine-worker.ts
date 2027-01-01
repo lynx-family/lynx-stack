@@ -5,7 +5,9 @@
 // The program of the engine's Worker (`ts/engine-worker/index.ts`) for a test in
 // Node: with the real WebAssembly module, the real program of a card, and the
 // test in the place of the page. The two sides speak over a `MessageChannel`, so
-// a message is cloned and arrives a task later, as one of a Worker does.
+// a message is cloned and arrives a task later, as one of a Worker does. The test
+// is in the place of a card's background script as well, at the other end of the
+// channel `start` brings (`PageCard.background`).
 //
 // The program runs in the test's own realm. `self` is an event target of the
 // harness with the few members of a Worker's global the program reads. Text is
@@ -25,6 +27,12 @@ import { readFile } from 'node:fs/promises';
 import { registerHooks } from 'node:module';
 
 import { encodeLynxXML } from '@lynx-js/web-core/encode';
+import {
+  BackgroundThreadStartEndpoint,
+  disposeEndpoint,
+  updateBTSChunkEndpoint,
+} from '@lynx-js/web-core/endpoints';
+import { Rpc } from '@lynx-js/web-worker-rpc';
 import { expect, rstest } from '@rstest/core';
 
 import type { Engine } from '../../ts/engine/web_core_wasm.js';
@@ -114,16 +122,39 @@ export class PageCard {
   };
   /** Called with each message before the page answers it. */
   onMessage: ((message: EngineToMain) => void) | undefined;
-  readonly #send: (message: PageToEngine) => void;
+  /** The end of the card's channel that is its background script's, which answers what the card waits for. */
+  readonly background: Rpc;
+  /** What the background script was told to do, by the names of web-core's endpoints, in order. */
+  readonly told: unknown[][] = [];
+  readonly #channel = new MessageChannel();
+  readonly #send: (message: PageToEngine, transfer?: Transferable[]) => void;
 
-  constructor(number: number, send: (message: PageToEngine) => void) {
+  constructor(
+    number: number,
+    send: (message: PageToEngine, transfer?: Transferable[]) => void,
+  ) {
     this.number = number;
     this.#send = send;
     send({ card: number, message: { type: 'open' } });
+    this.background = new Rpc(this.#channel.port2, 'bg-to-main');
+    this.hear(
+      updateBTSChunkEndpoint,
+      BackgroundThreadStartEndpoint,
+      disposeEndpoint,
+    );
   }
 
-  post(message: MainToEngine): void {
-    this.#send({ card: this.number, message });
+  /** Notes each call of these endpoints in `told`. */
+  hear(...endpoints: Parameters<Rpc['registerHandler']>[0][]): void {
+    for (const endpoint of endpoints) {
+      this.background.registerHandler(endpoint, (...args: unknown[]) => {
+        this.told.push([endpoint.name, ...args]);
+      });
+    }
+  }
+
+  post(message: MainToEngine, transfer: Transferable[] = []): void {
+    this.#send({ card: this.number, message }, transfer);
   }
 
   start(bundle: Uint8Array, more: Partial<StartMessage> = {}): void {
@@ -134,6 +165,7 @@ export class PageCard {
       baseUrl: BASE_URL,
       bundle: bundleSections(bundle),
       manifest: {},
+      background: this.#channel.port1,
       mainThreadModules: {},
       screen: { pixelRatio: 1, pixelWidth: 800, pixelHeight: 600 },
       initData: {},
@@ -150,7 +182,7 @@ export class PageCard {
       isProfiling: false,
       ssr: false,
       ...more,
-    });
+    }, [this.#channel.port1]);
   }
 
   close(): void {
@@ -218,8 +250,10 @@ export class PageCard {
   #answer({ id, call, args }: PageRequestMessage): void {
     try {
       const value = this.answers(call, ...args);
+      if (id === undefined) return;
       this.post({ type: 'pageAnswer', id, failed: false, value });
     } catch (value) {
+      if (id === undefined) throw value;
       this.post({ type: 'pageAnswer', id, failed: true, value });
     }
   }
@@ -272,9 +306,12 @@ export class EngineWorkerProgram {
 
   /** Opens a card, which has nothing before its `start`. */
   open(): PageCard {
-    const card = new PageCard(this.#cards.size + 1, (message) => {
-      this.#port.postMessage(message);
-    });
+    const card = new PageCard(
+      this.#cards.size + 1,
+      (message, transfer = []) => {
+        this.#port.postMessage(message, transfer);
+      },
+    );
     this.#cards.set(card.number, card);
     return card;
   }

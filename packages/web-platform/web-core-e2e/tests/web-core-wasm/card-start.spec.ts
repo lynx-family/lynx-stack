@@ -3,7 +3,8 @@
 // LICENSE file in the root directory of this source tree.
 //
 // What a card has as it starts: the data, the global properties and the resources
-// the page gives while the bundle is still on its way, and a script that runs once.
+// the page gives while the bundle is still on its way, a lazy component that comes
+// after the first screen, and a script that runs once.
 
 import type { LynxViewElement } from '@lynx-js/web-core/client';
 
@@ -39,6 +40,8 @@ test('what the page sends while the bundle is fetched reaches the card', async (
           setTimeout(() => {
             view.updateData({ mockData: 'updatedData' });
             view.updateGlobalProps({ early: true });
+            // Nobody listens yet, which is no error.
+            view.sendGlobalEvent('early', []);
             view.updateI18nResources(
               [i18n('de', 'hallo')],
               i18n('de', '').options,
@@ -59,6 +62,83 @@ test('what the page sends while the bundle is fetched reaches the card', async (
     ),
   ).toEqual({ text: 'hallo' });
   expect(await card.run('lynx.__globalProps.early')).toBe(true);
+});
+
+test('a view as tall as its page grows with a lazy component, which one fetch event brings for both scripts', async ({ page, card }) => {
+  await openRuntimePage(page);
+  const LAZY = '/dist/config-lazy-component-bindtap.web.bundle';
+  const CARD = urlOf('basic-lazy-component');
+  await page.evaluate(([url, lazy]) => {
+    const view = document.createElement(lynxViewTag) as LynxViewElement;
+    view.id = 'view';
+    view.style.cssText = 'width: 400px; height: auto';
+    view.setAttribute('height', 'auto');
+    // What `SystemInfo` has of the screen, over what is measured.
+    view.browserConfig = { pixelRatio: 3, pixelWidth: 1234 } as never;
+    const fetched: string[] = [];
+    const lazyAsked = new Promise<void>((resolve) => {
+      Object.assign(globalThis, { fetched, answerLazy: resolve });
+    });
+    view.addEventListener('fetch', (event) => {
+      const { request, respondWith } = event as Event & {
+        request: Request;
+        respondWith: (response: Promise<Response>) => void;
+      };
+      const { pathname } = new URL(request.url);
+      fetched.push(pathname);
+      if (pathname === lazy) {
+        respondWith.call(event, lazyAsked.then(() => fetch(request)));
+      }
+    });
+    view.url = url!;
+    document.body.append(view);
+  }, [CARD, LAZY]);
+  const { view } = card;
+  const fetched = () =>
+    page.evaluate(() =>
+      (globalThis as unknown as { fetched: string[] }).fetched
+    );
+  await expect(card.element('#fallback')).toBeVisible();
+  const heightOf = async (element: typeof view) =>
+    (await element.boundingBox())!.height;
+  const fallback = await heightOf(card.element('#fallback'));
+  expect(fallback).toBeGreaterThan(0);
+  await expect.poll(() => heightOf(view)).toBe(fallback);
+  await expect.poll(fetched).toEqual([CARD, LAZY]);
+
+  await page.evaluate(() => {
+    (globalThis as unknown as { answerLazy: () => void }).answerLazy();
+  });
+  const box = card.element('#target1');
+  await expect(box).toHaveCSS('background-color', 'rgb(0, 128, 0)');
+  await expect.poll(() => heightOf(view)).toBe(100);
+  // The pixel ratio of the page is not that of the layout.
+  expect((await box.boundingBox())!.width).toBe(100);
+  expect(
+    await card.run(
+      `(({ pixelRatio, pixelWidth }) => [pixelRatio, pixelWidth])(lynx.SystemInfo)`,
+    ),
+  ).toEqual([3, 1234]);
+  await card.element('#target2').click();
+  await expect(box).toHaveCSS('background-color', 'rgb(255, 192, 203)');
+
+  // The card has its own bundle, and both scripts that of the component.
+  expect(
+    await card.run(
+      `['${CARD}', '${LAZY}'].map((url) => lynx.fetchBundle(url).wait(5).code)`,
+    ),
+  ).toEqual([0, 0]);
+  expect(await fetched()).toEqual([CARD, LAZY]);
+  expect(
+    await card.run(
+      `new Promise((resolve) => {
+        lynx.fetchBundle('/dist/none.web.bundle').then(({ code, errorMsg }) => resolve([code, errorMsg]))
+      })`,
+    ),
+  ).toEqual([
+    -1,
+    expect.stringMatching(/Failed to fetch template: Not Found$/),
+  ]);
 });
 
 test('a script runs once, without the names of the Worker, which keeps them', async ({ page, engine, card }) => {

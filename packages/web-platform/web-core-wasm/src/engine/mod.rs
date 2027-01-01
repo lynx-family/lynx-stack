@@ -369,6 +369,10 @@ impl Engine {
     self.ids.get(node)
   }
 
+  pub(crate) fn number(&mut self, node: NodeId) -> u32 {
+    self.ids.assign(node)
+  }
+
   #[must_use]
   pub(crate) fn node_of(&self, wire: u32) -> Option<NodeId> {
     self.ids.node(wire)

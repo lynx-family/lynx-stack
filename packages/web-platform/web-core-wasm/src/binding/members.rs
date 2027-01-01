@@ -52,6 +52,14 @@ impl Engine {
     Ok(self.inner.wire_id(id))
   }
 
+  #[wasm_bindgen(js_name = numberElement)]
+  pub fn number_element(&mut self, member: &str, node_id: f64) -> Result<u32, JsError> {
+    let function = format!("web-core-wasm-internal:host.{member}");
+    let id = node(&function, node_id, 0)?;
+    host(validate_live_element(self.inner.document(), &function, id).map(|_| ()))?;
+    Ok(self.inner.number(id))
+  }
+
   #[wasm_bindgen(js_name = elementKind)]
   pub fn element_kind(&self, node_id: f64) -> Result<String, JsError> {
     const NAME: &str = member!("callElementMethod");
@@ -181,6 +189,12 @@ impl Engine {
     host(validate_live_element(document, NAME, node).map(|_| ()))?;
     document.set_inline_style_property(node, name, value);
     Ok(())
+  }
+
+  #[wasm_bindgen(js_name = supportsStyleProperty)]
+  #[must_use]
+  pub fn supports_style_property(&self, name: &str) -> bool {
+    self.inner.document().supports_style_property(name)
   }
 
   #[wasm_bindgen(js_name = queryElementIds)]

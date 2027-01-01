@@ -3,14 +3,16 @@
 // LICENSE file in the root directory of this source tree.
 //
 // Bundles through the browser's own Workers and network: what a view makes of a
-// load that works and of one that fails, and that the style sheet of a bundle a
-// card loads applies to the whole page, once. The sections of a load and its
+// load that works and of one that fails, what is left of a view's bundle when it is
+// removed, and that the style sheet of a bundle a card loads applies to the whole
+// page, once. The sections of a load and its
 // errors are tested in Node (`tests/runtime/resource-loader.test.ts` of
 // `web-core-wasm`).
 
 import { encode as encodeBundle } from '@lynx-js/web-core/encode';
 
 import { expect, test as base } from '../../fixtures.js';
+import { backgroundWorkers } from './support/background-card.js';
 import { DECODE_WORKER } from './support/client-files.js';
 import { test } from './support/engine-tap.js';
 import { addView } from './support/view.js';
@@ -113,6 +115,55 @@ base(
     ).toBe(1);
   },
 );
+
+// As above, the view reports an error.
+base(
+  'a view whose bundle cannot be loaded keeps no background Worker',
+  async ({ page }) => {
+    const answer = Promise.withResolvers<void>();
+    await page.route('**/none.web.bundle', async (route) => {
+      await answer.promise;
+      await route.fulfill({ status: 404 });
+    });
+    await page.goto('/');
+    await page.evaluate(() => {
+      globalThis.viewEvents = { loads: [], errors: [] };
+      document.addEventListener('error', (event: Event) => {
+        if (!(event instanceof CustomEvent)) return;
+        viewEvents.errors.push([event.detail.error.message]);
+      }, true);
+    });
+    await addView(page, 'none', '/none.web.bundle', STYLE);
+    await expect.poll(() => backgroundWorkers(page).length).toBe(1);
+    answer.resolve();
+    await expect.poll(() => page.evaluate(() => viewEvents.errors))
+      .toEqual([['Failed to fetch template: Not Found']]);
+    await expect.poll(() => backgroundWorkers(page).length).toBe(0);
+  },
+);
+
+test('the URLs of the scripts of a view are revoked once it is removed', async ({ engine, page }) => {
+  await page.goto('/');
+  const view = await addView(page, 'view', CARD, STYLE);
+  await expect(view.locator('#apart')).toBeAttached();
+  const [start] = await engine.sent(view, 'start');
+  const urls = Object.values(start!['manifest'] as Record<string, string>);
+  /** Whether each URL has a script of ReactLynx, or nothing. */
+  const scripts = () =>
+    page.evaluate((urls) =>
+      Promise.all(
+        urls.map((url) =>
+          fetch(url).then(
+            async (response) =>
+              (await response.text()).includes('__runtime_configs__'),
+            () => undefined,
+          )
+        ),
+      ), urls);
+  expect(await scripts()).toContain(true);
+  await engine.end();
+  await expect.poll(scripts).toEqual(urls.map(() => undefined));
+});
 
 const RED = 'rgb(255, 0, 0)';
 const GREEN = 'rgb(0, 128, 0)';

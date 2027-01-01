@@ -4,13 +4,23 @@
 //
 // The properties that only change how a box is painted and that the engine hands
 // to the browser unchanged. `#target` sets them all to values other than the
-// initial ones, and `#child` inherits the two that inherit.
-import { root } from '@lynx-js/react';
+// initial ones, and `#child` inherits the two that inherit. A tap takes the class
+// with them away.
+import { root, useState } from '@lynx-js/react';
 
 import './index.css';
 
-root.render(
-  <view id='target' className='box paint'>
-    <view id='child' className='child' />
-  </view>,
-);
+function App() {
+  const [plain, setPlain] = useState(false);
+  return (
+    <view
+      id='target'
+      className={plain ? 'box' : 'box paint'}
+      bindtap={() => setPlain(true)}
+    >
+      <view id='child' className='child' />
+    </view>
+  );
+}
+
+root.render(<App />);

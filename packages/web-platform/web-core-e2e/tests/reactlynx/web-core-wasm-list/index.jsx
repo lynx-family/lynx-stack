@@ -4,24 +4,36 @@
 //
 // A list much longer than its window, in two columns: a hundred cells that are
 // estimated at 100 px each and are 60 px tall once they are built, 10 px apart.
-// The first one spans both columns and sticks to the top.
-import { root } from '@lynx-js/react';
+// The first one spans both columns and sticks to the top. A tap on a cell removes
+// the second one.
+import { root, useState } from '@lynx-js/react';
 
 import './index.css';
 
-root.render(
-  <list id='list' className='list' list-type='flow' span-count={2} sticky>
-    {Array.from({ length: 100 }, (_, index) => (
-      <list-item
-        key={index}
-        item-key={`cell-${index}`}
-        estimated-main-axis-size-px={100}
-        {...(index === 0 ? { 'sticky-top': true, 'full-span': true } : {})}
-      >
-        <view id={`cell-${index}`} className='cell'>
-          <text>{`cell ${index}`}</text>
-        </view>
-      </list-item>
-    ))}
-  </list>,
-);
+function App() {
+  const [removed, setRemoved] = useState(false);
+  const cells = Array.from({ length: 100 }, (_, index) => index)
+    .filter((index) => !removed || index !== 1);
+  return (
+    <list id='list' className='list' list-type='flow' span-count={2} sticky>
+      {cells.map((index) => (
+        <list-item
+          key={index}
+          item-key={`cell-${index}`}
+          estimated-main-axis-size-px={100}
+          {...(index === 0 ? { 'sticky-top': true, 'full-span': true } : {})}
+        >
+          <view
+            id={`cell-${index}`}
+            className='cell'
+            bindtap={() => setRemoved(true)}
+          >
+            <text>{`cell ${index}`}</text>
+          </view>
+        </list-item>
+      ))}
+    </list>
+  );
+}
+
+root.render(<App />);

@@ -85,7 +85,7 @@ test('two cards wait for one request of the module, each reports its failure, an
     .toEqual([2, [30, 20], []]);
 });
 
-test('a card closed while the module is awaited gets no engine and says nothing', async () => {
+test('a card closed while the module is awaited gets no engine and says nothing but that it ended', async () => {
   const answer = Promise.withResolvers<void>();
   await start(async (url) => {
     await answer.promise;
@@ -99,7 +99,7 @@ test('a card closed while the module is awaited gets no engine and says nothing'
   answer.resolve();
   await stays.drawn();
   expect([gone.received, stays.errors, tap.engines.length])
-    .toEqual([[], [], 1]);
+    .toEqual([[{ type: 'backgroundEnded' }], [], 1]);
 });
 
 test('a bundle with a section that cannot be read fails a card that had an engine', async () => {

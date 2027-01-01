@@ -58,6 +58,8 @@ const RULINGS = {
     'a text the browser sets by itself (`docs/ui-ops.md`, "The loose form") may have its lines one pixel from web-core\'s, because Chrome puts the baseline of a line on a whole pixel where the engine keeps the fraction ("偏移接受", owner, 2026-12-25)',
   looseSelection:
     'the highlight of a selection over a wrap of such a text ends at the last character, because Chrome widens it at a wrap of the page\'s own text and not before generated content, which breaks the lines here ("The highlight of a selection"; "选区截图接受", owner, 2026-12-25)',
+  nestedFont:
+    'without enableCSSInheritance a text nested in a text has the font-family of its parent text, as in native Lynx, where web-core gives it the font of the page ("Fonts"; owner, 2026-12-30)',
 } as const;
 
 export interface AcceptedDifference {
@@ -464,6 +466,16 @@ export const ACCEPTED_DIFFERENCES: readonly AcceptedDifference[] = [
     judged:
       'Compared on macOS: the first image is equal in every pixel, and in the second 5 pixels differ at the right edge of "Nested text".',
   })),
+  ...['default', 'false'].flatMap((setting) =>
+    [['initial', '6'], ['updated', '8']].map((
+      [state, higher],
+    ): AcceptedDifference => ({
+      image: `config-css-inheritance-${setting}/${state}/index.png`,
+      ruling: 'nestedFont',
+      judged:
+        `Compared on macOS: "Nested text" is in fantasy, the font of its parent, and in web-core in the page's. The two fonts of that line make it ${higher}px higher there, so all below it is ${higher}px higher up here. The other texts have the same fonts, sizes and colours.`,
+    }))
+  ),
 ];
 
 const accepted = new Set(ACCEPTED_DIFFERENCES.map(({ image }) => image));

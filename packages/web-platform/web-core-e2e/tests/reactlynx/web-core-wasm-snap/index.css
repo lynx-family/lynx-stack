@@ -22,3 +22,8 @@
 .shifted {
   scroll-margin-top: 5px;
 }
+
+.free {
+  scroll-snap-type: none;
+  overscroll-behavior: contain-bounce;
+}

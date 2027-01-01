@@ -40,6 +40,29 @@ const PAINTED: Record<string, string> = {
   'transform-box': 'fill-box',
 };
 
+/** The initial value of each. */
+const INITIAL: Record<string, string> = {
+  'background-attachment': 'scroll',
+  'border-image-source': 'none',
+  'border-image-slice': '100%',
+  'border-image-width': '1',
+  'border-image-outset': '0',
+  'border-image-repeat': 'stretch',
+  'mask-image': 'none',
+  '-webkit-mask-position-x': '0%',
+  '-webkit-mask-position-y': '0%',
+  'mask-size': 'auto',
+  'mask-repeat': 'repeat',
+  'mask-clip': 'border-box',
+  'mask-origin': 'border-box',
+  'mask-composite': 'add',
+  'mask-mode': 'match-source',
+  'object-position': '50% 50%',
+  'image-rendering': 'auto',
+  'paint-order': 'normal',
+  'transform-box': 'view-box',
+};
+
 test('the properties that only paint reach the browser, and are inherited where they are', async ({ card }) => {
   await card.show('web-core-wasm-paint');
   const names = Object.keys(PAINTED);
@@ -58,6 +81,13 @@ test('the properties that only paint reach the browser, and are inherited where 
       'mask-image',
     ]),
   ).toEqual(['pixelated', 'stroke markers', 'none']);
+
+  // A tap takes the class away.
+  await card.element('#child').click();
+  await expect.poll(async () => {
+    const values = await card.styles('#target', names);
+    return Object.fromEntries(names.map((name, at) => [name, values[at]]));
+  }).toEqual(INITIAL);
 });
 
 test('a gradient as the colour of a text is its background, clipped to transparent characters', async ({ card }) => {

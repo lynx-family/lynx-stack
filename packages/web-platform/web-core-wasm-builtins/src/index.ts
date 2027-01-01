@@ -8,11 +8,18 @@
 // `record.ts` has an entry of its own (`./record`) and is not exported here: a
 // program that only reads records must not get the Element PAPI with it.
 
-export type { BackgroundCalls } from './background-calls.js';
+export type {
+  BackgroundCalls,
+  BackgroundRequests,
+  ContextMessage,
+  ElementMethodCall,
+  IntersectionObserverPayload,
+  NodeSelection,
+} from './background-calls.js';
 export { createElementPapi } from './element-papi.js';
 export {
   createMainThreadRuntime,
   type MainThreadRuntime,
   type Startup,
 } from './main-thread-runtime.js';
-export type { WebCoreWasmNative } from './native.js';
+export type { IntersectionEntry, WebCoreWasmNative } from './native.js';

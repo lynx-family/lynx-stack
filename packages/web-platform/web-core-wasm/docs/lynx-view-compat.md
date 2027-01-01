@@ -14,11 +14,7 @@ This package's JS surface set against web-core's, row by row. The reference is
 `ts/client/index.ts`, `ts/client/mainthread/LynxView.ts` (cited below as
 `LynxView.ts:<line>`), `LynxFetchEvent.ts`, `ts/types/`, `css/index.css`.
 
-**The background thread is not connected yet.** No background script runs, so what
-only reaches it has no effect: `napiModulesMap`, `nativeModulesMap`,
-`nativeModulesInitData`, `onNativeModulesCall`, `onNapiModulesCall`, `lynxGroupId`, `lynxGroupScope`,
-`sendGlobalEvent`, `sendDevtoolEvent`, `sendNativeModuleEvent` and an event a card handles there. What this file says of the
-background thread (the BTS) is what it will do.
+"The BTS" below is the background thread, which runs a card's background script.
 
 Status values:
 
@@ -30,8 +26,8 @@ Status values:
   `ts/client/instance.ts`; the runtime does not act on it yet.
 - **same in the runtime**: the element and the runtime do what web-core
   does, checked by the specs of `web-core-e2e/tests/web-core-wasm/`, which show
-  cards whose main-thread script runs beside the engine in the engine's Worker.
-  Their background script does not run yet (above).
+  cards whose main-thread script runs beside the engine in the engine's
+  Worker and whose background script runs in web-core's.
 - **differs**: with what and why.
 - **not provided**: with why.
 
@@ -153,7 +149,7 @@ test that looks into the view's shadow root sees something else:
 | `napiModulesMap`                            | —                                              | same in the runtime                                              | Each URL is imported in the BTS Worker and its default export called with the modules, a function that calls `onNapiModulesCall`, and one that adds a listener (`createNapiLoader.ts:17-45`). The loader is `globalThis['napiLoaderOnRT' + lynx.getNativeApp().id]` while the card runs.                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `onNapiModulesCall`                         | —                                              | same in the runtime                                              | Read from the element at each call, and called with `(name, data, <module>, element, dispatchNapiModules)`; the module gets the `data` of the `{data, transfer}` it answers.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `mainThreadModules`                         | —                                              | differs                                                          | A map of names to ES module URLs (a string or a `URL`), where web-core's has the objects themselves: the main-thread script runs in a Worker, where an object of the page cannot be called synchronously. `lynx.module(name)` answers the module's `default` export, or its namespace object without one, and `undefined` for a name that is not loaded. "Main-thread modules" below.                                                                                                                                                                                                                                                                                                                 |
-| `initI18nResources`                         | —                                              | same in the runtime                                              | JSON string or array, read when the instance starts and given to the engine with the card, so the main-thread script's `_I18nResourceTranslation(options)` finds them from its first line, compared by `locale`, `channel` and `fallback_url` (`I18n.ts:17-67`). Each look-up gives the BTS the match, or `undefined`: `lynx.getNativeLynx().getI18nResource()` answers it, after an `onI18nResourceReady` event of `GlobalEventEmitter`.                                                                                                                                                                                                                                                             |
+| `initI18nResources`                         | —                                              | same in the runtime                                              | JSON string or array, read when the instance starts and given to the engine with the card, so the main-thread script's `_I18nResourceTranslation(options)` finds them from its first line, compared by `locale`, `channel` and `fallback_url` (`I18n.ts:17-67`). A look-up that finds one gives it to the BTS: `lynx.getNativeLynx().getI18nResource()` answers it, after an `onI18nResourceReady` event of `GlobalEventEmitter`.                                                                                                                                                                                                                                                                     |
 | `lynxGroupId`                               | `lynx-group-id`                                | same in the runtime                                              | Views of the document with one id run their background scripts in one BTS Worker (`Background.ts:177-191`) and share its global and `lynx.getSharedData`; each keeps its own engine. Read once per render. Differences: "When a view joins its group" below.                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `lynxGroupScope`                            | `lynx-group-scope`                             | same in the runtime                                              | `'document'` (the default), or `'page'`: also shared between the same-origin frames of the top-level page, in a Worker the page owns or, where it cannot, a `SharedWorker` (`pageWorkerGroup.ts`), whose cards take their animation frames from the engine's Worker of their page. An unknown value, a missing `lynx-group-id` and a frame that cannot share warn on the console with web-core's text and act as `'document'`. A page that also runs web-core keeps the two runtimes' groups apart.                                                                                                                                                                                                   |
 | `injectStyleRules`                          | —                                              | differs                                                          | Declared, so that a page written for web-core can assign it, and not applied: nothing is adopted on the shadow root or given to the engine, and a render that finds rules in it logs one `console.warn`. web-core adopts the rules as a constructed sheet on each render (`LynxView.ts:669-677`), where they lay out and paint its elements. Here the engine lays the page out, and a rule in the browser would not reach it. Checked by `tests/client/lynx-view.test.ts` and by `web-core-wasm/lynx-view.spec.ts` of `web-core-e2e`.                                                                                                                                                                 |
@@ -341,7 +337,7 @@ BTS Worker of its own. What differs:
 | ----------------------------------------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `updateData(data, processorName?, callback?)`                           | same in the runtime | The callback runs after the instance's promise (`LynxView.ts:492-501`). The main-thread realm runs `processData` and `updatePage`, then the BTS its `updateCardData`; the promise resolves once the BTS has taken the data (`LynxViewInstance.ts:503-526`). A call made before the bundle has been fetched replaces the card's initial data and its processor, as in web-core.     |
 | `updateGlobalProps(data)`                                               | same in the runtime | The main-thread realm merges the props over the card's by top-level key, for its `lynx.__globalProps`, and hears them first; the BTS is then given the merged props, where web-core gives it the props of the call. `lynx-core` stores neither: the card's own `updateGlobalProps` of `lynx.getApp()` takes them, and ReactLynx's merges them into the BTS's `lynx.__globalProps`. |
-| `sendGlobalEvent(eventName, params)`                                    | same in the runtime | Posted to the BTS, whose `GlobalEventEmitter` calls the listeners there are; `api-sendGlobalEvent` of `web-core-e2e` asserts it, and is skipped until the BTS runs.                                                                                                                                                                                                                |
+| `sendGlobalEvent(eventName, params)`                                    | same in the runtime | Posted to the BTS, whose `GlobalEventEmitter` calls the listeners there are; `api-sendGlobalEvent` of `web-core-e2e` asserts it.                                                                                                                                                                                                                                                   |
 | `sendDevtoolEvent(eventName, data)`                                     | same in the runtime | The listeners of `lynx.getDevtool()` in the BTS hear `{type: eventName, data}`.                                                                                                                                                                                                                                                                                                    |
 | `sendNativeModuleEvent(moduleName, data)`                               | same in the runtime | The handler the module's factory set with `setEventHandler`, once the modules are built (`createNativeModules.ts:88-98`).                                                                                                                                                                                                                                                          |
 | `updateI18nResources(data, options)`                                    | same in the runtime | Adds the resources and gives the BTS the one of `data` that `options` names. The engine's realm adds them in a microtask after the call, so every script that runs later finds them, as in web-core.                                                                                                                                                                               |
@@ -611,6 +607,13 @@ edits of the call, is of one moment. The answers are the card's:
     `transition` on `all` gives the events of each property it starts.
 
   Where the running of the handlers differs:
+  - One element keeps one handler per event name, as in native Lynx
+    (`attribute_holder.h:173-230`): of `bind`, `catch`, `capture-bind` and
+    `capture-catch` the one filed last takes the place of the one before it,
+    and of `global-bind` likewise. A background handler and a worklet are filed
+    apart, so one of each stays; for `global-bind` native Lynx keeps one of the
+    two. web-core files by name and type, so a `capture-bindtap` and a `bindtap`
+    on one element both run there, the capture one first.
   - What a handler throws is reported as the card's error, so it reaches the
     `error` event of the page, and the dispatch goes on. That holds for a
     worklet, a callback of `__AddEventListener` and the publishing of a
@@ -803,9 +806,9 @@ edits of the call, is of one moment. The answers are the card's:
   malformed one throws its `TypeError` in the call with the engine's text,
   where web-core's is the browser's; a call the engine accepts and the browser
   refuses is an `error` event. What a card sees differently from web-core:
-  - `endDelay`, `iterationStart` and `composite` are not read
-    (`web-core-wasm-builtins/src/element-papi.ts` does not send them); web-core's background thread hands
-    the card's options to the browser whole.
+  - `composite` is not read, and a main-thread ref's `endDelay` and
+    `iterationStart` are not either; web-core's background thread hands the card's
+    options to the browser whole.
   - the animation belongs to the drawn element: on a node that is not drawn
     nothing runs, and a node that becomes `display: none` or leaves the page
     loses its running animations. web-core's element keeps them.
@@ -972,18 +975,12 @@ edits of the call, is of one moment. The answers are the card's:
     an element while it has a run on the screen, and is exposed.
   - an `exposure-area` outside 0 to 100, or a margin that is no number, is
     clamped or 0; web-core throws from `__FlushElementTree`.
-- **`lynx.createIntersectionObserver`** is not there yet: it is called in the
-  background script, in web-core too (`createIntersectionObserverModule.ts`). It
-  will be a port of `IntersectionObserverService.ts` over the browser's
-  `IntersectionObserver` on the drawn elements, so its rules, its payload and its
-  margins will be web-core's. The root of `relativeToViewport` will be the page's
-  element, as in web-core. The differences from web-core it will have:
-  - `relativeToScreen` observes against the same root as `relativeToViewport`
-    and its rectangles are in the view's coordinates. web-core observes against
-    the browser's viewport and answers in its coordinates
-    (`IntersectionObserverService.ts`, `#resolveRoot` and `#handleEntries`).
-  - a target without a box, and the root of one, have rectangles of zeros;
-    web-core subtracts the view's origin from the browser's zeros.
+- **`lynx.createIntersectionObserver`** is called in the background script, as in
+  web-core (`createIntersectionObserverModule.ts`). It has the rules, the payload,
+  the margins and the roots of `IntersectionObserverService.ts`
+  (`web-core-wasm-builtins/src/intersection-observer.ts`), over the browser's
+  `IntersectionObserver` on the drawn elements
+  (`ts/runtime/intersection-observers.ts`). What differs:
   - a `wrapper` has no element here, so as a target it is never intersecting,
     and as a root nothing intersects it. An `inline-text` with a run on the
     screen intersects with the box of its first line's runs.
@@ -991,12 +988,11 @@ edits of the call, is of one moment. The answers are the card's:
     entries go on under the same observer; a root element that is replaced
     makes the browser report each target again, which reaches the card only
     where the ratio crossed a threshold.
-  - every `componentId` is the page's.
 - **Threads.** In web-core the main-thread script runs on the browser's main
   thread, in the realm of an `<iframe>`. Here it runs in the engine's Worker, one
-  for the page, which the client entry starts. The app code will run in a
+  for the page, which the client entry starts. The app code runs in a
   background Worker, the BTS Worker, which the instance starts the card in and
-  leaves (`ts/engine-worker/no-background-thread.ts` stands in its place):
+  leaves:
   - The Worker holds one WebAssembly instance of the engine, which the page's
     views share: the cascade, box layout, text layout and the components run
     there, where web-core's browser does its own style and layout. The memory of a
@@ -1006,9 +1002,10 @@ edits of the call, is of one moment. The answers are the card's:
     themselves, and the next view gets a new instance in the same Worker.
   - The main-thread scripts of all views share that thread: one that runs long
     holds up the others, but not the page.
-  - The engine's Worker will have the BTS's channel, with one `Rpc`: the card's two
-    scripts speak to each other without the page, where web-core has a second
-    channel for that. What the BTS asks that needs the element (`onNativeModulesCall`,
+  - The engine's Worker has the BTS's channel, with one `Rpc`
+    (`ts/engine-worker/background-thread.ts`): the card's two scripts speak to
+    each other without the page, where web-core has a second channel for that. What
+    the BTS asks that needs the element (`onNativeModulesCall`,
     `onNapiModulesCall`, the `fetch` event and the others) is passed on to the
     page, and what the element sends the BTS (`sendGlobalEvent`,
     `sendDevtoolEvent`, `sendNativeModuleEvent`) goes by the engine's Worker too, so the
@@ -1133,23 +1130,31 @@ edits of the call, is of one moment. The answers are the card's:
   (`TemplateManager.ts:49`).
   - Where the Worker cannot start (a page without `Worker`, a package served
     from another origin), nothing is thrown.
-- **The background Worker**, which no view starts yet, will be web-core's,
-  `@lynx-js/web-core/background`, with `@lynx-js/lynx-core`. A view with a
+- **The background Worker** is web-core's, `@lynx-js/web-core/background`, with
+  `@lynx-js/lynx-core` (`ts/background/index.ts`). A view with a
   `lynx-group-id` shares it with the document's other views of that id, and a view without one has its own; it
   ends with its last card. What a card finds there (`lynx`, `nativeApp`,
   `NativeModules`, `NativeGlobal`, the module cache, the timers, what outlives a
-  card in a shared Worker) is web-core's. The engine's Worker answers what it asks,
-  and there these differences remain:
-  - **Components have no id here.** A selector query with a component id answers
-    `NODE_NOT_FOUND`, `selectComponent` answers no element, and
-    `triggerComponentEvent` is logged on the console and does nothing.
-    `createIntersectionObserver` takes every `componentId` as the page.
+  card in a shared Worker) is web-core's. The engine's Worker answers what it asks
+  (`ts/engine-worker/background-handlers.ts`), and there these differences remain:
   - A selector query's `fields` can also ask for `unique_id`, `name`, `class`,
     `index` and `attribute`, and a query by legacy `react-ref` is answered.
-    A query's root is itself among the elements searched, and a card's `text`
-    selects the element web-core draws as `x-text`.
-  - `Element.animate` does not read `endDelay`, `iterationStart` and `composite`
-    (above).
+    `selectRoot()` answers its root, where web-core refuses the empty selector
+    with code 5. A selector that is not valid answers code 5 for `selectAll` too,
+    where web-core answers code 1. A card's `text` selects the element web-core
+    draws as `x-text`.
+  - `path()` of a selector query gives the root of a subtree that is not in the
+    page the `index` 0, where web-core gives it -1.
+  - A query that fails is not written to the console, where web-core writes
+    `console.error` with the reason. The answer has the code in both.
+  - `Element.animate` with a plain number as its timing has a duration of 0,
+    where web-core hands the number to the browser, which takes it as the
+    duration.
+  - `setNativeProps` sets a name CSS has as a style whatever the value is;
+    web-core sets it as an attribute where CSS does not take the value.
+  - `setNativeProps` with a `text` for a `text` element sets that prop alone on
+    the `raw-text` in it; web-core sets every prop after `text` there too.
+  - The `composite` of a keyframe and of `Element.animate`'s options is not read.
   - A lazy bundle or a component that failed to load is asked for again by the
     next call.
   - `lynx.performance` hears no timing, and the element dispatches no `timing`

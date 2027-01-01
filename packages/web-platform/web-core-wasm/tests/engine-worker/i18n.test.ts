@@ -13,7 +13,8 @@ import type {
   I18nResourceOptions,
 } from '../../ts/runtime/protocol.ts';
 
-test('an updated translation is found before the one it replaces', () => {
+/** The i18n resources of a card, with what its background script and the page are told. */
+function i18n() {
   const posted: EngineToMain[] = [];
   const dispatched: unknown[] = [];
   const scope = {} as {
@@ -30,6 +31,12 @@ test('an updated translation is found before the one it replaces', () => {
       posted.push(message);
     },
   });
+  return { installI18n, updateI18nResources, scope, posted, dispatched };
+}
+
+test('an updated translation is found before the one it replaces', () => {
+  const { installI18n, updateI18nResources, scope, posted, dispatched } =
+    i18n();
   const en = { locale: 'en', channel: 'c' };
   const fr = { locale: 'fr', channel: 'c' };
   installI18n([
@@ -41,4 +48,17 @@ test('an updated translation is found before the one it replaces', () => {
   expect(scope._I18nResourceTranslation(fr)).toBe('kept');
   expect(dispatched).toEqual(['new', 'new', 'kept']);
   expect(posted).toEqual([]);
+});
+
+test('the background script hears of a match alone, and the page of a look-up without one', () => {
+  const { installI18n, updateI18nResources, scope, posted, dispatched } =
+    i18n();
+  const en = { locale: 'en', channel: 'c' };
+  const fr = { locale: 'fr', channel: 'c' };
+  installI18n([]);
+  updateI18nResources([{ options: en, resource: 'new' }], fr);
+  expect(posted).toEqual([]);
+  expect(scope._I18nResourceTranslation(fr)).toBe(undefined);
+  expect(dispatched).toEqual([]);
+  expect(posted).toEqual([{ type: 'i18nResourceMissed', options: fr }]);
 });

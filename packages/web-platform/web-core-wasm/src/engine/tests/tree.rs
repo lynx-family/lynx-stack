@@ -328,6 +328,31 @@ fn a_freed_platform_node_ends_its_listeners_before_its_number_goes() {
 }
 
 #[test]
+fn a_number_given_before_the_first_flush_is_the_one_the_element_gets() {
+  let mut page = Page::new("");
+  let shown = page.el(ROOT, "view", "width: 10px; height: 10px");
+  let boxless = page.el(ROOT, "view", "display: none");
+  let numbers = [page.engine.number(shown), page.engine.number(boxless)];
+  page.flush();
+  assert_eq!(page.engine.wire_id(shown), Some(numbers[0]));
+  assert!(page.model.nodes.contains_key(&numbers[0]));
+  assert!(!page.model.nodes.contains_key(&numbers[1]));
+
+  page
+    .engine
+    .document_mut()
+    .set_inline_style_property(boxless, "display", "flex");
+  page.flush();
+  assert!(page.model.nodes.contains_key(&numbers[1]));
+
+  let gone = page.el(ROOT, "view", "display: none");
+  let number = page.engine.number(gone);
+  page.engine.document_mut().drop_element(gone);
+  assert_eq!(page.flush(), None);
+  assert_eq!(page.engine.node_of(number), None);
+}
+
+#[test]
 fn a_freed_subtree_is_destroyed_node_by_node() {
   let mut page = Page::new(CSS);
   let root = ROOT;

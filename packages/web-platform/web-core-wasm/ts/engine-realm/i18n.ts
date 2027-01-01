@@ -8,10 +8,9 @@
 // in the call, finds them from the first line of the card; what
 // `updateI18nResources` adds is found once its message has been handled.
 //
-// Each look-up and each update also hands the BTS the resource that matched,
-// or `undefined`. A look-up that
-// matches nothing answers `undefined` and asks the element for the resource
-// with an `i18nResourceMissed` event.
+// Each look-up and each update also hands the BTS the resource that matched. A
+// look-up that matches nothing answers `undefined` and asks the element for the
+// resource with an `i18nResourceMissed` event.
 
 import type { I18nResource, I18nResourceOptions } from '../runtime/protocol.js';
 import type { CardHost } from './card-host.js';
@@ -40,23 +39,24 @@ export function createI18n(
   function matching(
     among: I18nResource[],
     options: I18nResourceOptions,
-  ): unknown {
+  ): I18nResource | undefined {
     const key = keyOf(options);
-    const resource = among.find((each) => keyOf(each.options) === key)
-      ?.resource;
-    cardHost.background().dispatchI18nResource(resource);
-    return resource;
+    const found = among.find((each) => keyOf(each.options) === key);
+    if (found !== undefined) {
+      cardHost.background().dispatchI18nResource(found.resource);
+    }
+    return found;
   }
 
   function installI18n(initial: I18nResource[]): void {
     resources = initial;
     Object.assign(scope, {
       _I18nResourceTranslation(options: I18nResourceOptions): unknown {
-        const resource = matching(resources, options);
-        if (resource === undefined) {
+        const found = matching(resources, options);
+        if (found === undefined) {
           cardHost.post({ type: 'i18nResourceMissed', options });
         }
-        return resource;
+        return found?.resource;
       },
     });
   }

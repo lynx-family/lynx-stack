@@ -53,6 +53,9 @@ const backgroundCalls: BackgroundCalls = {
   },
   updateGlobalProps: recorded('updateGlobalProps'),
   dispatchI18nResource: recorded('dispatchI18nResource'),
+  dispatchIntersectionObserverEvent: recorded(
+    'dispatchIntersectionObserverEvent',
+  ),
 };
 let customSections: ReturnType<WebCoreWasmNative['customSections']>;
 const fetchResource = rstest.fn((_url: string): true | Promise<void> => true);
@@ -185,7 +188,7 @@ describe('main-thread lifecycle runtime', () => {
       expect(global[name], name).toBeTypeOf('function');
     }
     // The runtime's own entry points stay bindings.
-    expect('__WebCoreWasmQueryNodes' in globalThis).toBe(false);
+    expect('__WebCoreWasmBackgroundRequests' in globalThis).toBe(false);
   });
 
   it('resolves the card alias to stylesheet URLs and keeps opaque handles', () => {
@@ -958,6 +961,20 @@ describe('the names a card reads', () => {
     }
   });
 
+  it('evaluates a component once for both scripts', async () => {
+    const url = 'https://cdn.test/shared.bundle';
+    hostFiles.set(`${url}/root.js`, 'module.exports = "component";');
+    const loads = moduleLoads.length;
+    const requests = createRuntime().__WebCoreWasmBackgroundRequests;
+    requests.evaluateComponent(url);
+    card.__QueryComponent(url);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(moduleLoads).toHaveLength(loads + 1);
+    expect(() => requests.evaluateComponent('no-root.bundle')).toThrow(
+      'section "root" not found',
+    );
+  });
+
   it('__QueryComponent evaluates a component without a callback', async () => {
     const url = 'https://cdn.test/no-callback.bundle';
     hostFiles.set(`${url}/root.js`, 'module.exports = "component";');
@@ -975,5 +992,48 @@ describe('the names a card reads', () => {
     } finally {
       delete global['processEvalResult'];
     }
+  });
+});
+
+describe('what the background script asks', () => {
+  const requests = () => mts.__WebCoreWasmBackgroundRequests;
+
+  it('calls a global function with its data and answers or throws as it does', () => {
+    const promise = Promise.resolve(7);
+    scope.lepusMethod = function(this: unknown, data) {
+      expect(this).toBe(scope);
+      return data;
+    };
+    for (const data of [undefined, null, 42, promise]) {
+      expect(requests().callLepusMethod('lepusMethod', data)).toBe(data);
+    }
+    scope.lepusMethod = () => {
+      throw new TypeError('method failed');
+    };
+    expect(() => requests().callLepusMethod('lepusMethod', {}))
+      .toThrow('method failed');
+    delete scope.lepusMethod;
+  });
+
+  it('logs a call of a function the card does not have', () => {
+    const error = rstest.spyOn(console, 'error').mockImplementation(() => {});
+    expect(requests().callLepusMethod('absent', {})).toBeUndefined();
+    expect(error).toHaveBeenCalledExactlyOnceWith(
+      'Method absent not found on mainThreadGlobalThis',
+    );
+    error.mockRestore();
+  });
+
+  it('hands an event of its core context to the listeners of the JS context', () => {
+    const listener = rstest.fn();
+    const jsContext = mts.lynx.getJSContext();
+    jsContext.addEventListener('asked', listener);
+    requests().receiveContextEvent({ type: 'asked', data: 1 });
+    requests().receiveContextEvent({ type: 'asked' });
+    jsContext.removeEventListener('asked', listener);
+    expect(listener.mock.calls).toEqual([
+      [{ type: 'asked', data: 1, origin: 'JSContext' }],
+      [{ type: 'asked', data: {}, origin: 'JSContext' }],
+    ]);
   });
 });
