@@ -9,6 +9,7 @@
   },
   "include": ["ts"],
   "exclude": [
+    "ts/background",
     "ts/decode-worker",
     "ts/engine-realm",
     "ts/engine-worker"
