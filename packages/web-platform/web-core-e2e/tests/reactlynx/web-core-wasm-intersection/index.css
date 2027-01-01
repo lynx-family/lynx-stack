@@ -1,0 +1,47 @@
+.target {
+  width: 100px;
+  height: 80px;
+}
+.root {
+  position: relative;
+  width: 100px;
+  height: 100px;
+  overflow: hidden;
+}
+.half {
+  position: absolute;
+  left: 50px;
+  width: 100px;
+  height: 100px;
+}
+.scroller {
+  width: 200px;
+  height: 60px;
+}
+.space {
+  width: 200px;
+  height: 100px;
+}
+.far {
+  width: 200px;
+  height: 40px;
+}
+.end {
+  width: 200px;
+  height: 200px;
+}
+.below {
+  position: absolute;
+  top: 330px;
+  left: 0;
+  width: 50px;
+  height: 50px;
+}
+.hidden {
+  position: absolute;
+  left: 150px;
+  top: 10px;
+  width: 40px;
+  height: 20px;
+  display: none;
+}

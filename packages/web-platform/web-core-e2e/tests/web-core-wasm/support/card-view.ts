@@ -37,10 +37,10 @@ export class CardView extends Scrolling {
     return this.page.locator('#view');
   }
 
-  /** Opens the page and shows the case `casename`. Answers once it has its first content. */
-  async show(casename: string): Promise<void> {
+  /** Opens the page and shows the case `casename` at the place `style` gives it. Answers once it has its first content. */
+  async show(casename: string, style = STYLE): Promise<void> {
     await openRuntimePage(this.page);
-    await drawn(await addView(this.page, 'view', urlOf(casename), STYLE));
+    await drawn(await addView(this.page, 'view', urlOf(casename), style));
   }
 
   /** The element of the node `selector`. */
