@@ -27,6 +27,13 @@ export class XListWaterfall
   );
 
   #resizeObserver?: ResizeObserver;
+  /**
+   * Layout sizes of list items, as reported by the ResizeObserver.
+   * Unlike getBoundingClientRect(), they ignore ancestor transforms such as
+   * `transform: scale()`, so they match the unscaled coordinates that
+   * `top`/`left` are written in.
+   */
+  #itemSizes = new WeakMap<Element, ResizeObserverSize>();
   #childrenObserver: MutationObserver | undefined;
 
   @registerEventEnableStatusChangeHandler('scrolltolower')
@@ -100,9 +107,11 @@ export class XListWaterfall
         '--list-cross-axis-gap',
       );
 
-      const increasedMeasurement = isScrollVertical
-        ? listItem.getBoundingClientRect().height + parseFloat(mainAxisGap)
-        : listItem.getBoundingClientRect().width + parseFloat(mainAxisGap);
+      const size = this.#itemSizes.get(listItem);
+      const increasedMeasurement = (isScrollVertical
+        ? size?.blockSize ?? (listItem as HTMLElement).offsetHeight
+        : size?.inlineSize ?? (listItem as HTMLElement).offsetWidth)
+        + parseFloat(mainAxisGap);
 
       if (listItem.getAttribute('full-span') !== null) {
         let longestMeasurement = measurements[0];
@@ -194,7 +203,13 @@ export class XListWaterfall
 
   #resizeObserverInit = () => {
     this.#resizeObserver?.disconnect();
-    this.#resizeObserver = new ResizeObserver(() => {
+    this.#resizeObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const size = entry.borderBoxSize?.[0];
+        if (size) {
+          this.#itemSizes.set(entry.target, size);
+        }
+      }
       // may cause: Resizeobserver loop completed with undelivered notifications
       // https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserver#observation_errors
       requestAnimationFrame(() => {
@@ -202,7 +217,7 @@ export class XListWaterfall
       });
     });
     Array.from(this.#dom.children).forEach(element => {
-      this.#resizeObserver?.observe(element);
+      this.#resizeObserver?.observe(element, { box: 'border-box' });
     });
   };
 
