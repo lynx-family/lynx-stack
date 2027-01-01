@@ -4,7 +4,8 @@
 //
 // The Lynx elements that scroll, in compiled cards: where each opens and puts its
 // parts, and where it comes to rest. The page is scrolled as a script does it, or
-// by the element's own method. `scroll.spec.ts` has the wheel and the finger.
+// by the element's own method, and by a finger where the background script of the
+// card answers it. `scroll.spec.ts` has the wheel and the finger.
 
 import { expect } from '../../fixtures.js';
 import { type Part, test } from './support/card-view.js';
@@ -48,6 +49,16 @@ test.describe('the snap properties of a card', () => {
     // 0.7 of a page of 200 px.
     await card.scroll('#pager', { left: 140 });
     await card.expectRest('pager', [200, 0]);
+  });
+
+  test('that a card changes on a tap let the pager rest between two pages', async ({ card }) => {
+    await card.show('web-core-wasm-snap');
+    await card.element('#pager').click();
+    // `contain-bounce` is the engine's own value.
+    await expect.poll(() => card.styles('#pager', NAMES))
+      .toEqual(['none', 'auto', 'contain', 'contain']);
+    await card.scroll('#pager', { left: 140 });
+    await card.expectRest('pager', [140, 0]);
   });
 });
 
@@ -134,4 +145,28 @@ test('a refresh view opens on its content, and its method pulls the header in', 
     [0, 1.063, 1, 0.063],
     [0, 1.125, 1, 0.3],
   ]);
+});
+
+test.describe('with fingers', () => {
+  test.use({ hasTouch: true });
+
+  test('a refresh view keeps the header or the footer a finger pulls in until the card ends it', async ({ card }) => {
+    await card.show('basic-element-x-refresh-view-demo');
+    const VIEW = '.refresh-view';
+    const pull = async (by: number) => {
+      const { x, y, width, height } = (await card.element(VIEW)
+        .boundingBox())!;
+      await card.drag({ x: x + width / 2, y: y + height / 4 }, 0, by);
+    };
+    // The content rests at 290 px, and the header and the footer are 50 px tall.
+    await card.expectOffset(VIEW, 0, 290);
+    await pull(90);
+    await card.expectOffset(VIEW, 0, 240);
+    await card.expectOffset(VIEW, 0, 290);
+
+    await card.scroll('.scroll-view', { top: 10_000 });
+    await pull(-90);
+    await card.expectOffset(VIEW, 0, 340);
+    await card.expectOffset(VIEW, 0, 290);
+  });
 });
