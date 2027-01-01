@@ -2613,7 +2613,7 @@ describe('__AddEvent', () => {
     expect(order).toEqual(['first', 'first', 'added']);
   });
 
-  it('files one handler per name and type, and clears that type alone', () => {
+  it('files one handler per name, and the later takes the place of the earlier, its type too', () => {
     const { inner } = tree();
     const first = '3:0:bindtap';
     const second = '3:1:catchtap';
@@ -2621,24 +2621,62 @@ describe('__AddEvent', () => {
     __AddEvent(inner, 'bindEvent', 'tap', first);
     __AddEvent(inner, 'catchEvent', 'tap', second);
 
-    expect(__GetEvent(inner, 'tap', 'bindEvent')).toBe(first);
+    expect(__GetEvent(inner, 'tap', 'bindEvent')).toBeUndefined();
     expect(__GetEvent(inner, 'tap', 'catchEvent')).toBe(second);
     expect(__GetEvents(inner)).toEqual([
-      { type: 'bindevent', name: 'tap', function: first },
       { type: 'catchevent', name: 'tap', function: second },
     ]);
-    // Both run, the bind form first.
     dispatch([inner], 'tap');
-    expect(mock.named('publishEvent').map((call) => call[2])).toEqual([
-      first,
-      second,
+    expect(mock.named('publishEvent').map((call) => call[2])).toEqual([second]);
+  });
+
+  it('a capture handler gives way to a later bind, and the host hears the new pass alone', () => {
+    const { inner } = tree();
+    const id = __GetElementUniqueID(inner);
+    __AddEvent(inner, 'capture-bind', 'tap', '3:0:capture');
+    __AddEvent(inner, 'bindEvent', 'tap', '3:1:bind');
+
+    expect(__GetEvents(inner)).toEqual([
+      { type: 'bindevent', name: 'tap', function: '3:1:bind' },
+    ]);
+    expect(mock.named('listenerOpened')).toEqual([
+      ['listenerOpened', id, 'tap', 2],
+      ['listenerOpened', id, 'tap', 1],
+    ]);
+    expect(mock.named('listenerClosed')).toEqual([]);
+  });
+
+  it('files global-bindEvent apart, and a nullish handler clears its own group whatever type it names', () => {
+    const { inner } = tree();
+    const id = __GetElementUniqueID(inner);
+    const callback = () => {};
+    const handler = { type: 'worklet', value: {} };
+    __AddEventListener(inner, 'tap', callback, { capture: true });
+    __AddEvent(inner, 'bindEvent', 'tap', '3:0:bind');
+    __AddEvent(inner, 'catchEvent', 'tap', handler);
+    __AddEvent(inner, 'global-bindEvent', 'tap', '3:1:global');
+    __AddEvent(inner, 'global-bindEvent', 'tap', handler);
+    const globals = [
+      { type: 'global-bindevent', name: 'tap', function: '3:1:global' },
+      { type: 'global-bindevent', name: 'tap', function: handler },
+    ];
+    expect(__GetEvents(inner)).toEqual([
+      { type: 'bindevent', name: 'tap', function: '3:0:bind' },
+      { type: 'catchevent', name: 'tap', function: handler },
+      ...globals,
     ]);
 
-    __AddEvent(inner, 'bindEvent', 'tap', '3:2:bindtap');
-    __AddEvent(inner, 'catchEvent', 'tap', null);
-    expect(__GetEvents(inner)).toEqual([
-      { type: 'bindevent', name: 'tap', function: '3:2:bindtap' },
+    mock.calls.length = 0;
+    __AddEvent(inner, 'capture-catch', 'tap', null);
+    expect(__GetEvents(inner)).toEqual(globals);
+    __AddEvent(inner, 'global-bindEvent', 'tap', null);
+    expect(__GetEvents(inner)).toEqual([]);
+    // The callback stays, with its pass.
+    expect(mock.named('listenerOpened')).toEqual([
+      ['listenerOpened', id, 'tap', 6],
+      ['listenerOpened', id, 'tap', 2],
     ]);
+    expect(mock.named('listenerClosed')).toEqual([]);
   });
 
   it('lowercases both halves, so a card reads back what it wrote', () => {
@@ -2679,23 +2717,16 @@ describe('__AddEvent', () => {
     dispatch([inner, outer], 'tap');
     expect(order).toEqual(['outer', 'inner']);
 
-    // The other form is one more, and the host hears the element's new passes,
+    // The other form takes its place, and the host hears the element's new pass,
     // with no close between.
     order.length = 0;
     __AddEvent(outer, 'bindEvent', 'tap', worklet(() => order.push('outer')));
-
-    dispatch([inner, outer], 'tap');
-    expect(order).toEqual(['outer', 'inner', 'outer']);
-
-    order.length = 0;
-    __AddEvent(outer, 'capture-bind', 'tap', null);
 
     dispatch([inner, outer], 'tap');
     expect(order).toEqual(['inner', 'outer']);
     expect(mock.named('listenerOpened')).toEqual([
       ['listenerOpened', __GetElementUniqueID(inner), 'tap', 1],
       ['listenerOpened', __GetElementUniqueID(outer), 'tap', 2],
-      ['listenerOpened', __GetElementUniqueID(outer), 'tap', 3],
       ['listenerOpened', __GetElementUniqueID(outer), 'tap', 1],
     ]);
     expect(mock.named('listenerClosed')).toEqual([]);
@@ -3400,7 +3431,7 @@ describe('__AddEvent', () => {
       'outer-bubble',
     ]);
 
-    // `outerCaptureOnce` auto-removed; `inner` gets a capture-catch too.
+    // `outerCaptureOnce` auto-removed; `inner` has a capture-catch in place of its bind.
     order.length = 0;
     __AddEvent(
       inner,
@@ -3411,7 +3442,6 @@ describe('__AddEvent', () => {
     dispatch([inner, outer, page], 'tap');
     expect(order).toEqual([
       'page-capture',
-      'inner-capture-worklet',
       'inner-capture-catch',
     ]);
 
@@ -3420,7 +3450,6 @@ describe('__AddEvent', () => {
     order.length = 0;
     __RemoveEventListener(page, 'tap', pageCapture, { capture: true });
     __AddEvent(inner, 'capture-bind', 'tap', null);
-    __AddEvent(inner, 'capture-catch', 'tap', null);
     dispatch([inner, outer, page], 'tap');
     expect(order).toEqual(['inner-bubble', 'outer-bubble']);
 
@@ -3547,14 +3576,12 @@ describe('__AddEvent', () => {
     dispatchOn([inner, outer, page], 'tap');
     expect(order).toEqual([
       'outer-capture',
-      'inner-capture-worklet',
       'inner-capture-catch',
     ]);
 
-    // Clear `inner` via null handler and verify `outerCapture` still fires.
+    // Clear `inner` via a null handler, of a type other than the one filed, and verify `outerCapture` still fires.
     order.length = 0;
     papi.__AddEvent(inner, 'capture-bind', 'tap', null);
-    papi.__AddEvent(inner, 'capture-catch', 'tap', null);
     dispatchOn([inner, outer, page], 'tap');
     expect(order).toEqual(['outer-capture', 'inner-bubble']);
 

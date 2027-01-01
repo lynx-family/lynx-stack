@@ -607,6 +607,13 @@ edits of the call, is of one moment. The answers are the card's:
     `transition` on `all` gives the events of each property it starts.
 
   Where the running of the handlers differs:
+  - One element keeps one handler per event name, as in native Lynx
+    (`attribute_holder.h:173-230`): of `bind`, `catch`, `capture-bind` and
+    `capture-catch` the one filed last takes the place of the one before it,
+    and of `global-bind` likewise. A background handler and a worklet are filed
+    apart, so one of each stays; for `global-bind` native Lynx keeps one of the
+    two. web-core files by name and type, so a `capture-bindtap` and a `bindtap`
+    on one element both run there, the capture one first.
   - What a handler throws is reported as the card's error, so it reaches the
     `error` event of the page, and the dispatch goes on. That holds for a
     worklet, a callback of `__AddEventListener` and the publishing of a
@@ -1136,6 +1143,13 @@ edits of the call, is of one moment. The answers are the card's:
     with code 5. A selector that is not valid answers code 5 for `selectAll` too,
     where web-core answers code 1. A card's `text` selects the element web-core
     draws as `x-text`.
+  - `path()` of a selector query gives the root of a subtree that is not in the
+    page the `index` 0, where web-core gives it -1.
+  - A query that fails is not written to the console, where web-core writes
+    `console.error` with the reason. The answer has the code in both.
+  - `Element.animate` with a plain number as its timing has a duration of 0,
+    where web-core hands the number to the browser, which takes it as the
+    duration.
   - `setNativeProps` sets a name CSS has as a style whatever the value is;
     web-core sets it as an attribute where CSS does not take the value.
   - The `composite` of a keyframe and of `Element.animate`'s options is not read.
