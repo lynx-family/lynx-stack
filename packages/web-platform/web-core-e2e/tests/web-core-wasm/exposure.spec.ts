@@ -5,7 +5,8 @@
 // The exposure of the nodes of a view (`ts/runtime/exposure-services.ts` of
 // `web-core-wasm`) over the UI-op applier: what each node hears as a scroll
 // container moves it in and out, the records for the global events, the attributes
-// and the switch. It needs the browser's `IntersectionObserver` and a layout.
+// and the switch. It needs the browser's `IntersectionObserver` and a layout. Two
+// cards say what their background scripts hear of it.
 //
 // The browser runs the observers of one frame in one task, in an order of its own,
 // and the services give the records of 50 ms in one batch. So the nodes a frame
@@ -17,6 +18,8 @@ import { LAYOUT_SCROLL_EXTENT } from '../../../web-core-wasm/ts/ops.ts';
 import type * as Services from '../../../web-core-wasm/ts/runtime/exposure-services.ts';
 import { expect } from '../../fixtures.js';
 import { type ApplierPage, DIST, test } from './support/applier-page.js';
+import { test as cardTest } from './support/card-view.js';
+import { desktop } from './support/input.js';
 
 type Appear = [node: number, name: string];
 type Record = [
@@ -304,4 +307,48 @@ test('the margins move the edges, and a value the observer refuses is none', asy
   });
   await exposure.scroll(600);
   await exposure.end();
+});
+
+cardTest.describe('the background script of a card', () => {
+  cardTest.use(desktop);
+
+  cardTest(
+    'hears once that a row comes into sight and once that it leaves',
+    async ({ page, card }) => {
+      const heard: string[] = [];
+      page.on('console', (message) => {
+        if (/component-(?:1|10)$/.test(message.text())) {
+          heard.push(message.text());
+        }
+      });
+      await card.show('api-exposure-custom-event-handler');
+      const LIST = '.list';
+      const first = ['custom-appear component-1'];
+      await expect.poll(() => heard).toEqual(first);
+      await card.scroll(LIST, { top: 10_000 });
+      await expect.poll(() => heard.toSorted()).toEqual([
+        ...first,
+        'custom-appear component-10',
+        'custom-disappear component-1',
+      ]);
+      heard.length = 0;
+      await card.scroll(LIST, { top: 0 });
+      await expect.poll(() => heard.toSorted())
+        .toEqual([...first, 'custom-disappear component-10']);
+    },
+  );
+
+  cardTest(
+    'hears nothing of a row below the fold until it is scrolled to',
+    async ({ card }) => {
+      await card.show('api-exposure-no-fake-disappear');
+      const target = card.element('#target');
+      // The row in sight has appeared, in the same batch as any other would.
+      await expect(card.element('#control'))
+        .toHaveCSS('background-color', 'rgb(0, 128, 0)');
+      await expect(target).toHaveCSS('background-color', 'rgb(0, 128, 0)');
+      await card.scroll('[part="page"] > *', { top: 10_000 });
+      await expect(target).toHaveCSS('background-color', 'rgb(255, 0, 0)');
+    },
+  );
 });
