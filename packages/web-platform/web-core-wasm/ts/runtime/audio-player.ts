@@ -27,8 +27,8 @@
 // milliseconds and its `currentTime` in seconds). Five things differ:
 // - A new `src` ends the download of the old one, which web-elements lets
 //   finish and then plays, or plays in place of the new one.
-// - A download that never got a response is the `DownloadError` a bad status
-//   is; web-elements reports nothing.
+// - A download that never got a response, or whose body could not be read, is
+//   the `DownloadError` a bad status is; web-elements reports nothing.
 // - `timeupdate` ends with an error of the player, which has no `pause`.
 // - A `resume` the browser refuses is not an unhandled rejection.
 // - The object URL of a file no longer played is revoked.
@@ -258,8 +258,12 @@ export class AudioPlayer {
         this.#error(PLAYER_PLAYBACK_ERROR, 'player');
         throw new Error('a page, not a sound');
       }
-      const blob = await response.blob();
+      const blob = await response.blob().catch(() => undefined);
       download.signal.throwIfAborted();
+      if (blob === undefined) {
+        this.#error(DOWNLOAD_ERROR, 'res loader');
+        throw new Error('the download failed');
+      }
       this.#revoke();
       this.#audio.src = this.#url = URL.createObjectURL(blob);
     };

@@ -20,6 +20,7 @@ type Told = [name: string, detail: Record<string, unknown>, bubbles: boolean];
 
 const { fetch } = globalThis;
 let told: Told[];
+let audio: HTMLAudioElement;
 let player: AudioPlayer;
 let rejections: unknown[];
 const rejected = (reason: unknown): void => {
@@ -30,8 +31,9 @@ beforeEach(() => {
   rstest.spyOn(page.HTMLMediaElement.prototype, 'pause')
     .mockImplementation(() => {});
   told = [];
+  audio = document.createElement('audio');
   player = new AudioPlayer(
-    document.createElement('audio'),
+    audio,
     (...event) => {
       told.push(event);
     },
@@ -109,3 +111,51 @@ for (const [what, answer, error] of FAILURES) {
     expect(rejections).toEqual([]);
   });
 }
+
+/** An answer of status 200 whose body never comes and fails as the download is aborted, or at once. */
+const withoutBody = (signal?: AbortSignal | null): Response =>
+  new Response(
+    new ReadableStream({
+      start(body) {
+        if (!signal) body.error(new TypeError('connection lost'));
+        signal?.addEventListener('abort', () => {
+          body.error(signal.reason);
+        });
+      },
+    }),
+  );
+
+test('a download whose body can not be read is one error, and nothing is played', async () => {
+  const play = rstest.spyOn(page.HTMLMediaElement.prototype, 'play');
+  globalThis.fetch = async () => withoutBody();
+  player.parameterChanged('src', '{"id":"e","play_url":"sound"}');
+  told = [];
+  player.methods.play({});
+  await expect.poll(() => errors().length).toBe(1);
+  await new Promise((resolve) => setTimeout(resolve));
+  const currentSrcID = 'e';
+  expect(told.map(([name, detail]) => [name, detail])).toEqual([
+    ['srcloadingstatechanged', { code: 0, type: 'loading', currentSrcID }],
+    ['srcloadingstatechanged', { code: 1, type: 'success', currentSrcID }],
+    ['error', { code: -3, msg: '', from: 'res loader', currentSrcID }],
+  ]);
+  expect(play).not.toHaveBeenCalled();
+  expect(audio.hasAttribute('src')).toBe(false);
+  expect(rejections).toEqual([]);
+});
+
+test('a body that a new source ends is no error', async () => {
+  globalThis.fetch = async (_url, init) => withoutBody(init?.signal);
+  player.parameterChanged('src', '{"id":"old","play_url":"sound"}');
+  player.methods.play({});
+  await expect.poll(() => told.at(-1)![1]['type']).toBe('success');
+  player.parameterChanged('src', '{"id":"new","play_url":"sound"}');
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(errors()).toEqual([]);
+  expect(told.at(-1)![1]).toEqual({
+    code: 0,
+    type: 'stopped',
+    currentSrcID: 'new',
+  });
+  expect(rejections).toEqual([]);
+});
