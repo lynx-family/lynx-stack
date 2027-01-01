@@ -636,7 +636,7 @@ export function createHost(
   ): number {
     return natives.setTimeout(() => {
       enter(() => {
-        handler(...args);
+        handler.apply(scope, args);
       });
     }, delay);
   }
@@ -648,7 +648,7 @@ export function createHost(
   ): number {
     return natives.setInterval(() => {
       enter(() => {
-        handler(...args);
+        handler.apply(scope, args);
       });
     }, delay);
   }

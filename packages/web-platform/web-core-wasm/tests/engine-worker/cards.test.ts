@@ -474,6 +474,24 @@ globalThis.renderPage = () => {
   expect([card.errors, beside.errors]).toEqual([['TypeError: timer'], []]);
 });
 
+test('a timer calls its handler with the global object of the card', async () => {
+  const card = await program.show(scriptCard(`
+globalThis.log = []
+globalThis.renderPage = () => {
+  __CreatePage('0', 0)
+  setTimeout(function (given) { log.push(['timeout', this === globalThis, given]) }, 0, 1)
+  const interval = setInterval(function (given) {
+    clearInterval(interval)
+    log.push(['interval', this === globalThis, given])
+  }, 20, 2)
+}`));
+  await eventually(() => card.run('log')).toEqual([
+    ['timeout', true, 1],
+    ['interval', true, 2],
+  ]);
+  expect(card.errors).toEqual([]);
+});
+
 test('what a card does as its bundles come is committed, and a failed one is asked for again', async () => {
   const card = await program.show(scriptCard(`${BOX}
 globalThis.log = []
