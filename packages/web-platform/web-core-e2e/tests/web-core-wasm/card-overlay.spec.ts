@@ -129,7 +129,6 @@ test('an open overlay covers the view where it is, and nothing beside it', async
   // A click on the button of the page comes to it, and so does the focus.
   const outside = page.locator('#outside');
   await outside.click();
-  await outside.focus();
   await expect(outside).toBeFocused();
 
   // What is under the overlay hears no tap, which its own content takes.
