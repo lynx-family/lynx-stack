@@ -40,8 +40,8 @@
 // event finds what the user saw.
 //
 // The components are the engine's. What stays here is what only the browser
-// has: pictures, web views, sounds, the animations a card starts, exposure,
-// long presses, and where an element is on the screen.
+// has: pictures, the animations a card starts, exposure, long presses, and
+// where an element is on the screen.
 
 import { ENGINE_ROOT_ATTRIBUTE, engineLayoutSheet } from '../engine-layout.js';
 import { UiOpApplier, type UiOpFlushInfo } from '../applier.js';
@@ -84,7 +84,6 @@ import { ownFrame, reportFrameHeight } from './frame-height.js';
 import { LongPress, madeByPointer } from './long-press.js';
 import { ScrollDriver } from '../scroll/driver.js';
 import { lastPress, ScrollInput } from './scroll-input.js';
-import { MediaElements } from './media-elements.js';
 import { PictureLoader } from './picture-loader.js';
 import { TextFields } from './text-fields.js';
 import { SelectionSync } from './selection-sync.js';
@@ -163,7 +162,6 @@ export class EngineLynxViewInstance implements LynxViewInstance {
   readonly #selectionSync: SelectionSync;
   readonly #exposure: ExposureServices;
   readonly #pictures: PictureLoader;
-  readonly #media: MediaElements;
   readonly #textFields: TextFields;
   /** What the main-thread script last gave `_SetSourceMapRelease`. */
   #release: string | undefined = '';
@@ -275,16 +273,6 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     this.#pictures = new PictureLoader(this.#resolvePicture, (event) => {
       if (!this.#stopped) this.#post({ type: 'pictureEvent', ...event });
     });
-    this.#media = new MediaElements((target, name, detail, bubbles) => {
-      if (this.#stopped || (this.#listening.get(name) ?? 0) <= 0) return;
-      this.#post({
-        type: 'event',
-        name,
-        target,
-        bubbles,
-        facts: { kind: 'cloned', detail },
-      });
-    });
     this.#textFields = new TextFields((field, report) => {
       if (!this.#stopped) this.#post({ type: 'field', field, report });
     });
@@ -316,8 +304,6 @@ export class EngineLynxViewInstance implements LynxViewInstance {
         const element = this.#applier.elementOf(id);
         if (kind === Kind.Frame) this.#ownFrame(id, element as LynxViewElement);
         else this.#frames.delete(id);
-        if (kind === undefined) this.#media.remove(id);
-        else this.#media.add(id, kind, element!);
         this.#textFields.elementChanged(id, element, kind);
         this.#exposure.elementChanged(id);
       },
@@ -325,7 +311,6 @@ export class EngineLynxViewInstance implements LynxViewInstance {
         this.#exposure.attributeChanged(id, name);
       },
       onParameter: (id, name, value) => {
-        this.#media.parameterChanged(id, name, value);
         this.#textFields.parameterChanged(id, name, value);
       },
       pictures: this.#pictures,
@@ -485,7 +470,6 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     this.#animations.dispose();
     this.#exported.dispose();
     this.#pictures.dispose();
-    this.#media.dispose();
     this.#scroll.dispose();
     this.#applier.dispose();
     this.#settleRequests();
@@ -699,17 +683,6 @@ export class EngineLynxViewInstance implements LynxViewInstance {
         return;
       case 'elementRect':
         this.#measureElement(message);
-        return;
-      case 'callMethod':
-        this.#post({
-          type: 'methodAnswered',
-          id: message.id,
-          answer: this.#media.call(
-            message.target,
-            message.method,
-            message.params,
-          ),
-        });
         return;
       case 'updated': {
         const request = this.#requests.get(message.id);
@@ -929,7 +902,6 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     this.#stopped = true;
     this.#settleRequests();
     this.#detachAll();
-    this.#media.dispose();
     this.#exposure.dispose();
     this.#scroll.dispose();
     this.#resizeObserver.disconnect();

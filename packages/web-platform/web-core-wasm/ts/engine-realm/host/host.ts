@@ -41,9 +41,7 @@ import type {
   EventMessage,
   ExposureRecord,
   MethodAnswer,
-  MethodAnsweredMessage,
 } from '../../runtime/protocol.js';
-import { isMainThreadMethod } from '../../runtime/main-thread-methods.js';
 import type { CardHost } from '../card-host.js';
 import { createCompileFunction } from '../compile.js';
 import { engineTime, type RealmContext } from './context.js';
@@ -70,7 +68,6 @@ export interface RealmHost extends WebCoreWasmNative {
   dispatchRouted(message: EventMessage): void;
   dispatchExposureRecords(records: ExposureRecord[]): void;
   elementRectAnswered(message: ElementRectResultMessage): void;
-  methodAnswered(message: MethodAnsweredMessage): void;
   installContainer(url: string, bundle: BundleSections): void;
   replaceEntrySheet(styleInfo: Uint8Array): void;
   inspect: CardRequests['inspect'];
@@ -416,12 +413,10 @@ export function createHost(
 
   /** What the main thread has not answered yet, by the number it was asked under. */
   const rectCalls = new Map<number, (rect: ElementRect) => void>();
-  const methodCalls = new Map<number, (answer: MethodAnswer) => void>();
   let nextCall = 1;
 
   /**
-   * A UI method is the engine's, answered in the same call, except those of an
-   * element the main thread runs (a web view, a sound) and
+   * A UI method is the engine's, answered in the same call, except
    * `boundingClientRect`: the main thread reads it from the element it draws, so
    * what the realm changed before the call is flushed first. A node in the
    * document that is not drawn has web-core's empty rectangle, relative to the
@@ -436,13 +431,12 @@ export function createHost(
     method: string,
     params: string,
   ): string | number | Promise<MethodAnswer> {
-    const runsThere = isMainThreadMethod(engine().elementKind(nodeId), method);
-    if (method !== 'boundingClientRect' && !runsThere) {
+    if (method !== 'boundingClientRect') {
       return engine().invokeElementMethod(nodeId, method, params) as
         | string
         | number;
     }
-    if (inDocumentEvent && !runsThere) return engine().laidOutRect(nodeId);
+    if (inDocumentEvent) return engine().laidOutRect(nodeId);
     flushNow();
     const elementId = engine().connectedElementId(nodeId);
     if (elementId === undefined) {
@@ -452,11 +446,6 @@ export function createHost(
     const id = nextCall;
     nextCall += 1;
     return new Promise((resolve) => {
-      if (runsThere) {
-        methodCalls.set(id, resolve);
-        cardHost.post({ type: 'callMethod', id, target, method, params });
-        return;
-      }
       rectCalls.set(id, (rect) => {
         resolve({ code: SUCCESS, data: rect });
       });
@@ -473,17 +462,6 @@ export function createHost(
     if (resolve !== undefined) {
       enter(() => {
         resolve(rect);
-      });
-    }
-  }
-
-  /** The main thread's answer to a UI method it ran, an entry of its own as above. */
-  function methodAnswered({ id, answer }: MethodAnsweredMessage): void {
-    const resolve = methodCalls.get(id);
-    methodCalls.delete(id);
-    if (resolve !== undefined) {
-      enter(() => {
-        resolve(answer);
       });
     }
   }
@@ -760,7 +738,6 @@ export function createHost(
     listenerClosed,
     listenerOpened,
     loadModuleSync,
-    methodAnswered,
     parentNode,
     queryElementIds,
     releaseElement,
