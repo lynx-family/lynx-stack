@@ -285,7 +285,7 @@ class Cursor implements TextCursor {
   }
 
   nextLine(): boolean {
-    this.#at += this.#runsLeft * 5;
+    this.#at += this.#runsLeft * 4;
     if (this.#contents >= 0) this.#contents += this.#runsLeft * 2;
     this.#runsLeft = 0;
     if (this.#linesLeft === 0) return false;

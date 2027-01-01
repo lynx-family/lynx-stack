@@ -12,9 +12,11 @@ import { expect, test } from '@rstest/core';
 
 import {
   Opcode,
+  type TextCursor,
   UiOpDecodeError,
   type UiOpDecodeReason,
   UiOpFlush,
+  type UiOpVisitor,
 } from '../../ts/ops.ts';
 import { ScrollOpcode } from '../../ts/scroll/ops.ts';
 import { dump } from '../support/dump.ts';
@@ -110,6 +112,30 @@ test('the TypeScript encoder agrees with the reader', () => {
     'finish 1',
   ]);
   expect(new UiOpFlush(encoder.finish()).sequence).toBe(1);
+});
+
+test('the next line of a text is found past runs that were not read', () => {
+  const buffer = new Encoder().setText(3, [
+    {
+      baseline: 12,
+      runs: [
+        { x: 1, width: 2, text: 'ab', style: '' },
+        { x: 3, width: 4, text: 'cd', style: '' },
+      ],
+    },
+    { baseline: 30, runs: [{ x: 5, width: 6, text: 'ef', style: '' }] },
+  ]).finish();
+  const second: unknown[] = [];
+  const visitor = {
+    setText(_id: number, text: TextCursor): void {
+      text.nextLine();
+      text.nextLine();
+      second.push(text.baseline, text.runCount, text.nextRun(), text.text);
+    },
+    finish(): void {},
+  } as Partial<UiOpVisitor> as UiOpVisitor;
+  new UiOpFlush(buffer).visit(visitor);
+  expect(second).toStrictEqual([30, 1, true, 'ef']);
 });
 
 test('a set of animations is read whole or refused', () => {
