@@ -266,6 +266,30 @@ export type LynxXMLResource =
   );
 
 /**
+ * UTF-16 source offsets for a script or style resource returned by
+ * {@link parseLynxXMLResources}.
+ *
+ * @public
+ */
+export interface LynxXMLResourceLocation {
+  /** Zero-based UTF-16 offset of the resource's opening `<`. */
+  offset: number;
+  /**
+   * Zero-based UTF-16 offset immediately after the opening tag's `>` (or `/>`
+   * for self-closing tags).
+   */
+  contentStart: number;
+  /**
+   * Zero-based UTF-16 offset of the closing tag's `<`, or `contentStart` for
+   * self-closing tags. `source.slice(contentStart, contentEnd)` is the exact
+   * raw inner text.
+   */
+  contentEnd: number;
+  /** Zero-based UTF-16 offset immediately after the closing `>` (or `/>`). */
+  endOffset: number;
+}
+
+/**
  * A parsed document with ordered script and style resources.
  *
  * @public
@@ -290,6 +314,11 @@ export interface LynxXMLResourceDocument {
   page?: LynxXMLElementNode;
   /** Scripts and styles in declaration order. */
   resources: LynxXMLResource[];
+  /**
+   * Source spans corresponding index-for-index to
+   * {@link LynxXMLResourceDocument.resources}.
+   */
+  resourceLocations: LynxXMLResourceLocation[];
 }
 
 interface PendingElement {
@@ -314,6 +343,7 @@ class LynxXMLParser {
   #rootOpenTagEndOffset = 0;
   #config?: Record<string, unknown>;
   #resources: LynxXMLResource[] = [];
+  #resourceLocations: LynxXMLResourceLocation[] = [];
   #base?: URL;
   #allowResources: boolean;
   #page: LynxXMLElementNode | undefined;
@@ -392,6 +422,7 @@ class LynxXMLParser {
       ...(this.#config && { config: this.#config }),
       ...(this.#page && { page: this.#page }),
       resources: this.#resources,
+      resourceLocations: this.#resourceLocations,
     };
   }
 
@@ -593,6 +624,7 @@ class LynxXMLParser {
       );
     }
     let content = '';
+    let contentEnd = contentStart;
     if (selfClosing) {
       if (!attrs.has('src')) {
         return this.#fail(sectionStart, 'self-closing resource requires src');
@@ -605,6 +637,7 @@ class LynxXMLParser {
         return this.#fail(contentStart, `missing closing tag '${closingTag}'`);
       }
       content = source.slice(contentStart, end);
+      contentEnd = end;
       this.#position = end + closingTag.length;
     }
     const body = trimASCIIWhitespace(content);
@@ -636,6 +669,12 @@ class LynxXMLParser {
         );
       }
     }
+    this.#resourceLocations.push({
+      offset: sectionStart,
+      contentStart,
+      contentEnd,
+      endOffset: this.#position,
+    });
     return true;
   }
 
@@ -1021,7 +1060,8 @@ class LynxXMLParser {
 export function parseLynxXML(source: string): LynxXMLParseResult {
   const parsed = new LynxXMLParser(source, false).parse();
   if (!parsed.success) return parsed;
-  const { resources, page, ...common } = parsed;
+  const { resources, resourceLocations: _resourceLocations, page, ...common } =
+    parsed;
   const content = (kind: LynxXMLResource['kind']) => {
     const resource = resources.find(r => r.kind === kind);
     return resource?.src === undefined ? resource?.content : undefined;

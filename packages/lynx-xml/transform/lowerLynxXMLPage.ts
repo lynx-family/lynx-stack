@@ -120,7 +120,7 @@ function lower(
 ): LowerLynxXMLPageResult {
   const validated = validateLynxXMLPage(page, validateAttribute);
   if (!validated.success) {
-    return validated;
+    return { success: false, message: validated.message };
   }
 
   const bodyLines: string[] = [];

@@ -986,13 +986,21 @@ describe('parseLynxXML', () => {
 
 describe('parseLynxXMLResources', () => {
   it('preserves block order and resolves URLs against the preceding base', () => {
+    const firstScript =
+      '<script src="https://example.org/init.js" thread="main"/>';
+    const inlineStyle = '<style>.card {}</style>';
+    const bgScript =
+      '<script async="false" thread="background" src="../a.js?x=1&amp;y=2"> </script>';
+    const extStyle = '<style src="./a.css" />';
+    const inlineScript =
+      '<script async thread="main">if (a < b) run()</script>';
     const source = `<lynx engine-version="4.2">
-      <script src="https://example.org/init.js" thread="main"/>
-      <style>.card {}</style>
+      ${firstScript}
+      ${inlineStyle}
       <base href="https://cdn.example.org/app/index.xml" />
-      <script async="false" thread="background" src="../a.js?x=1&amp;y=2"> </script>
-      <style src="./a.css" />
-      <script async thread="main">if (a < b) run()</script>
+      ${bgScript}
+      ${extStyle}
+      ${inlineScript}
     </lynx>`;
     const result = parseLynxXMLResources(source);
     expect(result).toEqual({
@@ -1015,7 +1023,69 @@ describe('parseLynxXMLResources', () => {
         },
         { kind: 'main', content: 'if (a < b) run()' },
       ],
+      resourceLocations: [
+        {
+          offset: source.indexOf(firstScript),
+          contentStart: source.indexOf(firstScript) + firstScript.length,
+          contentEnd: source.indexOf(firstScript) + firstScript.length,
+          endOffset: source.indexOf(firstScript) + firstScript.length,
+        },
+        {
+          offset: source.indexOf(inlineStyle),
+          contentStart: source.indexOf('.card {}'),
+          contentEnd: source.indexOf('.card {}') + '.card {}'.length,
+          endOffset: source.indexOf(inlineStyle) + inlineStyle.length,
+        },
+        {
+          offset: source.indexOf(bgScript),
+          contentStart: source.indexOf('> </script>') + 1,
+          contentEnd: source.indexOf('</script>', source.indexOf(bgScript)),
+          endOffset: source.indexOf(bgScript) + bgScript.length,
+        },
+        {
+          offset: source.indexOf(extStyle),
+          contentStart: source.indexOf(extStyle) + extStyle.length,
+          contentEnd: source.indexOf(extStyle) + extStyle.length,
+          endOffset: source.indexOf(extStyle) + extStyle.length,
+        },
+        {
+          offset: source.indexOf(inlineScript),
+          contentStart: source.indexOf('if (a < b) run()'),
+          contentEnd: source.indexOf('if (a < b) run()')
+            + 'if (a < b) run()'.length,
+          endOffset: source.indexOf(inlineScript) + inlineScript.length,
+        },
+      ],
     });
+  });
+
+  it('reports UTF-16 resourceLocations across BOM, comments, CRLF, and repeated blocks', () => {
+    const style1 = '<style>.a { content: "🎉"; }</style>';
+    const ext =
+      '<script thread="main" src="https://example.org/rt.js"></script>';
+    const main1 = '<script thread="main">\r\nconst x = "🚀";\r\n</script>';
+    const main2 = '<script thread="main">run(x);</script>';
+    const source =
+      `\uFEFF<!-- lead 🎉 -->\r\n<!doctype lynx>\r\n<lynx engine-version="4.2">\r\n`
+      + `${style1}\r\n<!-- mid -->\r\n${ext}\r\n${main1}\r\n${main2}\r\n</lynx>`;
+    const parsed = parseLynxXMLResources(source);
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) return;
+
+    expect(parsed.resourceLocations).toHaveLength(parsed.resources.length);
+    const expectedBlocks = [style1, ext, main1, main2];
+    for (let i = 0; i < expectedBlocks.length; i++) {
+      const loc = parsed.resourceLocations[i]!;
+      const resource = parsed.resources[i]!;
+      expect(source.slice(loc.offset, loc.endOffset)).toBe(expectedBlocks[i]);
+      if (resource.src === undefined) {
+        expect(source.slice(loc.contentStart, loc.contentEnd)).toBe(
+          resource.content,
+        );
+      } else {
+        expect(source.slice(loc.contentStart, loc.contentEnd)).toBe('');
+      }
+    }
   });
 
   it.each([
@@ -1110,6 +1180,7 @@ describe('parseLynxXMLResources', () => {
     const selfClosingParsed = expectSuccess(
       parseLynxXML(selfClosingPageSource),
     );
+    expect('resourceLocations' in selfClosingParsed).toBe(false);
     expect(
       selfClosingPageSource.slice(
         selfClosingParsed.page!.offset,
