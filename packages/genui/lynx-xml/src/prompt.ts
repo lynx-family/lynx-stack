@@ -45,7 +45,7 @@ const DEFAULT_OUTPUT_INSTRUCTION =
 
 const PAGE_INSTRUCTIONS = `Declarative page requirements:
 - Write exactly one <page class="..."> directly inside <lynx>. Put the initial UI inside <page>. Place <style> before <page> when styles are present, and put <script thread="main"> after <page>. A purely static page can omit the script.
-- Use well-formed XML with literal attributes and escaped entities. Wrap visible text in <text>. Avoid list, x-list, interpolation, directives and inline event attributes. Give unique ids only to elements referenced by scripts.
+- Use well-formed XML with literal attributes and escaped entities. Wrap visible text in <text>. Avoid list, x-list, interpolation, directives and inline event attributes. Use <x-input>/<x-textarea> instead of deprecated <input>/<textarea>. For multi-line truncation use <text text-maxline="N"> (never CSS lines or -webkit-line-clamp). Keep CSS properties (such as visibility, display, opacity) in CSS classes or style="...", never as XML attributes. Give unique ids only to elements referenced by scripts.
 - The runtime creates the tree before your render callback. Inside that callback read const page = __GetPageElement() and query nodes with __QuerySelector(page, "#count", {}). Keep references for later updates. Never recreate the page or its initial children. For new nodes use const pageId = __GetElementUniqueID(page).`;
 
 const GENUI_SOURCE_BLOCK_POLICY = `## GenUI Source Block Policy
@@ -137,6 +137,13 @@ function buildBasePrompt(
   handlers in at most one <script thread="main"> block. Use only APIs available
   on the main thread.`,
     `- Set the <lynx> root's engine-version to "${engineVersion}".`,
+    `- Visual icons, illustrations, and vector progress rings: actively use Lynx's
+  built-in <svg> leaf element instead of single-character boxes or plain text
+  placeholders. Never nest <path>/<circle> children under <svg>; set explicit
+  CSS width and height and assign the SVG XML string in <script thread="main">
+  via __SetAttribute(el, "content", '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">...</svg>')
+  on a declared <svg id="..." class="..." /> or __CreateElement("svg", pageId)
+  node.`,
     `- Add a config='{...}' JSON attribute to the <lynx> root only when the user or
   consuming integration defines PageConfig keys. Never invent root attributes or
   configuration.`,
@@ -206,8 +213,10 @@ function buildAdaptationContract(
       : `- Scroll-view class: display: flex, flex-direction: column,
   width: 100%, and a definite height such as 100vh.`,
     `- Scroll content: direct sections or one growing wrapper without 100vh; no nested
-  vertical scroll views. Fixed bars are direct Page children beside the scroll view.
-  Reserve their full size plus host-supplied safe-area insets once in scrolling content.`,
+  vertical scroll views. Fixed bars are direct Page children beside the scroll view
+  and must use position: fixed (for example bottom: 0; left: 0; right: 0;) so a
+  100vh scroll view does not push them off-screen. Reserve their full size plus
+  host-supplied safe-area insets once in scrolling content.`,
     `- calc() is for lengths only. No min()/max()/clamp(), physical units, vmin or vmax.
   Prevent fixed-size shrinking with ${
       enableStylePreset ? 'preset shrink-0' : 'flex-shrink: 0'
