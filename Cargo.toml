@@ -21,7 +21,7 @@ members = [
 app_units = "0.7.8"
 convert_case = "0.11.0"
 cssparser = "0.38"
-dashmap = "5.5.3"
+dashmap = "6.2.1"
 divan = { version = "6", package = "codspeed-divan-compat" }
 euclid = "0.22"
 hex = "0.4.3"
@@ -53,7 +53,7 @@ sha-1 = "0.10.1"
 sha2 = "0.11.0"
 siphasher = "1.0"
 slab = "0.4"
-smallvec = { version = "1", features = ["const_new", "union"] }
+smallvec = { version = "2.0.0", features = ["const_new", "union"] }
 # Pinned exactly: the git source in `[patch.crates-io]` replaces exactly this
 # version. `package` makes the key the crate's name in Rust; the library is
 # named `style`.
@@ -61,7 +61,7 @@ stylo = { version = "=0.25.0", package = "stylo", features = ["lynx"] }
 stylo_atoms = "=0.25.0"
 stylo_dom = "=0.25.0"
 stylo_traits = { version = "=0.25.0", package = "stylo_traits" }
-sugar_path = "1.2.1"
+sugar_path = "3.0.0"
 swc_core = "77.1.2"
 swc_sourcemap = "10.0.2"
 thiserror = "2.0.19"
