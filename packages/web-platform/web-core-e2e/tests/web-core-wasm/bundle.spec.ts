@@ -3,8 +3,9 @@
 // LICENSE file in the root directory of this source tree.
 //
 // Bundles through the browser's own Workers and network: what a view makes of a
-// load that works and of one that fails, and that the style sheet of a bundle a
-// card loads applies to the whole page, once. The sections of a load and its
+// load that works and of one that fails, what is left of a view's bundle when it is
+// removed, and that the style sheet of a bundle a card loads applies to the whole
+// page, once. The sections of a load and its
 // errors are tested in Node (`tests/runtime/resource-loader.test.ts` of
 // `web-core-wasm`).
 
@@ -113,6 +114,29 @@ base(
     ).toBe(1);
   },
 );
+
+test('the URLs of the scripts of a view are revoked once it is removed', async ({ engine, page }) => {
+  await page.goto('/');
+  const view = await addView(page, 'view', CARD, STYLE);
+  await expect(view.locator('#apart')).toBeAttached();
+  const [start] = await engine.sent(view, 'start');
+  const urls = Object.values(start!['manifest'] as Record<string, string>);
+  /** Whether each URL has a script of ReactLynx, or nothing. */
+  const scripts = () =>
+    page.evaluate((urls) =>
+      Promise.all(
+        urls.map((url) =>
+          fetch(url).then(
+            async (response) =>
+              (await response.text()).includes('__runtime_configs__'),
+            () => undefined,
+          )
+        ),
+      ), urls);
+  expect(await scripts()).toContain(true);
+  await engine.end();
+  await expect.poll(scripts).toEqual(urls.map(() => undefined));
+});
 
 const RED = 'rgb(255, 0, 0)';
 const GREEN = 'rgb(0, 128, 0)';
