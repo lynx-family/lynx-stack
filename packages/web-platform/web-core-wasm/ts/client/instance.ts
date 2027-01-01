@@ -114,3 +114,22 @@ export function lynxViewInstanceFactory(): Promise<LynxViewInstanceFactory> {
     waiting.push(resolve);
   });
 }
+
+/** web-core's `error` event, which a view's shadow root dispatches. */
+export function createErrorEvent(
+  error: unknown,
+  release: string | undefined,
+  fileName: string,
+): CustomEvent {
+  return new CustomEvent('error', {
+    detail: {
+      sourceMap: { offset: { line: 2, col: 0 } },
+      error,
+      release,
+      fileName,
+    },
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+  });
+}

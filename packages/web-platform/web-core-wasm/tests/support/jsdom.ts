@@ -18,6 +18,7 @@ export const page = window;
 Object.assign(globalThis, {
   document: window.document,
   customElements: window.customElements,
+  CustomEvent: window.CustomEvent,
   HTMLElement: window.HTMLElement,
   HTMLInputElement: window.HTMLInputElement,
   Image: window['Image'],

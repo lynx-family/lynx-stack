@@ -456,3 +456,45 @@ test('native module calls made before there is a handler are answered by it', as
     view.onNativeModulesCall('m3', { a: 3 }, 'X'),
   ]).toEqual(['m1:Mod:1', 'm2:Mod:2', 'm3:X:3']);
 });
+
+test('a url set and cleared in one task leaves the view able to render', async () => {
+  const view = createView();
+  document.body.append(view);
+  view.url = 'cleared.web.bundle';
+  view.url = undefined as never;
+  await settle();
+  expect(takeLog()).toEqual([]);
+  view.url = 'again.web.bundle';
+  await settle();
+  expect(takeLog()).toEqual([['create', 'again.web.bundle']]);
+});
+
+test('a factory that throws fires one error event and leaves the view able to render', async () => {
+  const view = createView();
+  const details: unknown[] = [];
+  view.addEventListener('error', (event) => {
+    details.push((event as CustomEvent).detail);
+  });
+  document.body.append(view);
+  const thrown = new TypeError('no instance');
+  setLynxViewInstanceFactory(() => {
+    throw thrown;
+  });
+  try {
+    view.url = 'failing.web.bundle';
+    await settle();
+  } finally {
+    setLynxViewInstanceFactory(factory);
+  }
+  expect(details).toEqual([{
+    sourceMap: { offset: { line: 2, col: 0 } },
+    error: thrown,
+    release: '',
+    fileName: '',
+  }]);
+  expect((details[0] as { error: unknown }).error).toBe(thrown);
+  view.url = 'after.web.bundle';
+  await settle();
+  expect(takeLog()).toEqual([['create', 'after.web.bundle']]);
+  expect(details).toHaveLength(1);
+});

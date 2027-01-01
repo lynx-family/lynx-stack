@@ -20,9 +20,14 @@
 // differences that follow from an engine that lays the page out itself are
 // listed in `docs/lynx-view-compat.md`.
 
+import { messageOf } from '../shared/describe.js';
 import type { InspectedCard, InspectorHook } from '../shared/inspected-card.js';
 import { lynxViewTag } from '../shared/lynx-view-tag.js';
-import { lynxViewInstanceFactory, type LynxViewInstance } from './instance.js';
+import {
+  createErrorEvent,
+  lynxViewInstanceFactory,
+  type LynxViewInstance,
+} from './instance.js';
 import type {
   BrowserConfig,
   Cloneable,
@@ -730,16 +735,16 @@ export class LynxViewElement extends HTMLElement {
         await this.#disposeInstance();
       }
       queueMicrotask(async () => {
-        if (!this.#connected) {
+        if (!this.#connected || !this.#url) {
           this.#rendering = false;
           return;
         }
-        if (this.#url) {
-          if (this.injectStyleRules && this.injectStyleRules.length > 0) {
-            console.warn(
-              `[${lynxViewTag}] this runtime does not apply injectStyleRules`,
-            );
-          }
+        if (this.injectStyleRules && this.injectStyleRules.length > 0) {
+          console.warn(
+            `[${lynxViewTag}] this runtime does not apply injectStyleRules`,
+          );
+        }
+        try {
           const factory = await lynxViewInstanceFactory();
           if (!this.#connected) {
             this.#rendering = false;
@@ -777,6 +782,15 @@ export class LynxViewElement extends HTMLElement {
           }
           this.#instance = instance;
           this.#rendering = false;
+        } catch (error) {
+          this.#rendering = false;
+          this.shadowRoot!.dispatchEvent(
+            createErrorEvent(
+              error instanceof Error ? error : new Error(messageOf(error)),
+              '',
+              '',
+            ),
+          );
         }
       });
     }

@@ -47,9 +47,10 @@ import { ENGINE_ROOT_ATTRIBUTE, engineLayoutSheet } from '../engine-layout.js';
 import { UiOpApplier, type UiOpFlushInfo } from '../applier.js';
 import { lynxViewDocumentSheet } from '../client/document-style.js';
 import type { LynxViewElement } from '../client/lynx-view.js';
-import type {
-  LynxViewInstance,
-  LynxViewInstanceInit,
+import {
+  createErrorEvent,
+  type LynxViewInstance,
+  type LynxViewInstanceInit,
 } from '../client/instance.js';
 import type {
   BrowserConfig,
@@ -190,6 +191,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
   >();
 
   constructor(init: LynxViewInstanceInit) {
+    const cardUrl = new URL(init.url, document.baseURI).href;
     this.#host = init.host;
     this.#shadowRoot = init.shadowRoot;
     const sheets = this.#shadowRoot.adoptedStyleSheets;
@@ -327,7 +329,6 @@ export class EngineLynxViewInstance implements LynxViewInstance {
         this.#fail(error);
       },
     );
-    const cardUrl = new URL(init.url, document.baseURI).href;
     this.#answerRequest = pageRequests({
       element: this.#host,
       cardUrl,
@@ -562,17 +563,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     fileName: string,
   ): void {
     this.#shadowRoot.dispatchEvent(
-      new CustomEvent('error', {
-        detail: {
-          sourceMap: { offset: { line: 2, col: 0 } },
-          error,
-          release,
-          fileName,
-        },
-        bubbles: true,
-        cancelable: true,
-        composed: true,
-      }),
+      createErrorEvent(error, release, fileName),
     );
   }
 
