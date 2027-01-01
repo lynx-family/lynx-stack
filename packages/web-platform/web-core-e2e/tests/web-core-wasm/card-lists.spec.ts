@@ -68,6 +68,27 @@ test('a cell is built near the window, and what is shown stays as cells change s
   await card.expectOffset('#list', 0, 0);
 });
 
+test('the cells after one that a tap removes move to its place', async ({ card }) => {
+  await card.show('web-core-wasm-list');
+  await expect(card.element('#cell-2')).toBeAttached();
+  await card.element('#cell-2').click();
+  await expect(card.view.locator('#cell-1')).toHaveCount(0);
+  await expect.poll(async () => (await listRows(card, '#list')).length)
+    .toBe(99);
+  await expect.poll(() => boxes(card, '#list', [0, 1, 2])).toEqual([
+    [0, 0, 400, 60],
+    [0, 70, 190, 60],
+    [210, 70, 190, 60],
+  ]);
+  const place = async (id: string) => {
+    const list = (await card.element('#list').boundingBox())!;
+    const { x, y } = (await card.element(id).boundingBox())!;
+    return [x - list.x, y - list.y];
+  };
+  expect([await place('#cell-2'), await place('#cell-3')])
+    .toEqual([[0, 70], [210, 70]]);
+});
+
 test('a waterfall puts each cell in the shorter column', async ({ card }) => {
   await card.show('basic-element-list-waterfall');
   await expect.poll(async () => (await listRows(card, '.list')).length)
@@ -108,6 +129,47 @@ test('a cell that was far away has the same elements, with their text and offset
   await expect(input(card, '#typed')).toHaveValue('typed');
   await card.expectOffset('#inner', 0, 70);
   await expect(card.element('#label-0')).toHaveText('label 0');
+});
+
+test('a text that changes while its cell is skipped is new once the cell is near', async ({ card }) => {
+  await card.show('web-core-wasm-skipped');
+  const label = card.element('#label-0');
+  await expect(label).toHaveText('label 0');
+  await card.scroll('#list', { top: 3000 });
+  await card.expectDrawn('#cell-0', false);
+  await card.element('#rename').click();
+  // The engine has the new text, and keeps its layout for later.
+  await expect.poll(() =>
+    card.run(
+      `__GetAttributeByName(__FirstElement(__QuerySelector(__GetPageElement(), '#label-0', {})), 'text')`,
+    )
+  ).toBe('renamed');
+  await expect(label).toHaveText('label 0');
+  await card.scroll('#list', { top: 0 });
+  await card.expectDrawn('#cell-0');
+  await expect(label).toHaveText('renamed');
+});
+
+test('a box that hides its contents draws none of them, and has them back as they were', async ({ card }) => {
+  await card.show('web-core-wasm-skipped');
+  await input(card, '#boxed').fill('boxed');
+  await expect(card.element('#boxed')).toBeVisible();
+  const atMiddle = () =>
+    card.element('#box').evaluate((element) => {
+      const { left, top } = element.getBoundingClientRect();
+      // The field is at the top left corner of the box.
+      return (element.getRootNode() as ShadowRoot)
+        .elementFromPoint(left + 50, top + 10)!.closest('[id]')!.id;
+    });
+  expect(await atMiddle()).toBe('boxed');
+  await card.element('#toggle').click();
+  await card.expectDrawn('#boxed', false);
+  expect(await atMiddle()).toBe('box');
+  await expect(card.element('#box')).toHaveCSS('height', '40px');
+  await card.element('#toggle').click();
+  await card.expectDrawn('#boxed');
+  expect(await atMiddle()).toBe('boxed');
+  await expect(input(card, '#boxed')).toHaveValue('boxed');
 });
 
 test('the contents of an `auto` box are there once it is near, and stay', async ({ card }) => {

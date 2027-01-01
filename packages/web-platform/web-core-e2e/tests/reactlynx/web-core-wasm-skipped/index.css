@@ -2,6 +2,14 @@
   width: 200px;
   height: 40px;
 }
+.hidden {
+  content-visibility: hidden;
+}
+.button {
+  width: 100px;
+  height: 30px;
+  background-color: rgb(0, 0, 255);
+}
 .field {
   width: 100px;
   height: 20px;
