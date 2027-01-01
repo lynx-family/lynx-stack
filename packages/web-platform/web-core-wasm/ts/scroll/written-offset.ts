@@ -38,7 +38,7 @@ export function writtenOffset(
 
 let kept: boolean | undefined;
 
-/** Whether this browser keeps the fraction of an offset, tried once in the page of `container`. */
+/** Whether this browser keeps the fraction of an offset, tried in `container` until a try has a box, and `false` before that. */
 export function keepsFractions(container: ParentNode): boolean {
   if (kept !== undefined) return kept;
   const scroller = document.createElement('div');
@@ -48,8 +48,10 @@ export function keepsFractions(container: ParentNode): boolean {
   content.style.cssText = 'position:absolute;top:0;width:1px;height:99px';
   scroller.append(content);
   container.append(scroller);
-  scroller.scrollTo({ left: 0, top: 0.5, behavior: 'instant' });
-  kept = !Number.isInteger(scroller.scrollTop);
+  if (scroller.offsetHeight !== 0) {
+    scroller.scrollTo({ left: 0, top: 0.5, behavior: 'instant' });
+    kept = !Number.isInteger(scroller.scrollTop);
+  }
   scroller.remove();
-  return kept;
+  return kept ?? false;
 }
