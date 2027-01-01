@@ -793,11 +793,11 @@ document sends nothing.
 
 The attributes that drive them are `SetParameter`, in the order the card wrote
 them: `src` and `html` of a web view; `src`, `headers`, `loop`, `interval` and
-`pause-on-hide` of a sound.
-
-The page does not run the two elements yet. The applier makes the `<iframe>` and
-the `<audio>`, and the page does not act on their parameters and sends no events of
-them. The engine answers their own UI methods with code 3, an unknown method.
+`pause-on-hide` of a sound. `ts/runtime/media-elements.ts` acts on them. Their
+events are `event` messages with facts of kind `cloned`, sent only while the
+engine listens for the name. Their UI methods
+(`ts/runtime/main-thread-methods.ts`) are a `callMethod` message, answered by
+`methodAnswered`.
 
 ## Text
 
@@ -987,7 +987,8 @@ background and border are not drawn.
 - Create and Destroy report the node to the applier's `onElement`, Create
   with its kind, and SetAttribute and RemoveAttribute the node and the
   attribute to its `onAttribute`: exposure (`ts/runtime/exposure-services.ts`)
-  follows a node through them. SetParameter is reported to `onParameter`, for the
+  and the web views and sounds (`ts/runtime/media-elements.ts`) follow a node
+  through them. SetParameter is reported to `onParameter`, for those and for the
   text fields' controls (`ts/runtime/text-fields.ts`), and the picture ops
   to `pictures` (`ts/runtime/picture-loader.ts`).
 - SetText draws each line as one element in the text's layer: the run itself

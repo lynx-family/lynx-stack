@@ -11,15 +11,12 @@
 //
 // - `background thread`: the test needs the card's background script, which is
 //   not run yet. It is skipped.
-// - `audio and web view`: the test needs an `x-audio-tt` or an `x-webview`, which
-//   this runtime does not run yet. It is skipped.
 // - `not ruled`: this runtime differs from web-core, and it is not decided which
 //   of the two is right. The second string says what differs. It is skipped.
 
 export interface Pending {
   reason:
     | 'background thread'
-    | 'audio and web view'
     | 'not ruled';
   observed?: string;
 }
@@ -208,35 +205,12 @@ const BACKGROUND_THREAD: readonly string[] = [
   'reactlynx.spec.ts › reactlynx3 tests › external-bundle › external-empty-first-screen',
 ];
 
-const AUDIO_AND_WEB_VIEW: readonly string[] = [
-  'web-core-wasm/audio.spec.ts › a disposed player tells nothing',
-  'web-core-wasm/audio.spec.ts › a file that is no sound is an error of the player, and nothing is told after it',
-  'web-core-wasm/audio.spec.ts › a hidden page pauses the sound where pause-on-hide says so',
-  'web-core-wasm/audio.spec.ts › a loop does not finish until it is no loop any more',
-  'web-core-wasm/audio.spec.ts › a sound is downloaded once it is played, and its states are told to the end',
-  'web-core-wasm/audio.spec.ts › a source changed while the old one downloads is the only one played',
-  'web-core-wasm/audio.spec.ts › pause, resume and stop while a sound plays',
-  'web-core-wasm/audio.spec.ts › playerInfo throws while nothing is buffered, as web-elements does',
-  'web-core-wasm/audio.spec.ts › prepare downloads and does not play, and play uses its file',
-  'web-core-wasm/audio.spec.ts › seek, mute and setVolume while a sound plays',
-  'web-core-wasm/audio.spec.ts › timeupdate comes at the interval of the card while the sound plays',
-  'web-core-wasm/web-view.spec.ts › a frame that was given no page tells no load',
-  'web-core-wasm/web-view.spec.ts › html is shown in place of src, and the text false is no html',
-  'web-core-wasm/web-view.spec.ts › only a message of the frame is told, until the web view is disposed of',
-  'web-core-wasm/web-view.spec.ts › reload asks for the page again',
-  'web-core-wasm/web-view.spec.ts › the browser has a border and a clip for an <iframe>, and the sheet of a view states its own',
-  'web-core-wasm/web-view.spec.ts › the load and the message of the page are told under both names',
-];
-
 const NOT_RULED: readonly (readonly [key: string, observed: string])[] = [];
 
 /** Every entry as it is listed, so that a key listed twice is here twice. */
 export const PENDING_ENTRIES: readonly (readonly [string, Pending])[] = [
   ...BACKGROUND_THREAD.map((key) =>
     [key, { reason: 'background thread' }] as const
-  ),
-  ...AUDIO_AND_WEB_VIEW.map((key) =>
-    [key, { reason: 'audio and web view' }] as const
   ),
   ...NOT_RULED.map(([key, observed]) =>
     [key, { reason: 'not ruled', observed }] as const

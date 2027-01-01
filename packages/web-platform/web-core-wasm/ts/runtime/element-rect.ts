@@ -9,7 +9,8 @@
 // rectangle is the element's DOM rectangle relative to the `LynxViewElement`,
 // transforms and the browser's own scrolling included, as web-core's
 // `createInvokeUIMethod.ts` answers it. The others are the engine's
-// (`invokeElementMethod`).
+// (`invokeElementMethod`); a web view and a sound have methods of their own
+// (`media-elements.ts`).
 
 import type { ElementRect } from './protocol.js';
 
