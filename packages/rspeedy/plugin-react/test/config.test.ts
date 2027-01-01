@@ -1961,13 +1961,14 @@ describe('Config', () => {
   })
 
   describe('Bundle Splitting', () => {
-    test('default', async () => {
+    const defaults = [{}, { engineVersion: '3.6' }]
+    test.each(defaults)('default for %j', async options => {
       const { pluginReactLynx } = await import('../src/pluginReactLynx.js')
 
       const rsbuild = await createRspeedy({
         rspeedyConfig: {
           plugins: [
-            pluginReactLynx(),
+            pluginReactLynx(options),
             pluginStubRspeedyAPI(),
           ],
         },
@@ -2113,6 +2114,91 @@ describe('Config', () => {
       expect(chunks(createChunk(['lazy-main-thread']))).toBe(true)
       expect(chunks(createChunk(['main']))).toBe(true)
       expect(chunks(createChunk(['main__main-thread', 'main']))).toBe(true)
+    })
+
+    test.each([
+      { options: { targetSdkVersion: '3.6' }, both: true },
+      { options: { engineVersion: '3.10' }, both: true },
+      {
+        options: { engineVersion: '3.5.9', targetSdkVersion: '3.6' },
+        both: false,
+      },
+      {
+        options: { engineVersion: '3.9', experimental_isLazyBundle: true },
+        both: false,
+      },
+    ])(
+      'gates main-thread splitting for $options',
+      async ({ options, both }) => {
+        const { pluginReactLynx } = await import('../src/pluginReactLynx.js')
+        const rsbuild = await createRspeedy({
+          rspeedyConfig: {
+            plugins: [pluginReactLynx(options), pluginStubRspeedyAPI()],
+            splitChunks: { chunks: 'all' },
+            environments: { 'lynx-app': {}, web: {} },
+          },
+        })
+        const [config, web] = await rsbuild.initConfigs()
+        const split = config?.optimization?.splitChunks
+        if (!split) expect.fail('expected splitting to be enabled')
+        expect(split.chunks).toEqual(both ? 'all' : expect.any(Function))
+        expect(web?.optimization?.splitChunks).toHaveProperty(
+          'chunks',
+          expect.any(Function),
+        )
+      },
+    )
+
+    test('keeps named split groups separate for each thread', async () => {
+      const { pluginReactLynx } = await import('../src/pluginReactLynx.js')
+      const rsbuild = await createRspeedy({
+        rspeedyConfig: {
+          plugins: [
+            pluginReactLynx({ engineVersion: '3.6' }),
+            pluginStubRspeedyAPI(),
+          ],
+          splitChunks: {
+            chunks: 'async',
+            name: 'main',
+            cacheGroups: {
+              shared: { name: (_module, _chunks, key) => key },
+              unnamed: { name: false },
+              defaultVendors: false,
+            },
+          },
+          tools: {
+            rspack: {
+              optimization: {
+                splitChunks: { cacheGroups: { vendors: { name: 'vendor' } } },
+              },
+            },
+          },
+        },
+      })
+      const [config] = await rsbuild.initConfigs()
+      const split = config?.optimization?.splitChunks
+      if (!split) expect.fail('expected splitting to be enabled')
+      expect(split.chunks).toBe('async')
+      expect(split.cacheGroups?.['defaultVendors']).toBe(false)
+      expect(split.cacheGroups?.['unnamed']).toEqual({ name: false })
+
+      for (
+        const [group, name] of [
+          [split, 'main'],
+          [split.cacheGroups?.['shared'], 'shared'],
+          [split.cacheGroups?.['vendors'], 'vendor'],
+        ] as const
+      ) {
+        if (!group || typeof group.name !== 'function') {
+          expect.fail('expected a per-thread name function')
+        }
+        const background = { layer: LAYERS.BACKGROUND } as Rspack.Module
+        const mainThread = { layer: LAYERS.MAIN_THREAD } as Rspack.Module
+        expect(group.name(background, [], 'shared')).toBe(name)
+        expect(group.name(mainThread, [], 'shared')).toBe(
+          `${name}__main-thread`,
+        )
+      }
     })
 
     test('splitChunks.preset: "default"', async () => {

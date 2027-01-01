@@ -125,6 +125,21 @@ describe('prepareLazyBundleMTS handler', () => {
     expect(processEvalResult).toHaveBeenCalledTimes(1);
   });
 
+  test('retries preparation when a shared dependency fails to install', () => {
+    thenMock.mockImplementation((cb) => cb({ code: 0, url: 'u' }));
+    processEvalResult.mockImplementationOnce(() => {
+      throw new Error('common chunk timeout');
+    });
+    loadStyleSheet.mockReturnValue(null);
+
+    expect(() => invoke('foo')).toThrow('common chunk timeout');
+    invoke('foo');
+    invoke('foo');
+
+    expect(processEvalResult).toHaveBeenCalledTimes(2);
+    expect(loadStyleSheet).toHaveBeenCalledTimes(1);
+  });
+
   test('cache: different urls are not deduped', () => {
     thenMock.mockImplementation((cb) => cb({ code: 0, url: 'u' }));
     loadStyleSheet.mockReturnValue(null);

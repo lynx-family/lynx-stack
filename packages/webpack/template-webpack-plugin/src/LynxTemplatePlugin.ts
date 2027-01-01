@@ -24,6 +24,11 @@ import type * as CSS from '@lynx-js/css-serializer';
 import { cssChunksToMap } from '@lynx-js/css-serializer';
 import { RuntimeGlobals } from '@lynx-js/webpack-runtime-globals';
 
+import {
+  collectCommonChunks,
+  isCommonChunk,
+  supportsCommonChunks,
+} from './CommonChunks.js';
 import { LazyBundleGraph } from './LazyBundleGraph.js';
 import { createLynxAsyncChunksRuntimeModule } from './LynxAsyncChunksRuntimeModule.js';
 
@@ -696,6 +701,7 @@ const LAZY_BUNDLE_SECTION_NAMING: CustomSectionNaming = {
 };
 
 const lazyBundleGraphs = new WeakMap<Compilation, LazyBundleGraph>();
+const commonChunkCompilations = new WeakSet<Compilation>();
 
 function getAsyncChunkLayout(
   compilation: Compilation,
@@ -721,6 +727,7 @@ function getLazyBundleGraph(compilation: Compilation): LazyBundleGraph {
     graph = new LazyBundleGraph(
       compilation,
       name => hooks.asyncChunkName.call(name),
+      commonChunkCompilations.has(compilation),
     );
     lazyBundleGraphs.set(compilation, graph);
   }
@@ -835,6 +842,9 @@ class LynxTemplatePluginImpl {
     });
 
     compiler.hooks.thisCompilation.tap(this.name, (compilation) => {
+      if (this.#supportsCommonChunks(compiler)) {
+        commonChunkCompilations.add(compilation);
+      }
       const templateQueue = LynxTemplatePluginImpl.#templateQueue(
         compilation,
         compiler,
@@ -875,6 +885,31 @@ class LynxTemplatePluginImpl {
           return;
         }
         onceForChunkSet.add(chunk);
+
+        // Rspack only keeps custom requirements within the JS
+        // runtimeRequirementInTree pass. The native bridge drops them from
+        // additionalTreeRuntimeRequirements before plugin runtimes see them.
+        if (
+          this.#supportsCommonChunks(compiler) && chunk.name
+          && this.#filterEntryChunks(
+              [chunk.name],
+              options.chunks,
+              options.excludeChunks,
+            ).length > 0
+        ) {
+          const graph = getLazyBundleGraph(compilation);
+          if (
+            chunk.getAllReferencedChunks().some(dep =>
+              isCommonChunk(chunk, dep, graph)
+              && compilation.chunkGraph.getChunkModulesIterableBySourceType(
+                  dep,
+                  'javascript',
+                ).length > 0
+            )
+          ) {
+            set.add(RuntimeGlobals.lynxCommonChunks);
+          }
+        }
 
         // TODO: only add `getFullHash` when using fullhash
         set.add(compiler.webpack.RuntimeGlobals.getFullHash);
@@ -962,8 +997,14 @@ class LynxTemplatePluginImpl {
     return queue;
   }
 
+  #supportsCommonChunks(compiler: Compiler) {
+    return !this.#options.experimental_isLazyBundle
+      && !this.#options.customSectionNaming
+      && supportsCommonChunks(compiler, this.#options.targetSdkVersion);
+  }
+
   async #generateTemplate(
-    _compiler: Compiler,
+    compiler: Compiler,
     compilation: Compilation,
     filenameTemplate: string,
   ) {
@@ -980,6 +1021,53 @@ class LynxTemplatePluginImpl {
       filteredEntryNames,
     );
 
+    let commonAssets: ReturnType<typeof collectCommonChunks> | undefined;
+    if (this.#supportsCommonChunks(compiler)) {
+      const common = collectCommonChunks(
+        compilation,
+        filteredEntryNames.map(name =>
+          compilation.entrypoints.get(name)!.getRuntimeChunk()!
+        ),
+        getLazyBundleGraph(compilation),
+        this.#enableSectionBytecode(compiler),
+      );
+      commonAssets = common;
+      // Keep the actual entry as the lepus root, regardless of Rspack's
+      // dependency order. Shared CSS still belongs to each consuming template.
+      for (const thread of ['mainThread', 'backgroundThread'] as const) {
+        assetsInfoByGroups[thread] = assetsInfoByGroups[thread].filter(asset =>
+          !common.assets.has(asset.name)
+        );
+      }
+      const emitted = LynxTemplatePluginImpl.#getEncodedTemplates(compilation);
+      await Promise.all(
+        common.external.map(
+          async ({ section, path: filename, asset, mainThread }) => {
+            if (emitted.has(filename)) return;
+            emitted.add(filename);
+            await this.#encodeByAssetsInformation(
+              compilation,
+              {
+                mainThread: mainThread ? [asset] : [],
+                backgroundThread: mainThread ? [] : [asset],
+                css: [],
+              },
+              [],
+              filename,
+              path.join(
+                path.dirname(this.#options.intermediate),
+                'common',
+                filename,
+              ),
+              true,
+              undefined,
+              section,
+            );
+          },
+        ),
+      );
+    }
+
     await this.#encodeByAssetsInformation(
       compilation,
       assetsInfoByGroups,
@@ -992,6 +1080,7 @@ class LynxTemplatePluginImpl {
       filenameTemplate,
       this.#options.intermediate,
       /** isAsync */ this.#options.experimental_isLazyBundle,
+      commonAssets,
     );
   }
 
@@ -1003,6 +1092,18 @@ class LynxTemplatePluginImpl {
   }
 
   static #encodedTemplate = new WeakMap<Compilation, Set<string>>();
+
+  static #getEncodedTemplates(compilation: Compilation) {
+    let encoded = this.#encodedTemplate.get(compilation);
+    if (!encoded) this.#encodedTemplate.set(compilation, encoded = new Set());
+    return encoded;
+  }
+
+  #enableSectionBytecode(compiler: Compiler) {
+    return this.#options.enableSectionBytecode
+      ?? (process.env['NODE_ENV'] !== 'development'
+        && compiler.options.mode !== 'development' && !isDebug());
+  }
 
   async #generateAsyncTemplate(compilation: Compilation) {
     const graph = getLazyBundleGraph(compilation);
@@ -1021,13 +1122,9 @@ class LynxTemplatePluginImpl {
     }
 
     // We cache the encoded template so that it will not be encoded twice
-    if (!LynxTemplatePluginImpl.#encodedTemplate.has(compilation)) {
-      LynxTemplatePluginImpl.#encodedTemplate.set(compilation, new Set());
-    }
-
-    const encodedTemplate = LynxTemplatePluginImpl.#encodedTemplate.get(
+    const encodedTemplate = LynxTemplatePluginImpl.#getEncodedTemplates(
       compilation,
-    )!;
+    );
 
     await Promise.all(
       [...graph.bundles].map(
@@ -1085,6 +1182,8 @@ class LynxTemplatePluginImpl {
     filenameTemplate: string,
     intermediate: string,
     isAsync: boolean,
+    commonAssets?: ReturnType<typeof collectCommonChunks>,
+    commonSectionName?: string,
   ): Promise<void> {
     const compiler = compilation.compiler;
 
@@ -1189,16 +1288,22 @@ class LynxTemplatePluginImpl {
           return [asset.name, asset.source.source().toString()];
         }),
       ),
-      customSections: {},
+      customSections: commonAssets?.sections ?? {},
     };
     const hooks = LynxTemplatePlugin.getLynxTemplatePluginHooks(
       compilation,
     );
 
-    const isFetchBundleLazy = isAsync
+    const isFetchBundleLazy = isAsync && !commonSectionName
       && this.#options.lazyBundleFetcher === 'FetchBundle';
-    const naming = this.#options.customSectionNaming
-      ?? (isFetchBundleLazy ? () => LAZY_BUNDLE_SECTION_NAMING : undefined);
+    const naming = commonSectionName
+      ? () => ({
+        mainThread: () => commonSectionName,
+        background: () => commonSectionName,
+        css: () => undefined,
+      })
+      : this.#options.customSectionNaming
+        ?? (isFetchBundleLazy ? () => LAZY_BUNDLE_SECTION_NAMING : undefined);
 
     const { encodeData } = await hooks.beforeEncode.promise({
       encodeData: encodeRawData,
@@ -1207,7 +1312,7 @@ class LynxTemplatePluginImpl {
       intermediate,
       intermediateAssets: naming
         ? assetsInfoByGroups.mainThread.map(asset => asset.name)
-        : [],
+        : [...(commonAssets?.assets ?? [])],
     });
 
     const { lepusCode, css } = encodeData;
@@ -1219,8 +1324,7 @@ class LynxTemplatePluginImpl {
     );
     // Default to bytecode for the main-thread sections. Skip in dev or when
     // DEBUG matches rspeedy so the source stays debuggable.
-    const enableSectionBytecode = this.#options.enableSectionBytecode
-      ?? (!isDev && !isDebug());
+    const enableSectionBytecode = this.#enableSectionBytecode(compiler);
     const customSectionSplit = naming
       ? buildCustomSections({
         mainThreadAssets: assetsInfoByGroups.mainThread,

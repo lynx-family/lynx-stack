@@ -22,7 +22,7 @@ export default defineConfig({
     lynx: {},
   },
   plugins: [
-    pluginReactLynx(),
+    pluginReactLynx({ engineVersion: '3.6' }),
     pluginQRCode({
       schema(url) {
         return `${url}?fullscreen=true`;

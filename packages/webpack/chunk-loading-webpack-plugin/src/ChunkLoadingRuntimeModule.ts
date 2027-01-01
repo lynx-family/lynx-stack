@@ -14,6 +14,7 @@ type ChunkLoadingRuntimeModule = new(
 
 export function createChunkLoadingRuntimeModule(
   webpack: typeof import('@rspack/core').rspack,
+  commonChunkRuntimes: WeakSet<Chunk>,
 ): ChunkLoadingRuntimeModule {
   const { RuntimeGlobals, RuntimeModule, Template } = webpack;
   return class ChunkLoadingRuntimeModule extends RuntimeModule {
@@ -44,6 +45,9 @@ export function createChunkLoadingRuntimeModule(
         RuntimeGlobals.onChunksLoaded,
       );
 
+      const withCommon = commonChunkRuntimes.has(this.chunk!);
+      const mainThread = this.chunk!.name?.endsWith('__main-thread') ?? false;
+
       const stateExpression = withHmr
         ? `${RuntimeGlobals.hmrRuntimeStatePrefix}_require`
         : undefined;
@@ -67,10 +71,16 @@ export function createChunkLoadingRuntimeModule(
           ? JavaScriptRuntimeModule.generateInstallChunkRuntime(
             webpack,
             withOnload,
+            withCommon && mainThread,
           )
           : '// no chunk install function needed',
         withLoading
-          ? JavaScriptRuntimeModule.generateChunkLoadingRuntime(webpack, 'true') // TODO: JS_MATCHER
+          ? JavaScriptRuntimeModule.generateChunkLoadingRuntime(
+            webpack,
+            'true',
+            withCommon,
+            mainThread,
+          ) // TODO: JS_MATCHER
           : '// no chunk loading',
         withHmr
           ? JavaScriptRuntimeModule.generateHMRRuntime(webpack)

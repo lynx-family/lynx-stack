@@ -3,6 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 import type { Chunk, Compiler } from '@rspack/core';
 
+import { setNativeInlineTest } from './CommonChunks.js';
 import {
   collectCSSSourceMapContents,
   processTasmCSSDiagnostics,
@@ -97,6 +98,10 @@ export class LynxEncodePluginImpl {
     options: Required<LynxEncodePluginOptions>,
   ) {
     this.options = options;
+    setNativeInlineTest(
+      compiler,
+      (name, size) => this.#shouldInlineScript(name, size),
+    );
 
     const isDev = process.env['NODE_ENV'] === 'development'
       || compiler.options.mode === 'development';

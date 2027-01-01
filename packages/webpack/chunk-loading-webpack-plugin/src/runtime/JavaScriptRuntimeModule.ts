@@ -3,6 +3,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 */
+import commonChunksRuntime from './javascript/common-chunks.js';
 import installChunkRuntime from './javascript/install-chunk.js';
 import chunkLoadingRuntime from './javascript/chunk-loading.js';
 import chunkOnloadRuntime from './javascript/chunk-onload.js';
@@ -25,8 +26,15 @@ export class JavaScriptRuntimeModule {
   static generateInstallChunkRuntime(
     webpack: typeof import('@rspack/core').rspack,
     withOnload: boolean,
+    prepareDependencies: boolean,
   ): string {
     return generateFromTemplate(webpack, installChunkRuntime)
+      .replace(
+        / *\$PREPARE_DEPENDENCIES\$\(\);\n/,
+        prepareDependencies
+          ? '    prepareCommonDependencies(chunkIds);\n'
+          : '',
+      )
       .replace(/\$WITH_ONLOAD\$/g, `${withOnload}`);
   }
 
@@ -48,8 +56,22 @@ export class JavaScriptRuntimeModule {
   static generateChunkLoadingRuntime(
     webpack: typeof import('@rspack/core').rspack,
     matcher: string,
+    withCommon: boolean,
+    mainThread: boolean,
   ): string {
-    return generateFromTemplate(webpack, chunkLoadingRuntime)
+    const common = withCommon
+      ? generateFromTemplate(webpack, commonChunksRuntime).replaceAll(
+        '$MAIN_THREAD$',
+        String(mainThread),
+      )
+      : '';
+    return common + generateFromTemplate(webpack, chunkLoadingRuntime)
+      .replace(
+        / *\$LOAD_COMMON_CHUNK\$\(\);\n/,
+        withCommon
+          ? '            if (loadCommonChunk(chunkId, promises)) return;\n'
+          : '',
+      )
       .replace(/\$JS_MATCHER\$/g, `"${matcher}"`);
   }
 

@@ -165,6 +165,8 @@ export interface Config {
    *
    * @remarks
    *
+   * Native ReactLynx apps targeting engine 3.6 or later split JavaScript on both threads. Deploy the common `.bundle` files under the configured asset prefix so each thread can load them with `lynx.fetchBundle`. Earlier targets split only background JavaScript.
+   *
    * See {@link https://rsbuild.rs/config/split-chunks | Rsbuild - splitChunks} for details.
    */
   splitChunks?: RsbuildConfig['splitChunks'] | undefined

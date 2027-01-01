@@ -51,6 +51,7 @@ export default function() {
               return;
             }
 
+            $LOAD_COMMON_CHUNK$();
             const promise = new Promise((resolve, reject) => {
               installedChunkData = installedChunks[chunkId] = [resolve, reject];
               lynx.requireModuleAsync(

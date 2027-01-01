@@ -26,8 +26,12 @@ export class LazyBundleGraph {
   constructor(
     compilation: Compilation,
     asyncChunkName: (name: string) => string,
+    splitCommonChunks = false,
   ) {
-    const groupResources = collectChunkGroupResources(compilation);
+    const { groupResources, importTargets } = collectChunkGroupResources(
+      compilation,
+      splitCommonChunks,
+    );
     const context = compilation.compiler.context;
     const candidates = groupBy(
       // A statically imported module goes to the initial chunk, leaving its
@@ -94,10 +98,14 @@ export class LazyBundleGraph {
         //   chunk used by [PageA, alias resolving to PageA] => owned: true
         //   shared chunk used by [PageA, PageB]            => owned: false
         //   chunk used by [initial entry, PageA]           => owned: false
-        const owned = [...chunk.groupsIterable].every(group =>
-          groups.has(group)
-          || (!group.isInitial() && resources.has(resourceKeys.get(group)!))
-        );
+        const owned = [...chunk.groupsIterable].every(group => {
+          // A forced split may have just one consumer. Only the import
+          // target gets the lazy bundle's single JS slot for this layer.
+          const targets = importTargets.get(group);
+          if (targets && !targets.has(chunk)) return false;
+          return groups.has(group)
+            || (!group.isInitial() && resources.has(resourceKeys.get(group)!));
+        });
         // For an owned chunk, preserve the existing naming priority:
         //   no owner yet + explicit name 'a'       => record 'a'
         //   owner 'a' + derived 'src_PageA.js'     => replace with 'src_PageA.js'
@@ -271,9 +279,11 @@ function groupByChunks(
  */
 function collectChunkGroupResources(
   compilation: Compilation,
-): Map<ChunkGroup, string[]> {
+  splitCommonChunks: boolean,
+) {
   const { chunkGraph, moduleGraph } = compilation;
   const resources = new Map<ChunkGroup, Set<string>>();
+  const importTargets = new Map<ChunkGroup, Set<Chunk>>();
 
   for (const module of compilation.modules) {
     for (const block of module.blocks) {
@@ -288,6 +298,19 @@ function collectChunkGroupResources(
         resources.set(chunkGroup, chunkGroupResources);
       }
       for (const dependency of block.dependencies) {
+        if (splitCommonChunks && chunkGroup.chunks.length > 1) {
+          // getModule follows concatenation to the emitted module, while
+          // getResolvedModule below preserves the original resource path.
+          const target = moduleGraph.getModule(dependency);
+          if (target) {
+            for (const chunk of chunkGraph.getModuleChunks(target)) {
+              if (!chunkGroup.chunks.includes(chunk)) continue;
+              let targets = importTargets.get(chunkGroup);
+              if (!targets) importTargets.set(chunkGroup, targets = new Set());
+              targets.add(chunk);
+            }
+          }
+        }
         // `nameForCondition()` is the resource path of a `NormalModule`. It is
         // `undefined` for `ContextModule`(e.g. `import(`./locales/${lang}`)`),
         // which keeps context imports on the default chunk loading.
@@ -301,7 +324,7 @@ function collectChunkGroupResources(
     }
   }
 
-  return new Map(
+  const groupResources = new Map(
     Array.from(
       resources,
       ([chunkGroup, chunkGroupResources]) => [
@@ -310,6 +333,7 @@ function collectChunkGroupResources(
       ],
     ),
   );
+  return { groupResources, importTargets };
 }
 
 const LAZY_BUNDLE_NAME_LIMIT = 100;
