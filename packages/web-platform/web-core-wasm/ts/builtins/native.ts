@@ -2,8 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The host of a card's realm, as the built-ins call it. The runtime that uses
-// this package (`@lynx-js/web-core-wasm`) makes it. Its error texts name it
+// The host of a card's realm, as the built-ins call it. The runtime makes
+// it (`ts/engine-realm/host/host.ts`). Its error texts name it
 // `web-core-wasm-internal:host`.
 
 import type {

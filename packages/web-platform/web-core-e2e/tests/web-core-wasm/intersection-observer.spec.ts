@@ -7,8 +7,8 @@
 // The rectangles are the browser's, so the view does not stand at the origin of
 // the page, where one that is not counted from the corner of the view would look
 // right. The choice of the thresholds, the margins and the targets is tested in
-// Node against a made-up observer (`test/intersection-observer.test.ts` of
-// `web-core-wasm-builtins`).
+// Node against a made-up observer (`tests/builtins/intersection-observer.test.ts` of
+// `web-core-wasm`).
 
 import type { Worker } from '@playwright/test';
 

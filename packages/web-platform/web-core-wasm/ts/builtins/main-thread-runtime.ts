@@ -7,8 +7,8 @@
 //
 // `NativeModules` is `undefined` here, as it is on native's main thread and in
 // web-core. `lynx.module(name)`, which native's main thread has off by default
-// and which reads the element's `mainThreadModules`, is not here: the runtime that
-// uses this package adds it to `lynx`.
+// and which reads the element's `mainThreadModules`, is not here: the realm
+// (`ts/engine-realm/realm.ts`) adds it to `lynx`.
 //
 // What this realm tells the background script are calls of the host's functions
 // (`background-calls.ts`), behind the host member `background()`. What that script
@@ -506,7 +506,7 @@ export function createMainThreadRuntime(
    * The names a card has as globals of its realm from the start: every Element
    * PAPI member and the Lynx names, as in web-core and on native.
    *
-   * `_I18nResourceTranslation` is assigned by the runtime that uses this package.
+   * `_I18nResourceTranslation` is assigned by `ts/engine-realm/i18n.ts`.
    * `console` is the realm's own.
    */
   for (const [name, member] of Object.entries(papi)) {

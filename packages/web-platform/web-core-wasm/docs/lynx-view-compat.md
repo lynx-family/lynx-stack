@@ -978,7 +978,7 @@ edits of the call, is of one moment. The answers are the card's:
 - **`lynx.createIntersectionObserver`** is called in the background script, as in
   web-core (`createIntersectionObserverModule.ts`). It has the rules, the payload,
   the margins and the roots of `IntersectionObserverService.ts`
-  (`web-core-wasm-builtins/src/intersection-observer.ts`), over the browser's
+  (`ts/builtins/intersection-observer.ts`), over the browser's
   `IntersectionObserver` on the drawn elements
   (`ts/runtime/intersection-observers.ts`). What differs:
   - a `wrapper` has no element here, so as a target it is never intersecting,

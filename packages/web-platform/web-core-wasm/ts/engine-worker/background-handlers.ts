@@ -8,7 +8,7 @@
 // web-core's own handlers work on the DOM of its main thread, which this
 // runtime does not have: the tree is the engine's, behind the main-thread
 // script realm. So a handler calls the realm (`BackgroundRequests` of
-// `@lynx-js/web-core-wasm-builtins`), whose answers have the shape of web-core's
+// `ts/builtins/background-calls.ts`), whose answers have the shape of web-core's
 // handlers, or, for what needs the `LynxViewElement` element, asks the page
 // (`PageRequests` in `protocol.ts`), or is this Worker's own: the containers and
 // the animation frames.

@@ -9,7 +9,7 @@
 //
 // What Lynx adds to a browser's observer (thresholds, margins, `initialRatio`,
 // which entries a card gets) is done in the engine's Worker, by
-// `intersection-observer.ts` of `@lynx-js/web-core-wasm-builtins`: this module
+// `ts/builtins/intersection-observer.ts`: this module
 // carries out its host member `observeIntersections` and sends back every entry.
 //
 // The implicit root is the page's element, as in web-core. It fills the view

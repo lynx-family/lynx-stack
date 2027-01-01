@@ -3,8 +3,8 @@
 // LICENSE file in the root directory of this source tree.
 //
 // The main-thread script realm: the card's scope
-// (`ts/engine-worker/scope.ts`), which the built-ins of
-// `@lynx-js/web-core-wasm-builtins` write their names on.
+// (`ts/engine-worker/scope.ts`), which the built-ins
+// (`ts/builtins/`) write their names on.
 //
 // The built-ins
 // are made one after another, each from the host and those before it, and the

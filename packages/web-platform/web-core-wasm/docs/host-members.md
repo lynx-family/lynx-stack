@@ -1,7 +1,7 @@
 # Host members of the main-thread script realm
 
-Every member of the host the built-ins of `@lynx-js/web-core-wasm-builtins` are
-written against (`WebCoreWasmNative` of `web-core-wasm-builtins/src/native.ts`), with what this runtime does for
+Every member of the host the built-ins (`ts/builtins/`) are
+written against (`WebCoreWasmNative` of `ts/builtins/native.ts`), with what this runtime does for
 it. The main-thread script (MTS) realm is the scope object of the card in the
 engine's Worker (`ts/engine-worker/scope.ts`), beside the engine. `createHost` of
 `ts/engine-realm/host/host.ts` makes the host of one card, and what it returns
@@ -65,7 +65,7 @@ through `web_core_engine::lynx::page::element` (`page::element` below).
 ## The background thread
 
 `background` (above) answers the card's background thread as functions
-(`BackgroundCalls` of `web-core-wasm-builtins/src/background-calls.ts`). The thread
+(`BackgroundCalls` of `ts/builtins/background-calls.ts`). The thread
 is web-core's Worker, which has a host of its own: no built-in runs there. The page
 owns that Worker and starts the card in it (`startBackground`,
 `ts/runtime/background-thread.ts`), and `start` brings the engine's Worker the end

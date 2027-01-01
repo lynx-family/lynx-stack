@@ -6,8 +6,8 @@ with the interface of `@lynx-js/web-core`'s `<lynx-view>`. The decode worker of
 compiled to WebAssembly (`src/`, over `web-core-engine`) reads the sections,
 computes style and layout, and sends UI ops. The page's code (`ts/`) applies them to plain HTML
 elements. The engine runs in one Worker of the page, with the main-thread script
-of every view. What that script finds by name, the Element PAPI among it, is in the
-package `@lynx-js/web-core-wasm-builtins`. A card's background script runs in a second
+of every view. What that script finds by name, the Element PAPI among it, is in
+`ts/builtins/` ("The built-ins" below). A card's background script runs in a second
 Worker, the one of `@lynx-js/web-core` on `@lynx-js/lynx-core` (`ts/background/`).
 Scrolling is decided on the page's thread, by TypeScript (`ts/scroll/machine/`), so that
 a drag does not wait for the Worker. The page itself loads no WebAssembly. The package
@@ -43,6 +43,33 @@ Where its answers differ from web-core's is in `docs/lynx-view-compat.md`, "The
 - `docs/host-members.md`: what the main-thread script realm asks of its host.
 - `docs/text-field.md`: text fields.
 
+## The built-ins
+
+`ts/builtins/` is what the main-thread script of a card finds by name: the Lynx
+names (the Element PAPI, `lynx`, `SystemInfo`) and the standard globals of which a
+card needs a copy of its own (the timers and the animation frames).
+
+All cards of a page run in one Worker, so each card has an object that stands for
+its global object, its scope. A module there is a function that makes the state of
+one card, which the runtime calls once per card, or a module that keeps no state.
+The built-ins import nothing of the rest of `ts/`. The rest imports them from
+`ts/builtins/index.ts`, and the reader of the records the host writes
+(`splitRecord`) from `ts/builtins/record.ts`: the inspector on the page needs the
+reader without the Element PAPI.
+
+**The host.** The built-ins reach the engine only through the interface
+`WebCoreWasmNative` of `ts/builtins/native.ts`. `ts/engine-realm/host/host.ts`
+implements it for each card.
+
+**No bare names.** A source reads a name of a card from the `scope` it is given, or
+gets the value as a parameter. A bare `setTimeout` would be the one of the Worker,
+which all cards share, and not the card's. The sources are therefore a TypeScript
+project of their own, `tsconfig.builtins.json`, with `lib: ["ES2025"]` and without
+the names of the DOM, of a Worker and of Node, so a bare use fails the build.
+`ts/builtins/globals/bare-names.ts` has each name of a card once, with
+`@ts-expect-error`: a declaration that makes one of them exist for the sources fails
+the build too. A name that a module adds to the scope belongs on that list.
+
 ## Build
 
 From the repository root:
@@ -72,8 +99,8 @@ cargo test -p web-core-wasm --all-features
 pnpm --filter @lynx-js/web-core-wasm test
 ```
 
-The built-ins have tests of their own in their package. The TypeScript build of the
-repository is the type check of the sources; the tests are not type-checked.
+The TypeScript build of the repository is the type check of the sources; the tests
+are not type-checked.
 
 The Rust tests read cards of `@lynx-js/web-core-e2e`, which `pnpm turbo build`
 compiles to `packages/web-platform/web-core-e2e/dist`. `test` runs the Rstest

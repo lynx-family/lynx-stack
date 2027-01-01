@@ -705,7 +705,7 @@ placeholders after them would move into it and be built and lost the same way,
 to the end of the list. A list without estimates has no size to keep, and builds
 that way.
 
-**Lists.** The cells are built lazily by the built-ins (`web-core-wasm-builtins/src/element-papi.ts`): a flush lays out with `Document::layout_with_relevance`, which
+**Lists.** The cells are built lazily by the built-ins (`ts/builtins/element-papi.ts`): a flush lays out with `Document::layout_with_relevance`, which
 decides which cells are within a scrollport of the visible ones, and the cells
 it reveals are built in a later entry (`beginDocumentEvent`), which flushes
 again. A frame that scrolls is such a flush too.

@@ -4,7 +4,7 @@
 
 //! The URL each section of a container is loaded by, relative to the
 //! container's own URL: the one rule
-//! `web-core-wasm-builtins/src/section-url.ts` writes in JavaScript, here for Rust.
+//! `ts/builtins/section-url.ts` writes in JavaScript, here for Rust.
 //!
 //! The main-thread realm's synchronous loads are answered under these URLs.
 
