@@ -30,9 +30,9 @@
 // forms of registration, which one delivery serves: `__AddEventListener` with the
 // identity of the DOM standard, and `__AddEvent` with the forms of Lynx, filed as
 // native Lynx files them: one handler per event name, whatever its type, where
-// web-core keeps one of each type. An event has the members of its W3C interface on itself and
-// what Lynx adds in `detail`. No handler can cancel one, as in web-core, whose root
-// listeners are passive.
+// web-core keeps one of each type. An event has the members of its W3C
+// interface on itself and what Lynx adds in `detail`. No handler can cancel
+// one, as in web-core, whose root listeners are passive.
 //
 // Misuse is not checked: a value that is no handle has no node id, and the call
 // fails at the host.
