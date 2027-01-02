@@ -1874,6 +1874,37 @@ describe('Config', () => {
       expect(backgroundConfig).toHaveProperty('inlineSourcesContent', false)
     })
 
+    test.each([
+      {
+        js: [{ type: 'javascript', use: 'nosources-source-map' }],
+        inline: false,
+      },
+      { js: [{ type: 'css', use: 'source-map' }], inline: false },
+      {
+        js: [{ type: 'javascript', use: false }, {
+          type: 'all',
+          use: 'source-map',
+        }],
+        inline: true,
+      },
+    ])(
+      'per-asset devtool $js sets inlineSourcesContent to $inline',
+      async ({ js, inline }) => {
+        const { pluginReactLynx } = await import('../src/pluginReactLynx.js')
+        const rsbuild = await createRspeedy({
+          rspeedyConfig: {
+            // The pinned Rspack 2.3 types predate per-asset devtool entries.
+            output: { sourceMap: { js: js as unknown as Rspack.DevTool } },
+            plugins: [pluginReactLynx(), pluginStubRspeedyAPI()],
+          },
+        })
+        expect(await getBackgroundLayerOptions(rsbuild)).toHaveProperty(
+          'inlineSourcesContent',
+          inline,
+        )
+      },
+    )
+
     test('with output.sourceMap.js: "nosources" set on an environment', async () => {
       const { pluginReactLynx } = await import('../src/pluginReactLynx.js')
       const rsbuild = await createRspeedy({

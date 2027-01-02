@@ -23,6 +23,10 @@
       "types": "./lib/index.d.ts",
       "default": "./lib/index.js"
     },
+    "./internal/devtool": {
+      "types": "./lib/utils/devtool.d.ts",
+      "default": "./lib/utils/devtool.js"
+    },
     "./package.json": "./package.json"
   },
   "types": "./lib/index.d.ts",
@@ -78,6 +82,10 @@
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
+      },
+      "./internal/devtool": {
+        "types": "./dist/internal/devtool.d.ts",
+        "default": "./dist/internal/devtool.js"
       },
       "./package.json": "./package.json"
     },
