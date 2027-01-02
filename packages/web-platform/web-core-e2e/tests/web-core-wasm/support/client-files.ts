@@ -3,9 +3,8 @@
 // LICENSE file in the root directory of this source tree.
 //
 // The files of the production bundle of `web-core-wasm` that a spec names. The
-// Workers' scripts have the names `ts/runtime/engine-worker.ts`,
-// `ts/runtime/background-worker.ts` and `ts/runtime/resource-loader.ts` of that
-// package give their chunks.
+// Workers' scripts have the names `ts/runtime/engine-worker.ts` and
+// `ts/runtime/background-worker.ts` of that package give their chunks.
 
 /**
  * The page's module of the bundle. An import of it in a page that runs the runtime
@@ -20,5 +19,5 @@ export const ENGINE_WORKER = /\/web-core-wasm-engine-worker[^/]*\.js$/;
 /** The URL of the Worker the background scripts run in. */
 export const BACKGROUND_WORKER = /\/web-core-wasm-background-worker[^/]*\.js$/;
 
-/** The URL of the decode worker. */
-export const DECODE_WORKER = /\/web-core-wasm-decode-worker[^/]*\.js$/;
+/** The lazy Lynx XML compiler chunk loaded inside the engine's Worker on markup cards. */
+export const MARKUP_ENCODER = /\/web-core-markup-encoder[^/]*\.js$/;

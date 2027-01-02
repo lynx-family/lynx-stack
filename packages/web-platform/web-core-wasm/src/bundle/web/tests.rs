@@ -2,10 +2,10 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-//! Tests decoding the sections of real `.web.bundle` files produced by the
-//! package `web-core-e2e`.
+//! Tests decoding the style sections of real `.web.bundle` files produced by
+//! the package `web-core-e2e`.
 
-use web_core_engine::lynx::page::{PageConfig, PreparsedRule, PreparsedStyleSheet};
+use web_core_engine::lynx::page::{PreparsedRule, PreparsedStyleSheet};
 use web_core_style_info::css_property::ParsedDeclaration;
 use web_core_style_info::raw_style_info::{
   DeclarationBlock, OneSimpleSelector, OneSimpleSelectorType, RawStyleInfo, Rule, RulePrelude,
@@ -14,8 +14,16 @@ use web_core_style_info::raw_style_info::{
 use web_core_style_info::raw_style_info_map::RawStyleInfoMap;
 use web_core_style_info::validation::{CheckError, MAX_RULE_DEPTH};
 
-use super::{BundleSections, DecodeError, WebTemplate, decode};
+use super::{DecodeError, DecodedStyleSections, decode_styles};
+use crate::bundle::web::BundleSections;
 use crate::fixtures;
+
+fn decode(sections: &BundleSections) -> Result<DecodedStyleSections, DecodeError> {
+  decode_styles(
+    sections.style_info.as_deref(),
+    sections.custom_sections_style_info.as_deref(),
+  )
+}
 
 fn style_rules(sheet: &PreparsedStyleSheet) -> Vec<(&str, Vec<String>)> {
   sheet
@@ -42,21 +50,11 @@ fn style_rules(sheet: &PreparsedStyleSheet) -> Vec<(&str, Vec<String>)> {
 
 #[test]
 fn decodes_card_with_css() {
-  let template = decode(&fixtures::sections("basic-class-selector")).unwrap();
+  let sections = fixtures::sections("basic-class-selector");
+  let decoded = decode(&sections).unwrap();
 
-  assert_eq!(template.config["cardType"], "react");
-  assert_ne!(
-    template.config.get("isLazy").and_then(|flag| flag.as_str()),
-    Some("true")
-  );
-  assert_eq!(template.config["enableFiberArch"], "true");
-
-  let root = &template.lepus_code["root"];
-  assert!(root.contains("use strict"), "lepus root should be JS text");
-
-  assert!(template.custom_sections.as_ref().unwrap().is_object());
   assert_eq!(
-    style_rules(template.style_sheet.as_ref().unwrap()),
+    style_rules(decoded.style_sheet.as_ref().unwrap()),
     [(
       ".basic",
       vec![
@@ -70,22 +68,15 @@ fn decodes_card_with_css() {
 
 #[test]
 fn decodes_card_with_empty_style_info() {
-  let template = decode(&fixtures::sections("basic-bindtap")).unwrap();
-
-  assert_eq!(template.config["cardType"], "react");
-  assert_ne!(
-    template.config.get("isLazy").and_then(|flag| flag.as_str()),
-    Some("true")
-  );
-  assert!(template.lepus_code.contains_key("root"));
-  assert_eq!(template.style_sheet.unwrap().rules, []);
+  let decoded = decode(&fixtures::sections("basic-bindtap")).unwrap();
+  assert_eq!(decoded.style_sheet.unwrap().rules, []);
 }
 
 #[test]
 fn decodes_large_style_info() {
-  let template = decode(&fixtures::sections("basic-performance-large-css")).unwrap();
+  let decoded = decode(&fixtures::sections("basic-performance-large-css")).unwrap();
 
-  let sheet = template.style_sheet.unwrap();
+  let sheet = decoded.style_sheet.unwrap();
   assert!(
     sheet.rules.len() > 100,
     "expected a large stylesheet, got {} rules",
@@ -104,44 +95,16 @@ fn decodes_large_style_info() {
 
 #[test]
 fn an_absent_section_leaves_its_part_empty() {
-  let template = decode(&BundleSections::default()).unwrap();
-  assert!(template.config.is_empty());
-  assert!(template.lepus_code.is_empty());
-  assert!(template.custom_sections.is_none());
-  assert!(template.style_sheet.is_none());
-  assert!(template.named_style_sheets.is_empty());
-}
-
-#[test]
-fn rejects_a_truncated_string_map() {
-  let mut sections = fixtures::sections("basic-class-selector");
-  let lepus_code = sections.lepus_code.as_mut().unwrap();
-  lepus_code.truncate(lepus_code.len() - 100);
-  let err = decode(&sections).unwrap_err();
-  assert!(matches!(err, DecodeError::UnexpectedEof { .. }), "{err}");
-}
-
-#[test]
-fn rejects_a_configuration_that_is_no_object() {
-  for (config, json) in [("[]", true), ("{", false)] {
-    let err = decode(&BundleSections {
-      config: Some(config.to_owned()),
-      ..BundleSections::default()
-    })
-    .unwrap_err();
-    assert_eq!(
-      matches!(err, DecodeError::InvalidSection { .. }),
-      json,
-      "{err}"
-    );
-  }
+  let decoded = decode(&BundleSections::default()).unwrap();
+  assert!(decoded.style_sheet.is_none());
+  assert!(decoded.named_style_sheets.is_empty());
 }
 
 #[test]
 fn decodes_css_custom_sections_into_named_style_sheets() {
-  let template = decode(&fixtures::sections("config-css-custom-sections")).unwrap();
+  let decoded = decode(&fixtures::sections("config-css-custom-sections")).unwrap();
 
-  let sheets = &template.named_style_sheets;
+  let sheets = &decoded.named_style_sheets;
   assert_eq!(
     sheets.keys().map(String::as_str).collect::<Vec<_>>(),
     ["A &/中", "CSS"]
@@ -163,21 +126,8 @@ fn decodes_css_custom_sections_into_named_style_sheets() {
       ]
     )]
   );
-
-  let sections = template
-    .custom_sections
-    .as_ref()
-    .unwrap()
-    .as_object()
-    .unwrap();
-  assert!(
-    sections
-      .values()
-      .all(|section| section.get("encoding").and_then(|e| e.as_str()) != Some("CSS")),
-    "a CSS section is no longer JSON: {sections:?}"
-  );
   assert_eq!(
-    style_rules(template.style_sheet.as_ref().unwrap())[0].0,
+    style_rules(decoded.style_sheet.as_ref().unwrap())[0].0,
     ".page"
   );
 }
@@ -240,13 +190,13 @@ fn a_section_over_one_mebibyte_decodes() {
     .unwrap()
     .to_vec();
   assert!(bytes.len() > 1 << 20);
-  let template = decode(&BundleSections {
+  let decoded = decode(&BundleSections {
     style_info: Some(bytes),
     ..BundleSections::default()
   })
   .expect("a large section is not refused");
   assert_eq!(
-    style_rules(&template.style_sheet.unwrap()),
+    style_rules(&decoded.style_sheet.unwrap()),
     [(".a", vec![format!("color:{value}")])]
   );
 }
@@ -284,30 +234,4 @@ fn both_style_sections_keep_the_rule_depth_limit() {
       CheckError::RuleNestingTooDeep
     ))
   ));
-}
-
-#[test]
-fn a_page_flag_is_on_only_for_the_string_true() {
-  let template = WebTemplate {
-    config: serde_json::from_str(
-      r#"{
-                "enableCSSSelector": "true",
-                "defaultDisplayLinear": "false",
-                "defaultOverflowVisible": true,
-                "enableCSSInheritance": "TRUE",
-                "cardType": "react"
-            }"#,
-    )
-    .expect("a JSON object"),
-    ..WebTemplate::default()
-  };
-  assert_eq!(
-    template.page_config(),
-    PageConfig {
-      default_display_linear: false,
-      default_overflow_visible: false,
-      enable_css_selector: true,
-      enable_css_inheritance: false,
-    }
-  );
 }

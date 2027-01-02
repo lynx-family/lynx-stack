@@ -13,8 +13,8 @@
 // apart from cargo invocations with other flags.
 //
 // The wasm-bindgen CLI is the one `web-core` uses, a dotslash file of the
-// version the workspace pins the `wasm-bindgen` crate to. Binaryen does not
-// run.
+// version the workspace pins the `wasm-bindgen` crate to, followed by Binaryen
+// `wasm-opt -O3 --strip-debug` from `web-core`.
 //
 // The script fails when the generated declarations differ from
 // `ts/engine/web_core_wasm.d.ts`, the copy the programs are type-checked
@@ -34,6 +34,10 @@ const outName = 'web_core_wasm';
 
 const targetFeatures =
   '+bulk-memory,+mutable-globals,+nontrapping-fptoint,+sign-ext,+simd128,+reference-types';
+// 512 KiB shadow stack instead of rustc's 1 MiB default saves 512 KiB (8 pages)
+// of initial WebAssembly linear memory while leaving ample headroom for 100+
+// levels of nested flex/grid layout and CSS selector recursion.
+const stackSize = '-C link-arg=-zstack-size=524288';
 
 rmSync(outDir, { recursive: true, force: true });
 execFileSync('cargo', [
@@ -47,7 +51,7 @@ execFileSync('cargo', [
   cwd: crate,
   env: {
     ...process.env,
-    RUSTFLAGS: `-C target-feature=${targetFeatures}`,
+    RUSTFLAGS: `-C target-feature=${targetFeatures} ${stackSize}`,
     CARGO_TARGET_DIR: targetDir,
   },
   stdio: 'inherit',
@@ -65,6 +69,28 @@ execFileSync(
     '--out-name',
     outName,
     path.join(targetDir, 'wasm32-unknown-unknown/release', `${outName}.wasm`),
+  ],
+  { cwd: crate, stdio: 'inherit', shell: process.platform === 'win32' },
+);
+const wasmOut = path.join(outDir, `${outName}_bg.wasm`);
+const wasmOpt = path.resolve(
+  crate,
+  '../web-core/node_modules/.bin/wasm-opt',
+);
+execFileSync(
+  wasmOpt,
+  [
+    '-O3',
+    '--strip-debug',
+    '--enable-bulk-memory-opt',
+    '--enable-sign-ext',
+    '--enable-simd',
+    '--enable-reference-types',
+    '--enable-nontrapping-float-to-int',
+    '--enable-mutable-globals',
+    wasmOut,
+    '-o',
+    wasmOut,
   ],
   { cwd: crate, stdio: 'inherit', shell: process.platform === 'win32' },
 );

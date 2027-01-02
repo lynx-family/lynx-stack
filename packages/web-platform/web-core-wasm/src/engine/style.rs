@@ -46,11 +46,12 @@
 //! text differs and a plain node keeps nothing.
 
 use std::rc::Rc;
+use std::sync::LazyLock;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use web_core_engine::link::stylo::properties::ComputedValues;
 use web_core_engine::link::{
-  ComputedTextReader, Document, LonghandEquals, Node, NodeId, ReadStyle,
+  ComputedTextReader, Document, LonghandEquals, Node, NodeId, ReadStyle, ResolvedLonghands,
 };
 
 use crate::ops::OpWriter;
@@ -317,15 +318,24 @@ pub(crate) struct StyleReading<'a> {
   decided: FxHashMap<ReadStyle, Decided>,
 }
 
-impl<'a> StyleReading<'a> {
-  pub(crate) fn new(document: &'a Document) -> Self {
-    let longhands = FORWARDED
+static RESOLVED_FORWARDED: LazyLock<ResolvedLonghands> = LazyLock::new(|| {
+  ResolvedLonghands::new(
+    FORWARDED
       .iter()
       .map(|entry| (entry.name, entry.equals))
-      .chain(BORDER_WIDTHS);
+      .chain(BORDER_WIDTHS),
+  )
+});
+
+pub(super) fn warmup() {
+  let _ = &*RESOLVED_FORWARDED;
+}
+
+impl<'a> StyleReading<'a> {
+  pub(crate) fn new(document: &'a Document) -> Self {
     Self {
       document,
-      reader: document.computed_text_reader(longhands),
+      reader: document.computed_text_reader_of(&RESOLVED_FORWARDED),
       decided: FxHashMap::default(),
     }
   }
@@ -412,15 +422,30 @@ pub(crate) const fn held(opacity: bool, transform: bool, sent_now: bool) -> Held
   }
 }
 
+type KeptDeclarations = Box<[(u8, Rc<str>)]>;
+
 #[derive(Debug, Default)]
 pub(crate) struct SentStyles {
   base: Vec<Option<Box<str>>>,
-  inline: FxHashMap<NodeId, Vec<(usize, Box<str>)>>,
+  values: FxHashSet<Rc<str>>,
+  inline: FxHashMap<NodeId, KeptDeclarations>,
 }
 
 impl SentStyles {
   pub(crate) fn forget(&mut self, node: NodeId) {
     self.inline.remove(&node);
+  }
+
+  fn intern(&mut self, value: &str) -> Rc<str> {
+    if let Some(existing) = self.values.get(value) {
+      return Rc::clone(existing);
+    }
+    if self.values.len() >= 512 {
+      self.values.clear();
+    }
+    let shared: Rc<str> = Rc::from(value);
+    self.values.insert(Rc::clone(&shared));
+    shared
   }
 
   #[cfg(test)]
@@ -429,7 +454,7 @@ impl SentStyles {
       .inline
       .values()
       .map(|declarations| {
-        declarations.capacity() * size_of::<(usize, Box<str>)>()
+        declarations.len() * size_of::<(u8, Rc<str>)>()
           + declarations
             .iter()
             .map(|(_, value)| value.len())
@@ -472,11 +497,11 @@ impl SentStyles {
     if will_change.is_some() {
       wanted |= 1 << WILL_CHANGE;
     }
-    let mut kept = self.inline.remove(&node).unwrap_or_default();
+    let mut kept: Vec<(u8, Rc<str>)> = self.inline.remove(&node).map_or_else(Vec::new, Vec::from);
     kept.retain(|(at, _)| {
-      let stays = (wanted | held.kept) & (1 << at) != 0;
+      let stays = (wanted | held.kept) & (1 << usize::from(*at)) != 0;
       if !stays {
-        writer.remove_style(wire, FORWARDED[*at].sent);
+        writer.remove_style(wire, FORWARDED[usize::from(*at)].sent);
       }
       stays
     });
@@ -489,16 +514,20 @@ impl SentStyles {
       let Some(value) = value else {
         continue;
       };
-      match kept.iter_mut().find(|(held, _)| *held == at) {
-        Some((_, held)) if **held == *value => continue,
-        Some((_, held)) => *held = value.into(),
-        None => kept.push((at, value.into())),
+      let slot = u8::try_from(at).expect("FORWARDED fits in u8");
+      if let Some(pos) = kept.iter().position(|(held, _)| *held == slot) {
+        if *kept[pos].1 == *value {
+          continue;
+        }
+        kept[pos].1 = self.intern(value);
+      } else {
+        let shared = self.intern(value);
+        kept.push((slot, shared));
       }
       writer.set_style(wire, FORWARDED[at].sent, value);
     }
     if !kept.is_empty() {
-      kept.shrink_to_fit();
-      self.inline.insert(node, kept);
+      self.inline.insert(node, kept.into_boxed_slice());
     }
   }
 }

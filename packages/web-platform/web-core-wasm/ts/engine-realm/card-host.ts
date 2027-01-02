@@ -92,6 +92,11 @@ export interface CardHost {
     height: number,
     snapRatio: number,
     autoHeight: boolean,
+    hostFontFamily?: string,
+    defaultDisplayLinear?: boolean,
+    defaultOverflowVisible?: boolean,
+    enableCssSelector?: boolean,
+    enableCssInheritance?: boolean,
   ): Promise<Engine>;
   /** Settles once each font the page has registered has loaded or failed. */
   pageFontsSettled(): Promise<void>;

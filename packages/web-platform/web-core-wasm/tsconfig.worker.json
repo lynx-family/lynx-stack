@@ -1,13 +1,12 @@
 {
   // The modules of the Workers, which have no DOM: the engine's Worker with the
-  // program of a card, the background Worker, and the decode worker.
+  // program of a card, and the background Worker.
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "lib": ["ES2023", "WebWorker"]
   },
   "include": [
     "ts/background",
-    "ts/decode-worker",
     "ts/engine",
     "ts/engine-realm",
     "ts/engine-worker",

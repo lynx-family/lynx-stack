@@ -19,13 +19,16 @@ import type { Engine } from '../../engine/web_core_wasm.js';
 import type { ExposureRecord } from '../../runtime/protocol.js';
 import { toMessageTime } from '../../shared/message-time.js';
 import type { CardHost } from '../card-host.js';
+import type { CustomSectionsRecord } from '../container-sources.js';
 
 export interface EngineContext {
   engine: Engine | undefined;
   baseUrl: string;
   fetched: Set<string>;
-  /** The bundle's `CustomSections` section: UTF-16 JSON text. */
-  customSections: Uint8Array | undefined;
+  /** Wrapped JS function bodies of all installed containers, keyed by absolute section URL. */
+  sources: Map<string, string>;
+  /** The card's parsed `CustomSections` record (`lynx.getCustomSectionSync`). */
+  customSections: CustomSectionsRecord;
   /** The realm's own entry points, which it hands over as it is made. */
   dispatchEvent(...args: unknown[]): boolean;
   sendExposureRecords(records: ExposureRecord[]): void;
@@ -59,6 +62,7 @@ export function createContext(
     engine: undefined,
     baseUrl: '',
     fetched: new Set(),
+    sources: new Map(),
     customSections: undefined,
     dispatchEvent: () => false,
     sendExposureRecords: () => undefined,

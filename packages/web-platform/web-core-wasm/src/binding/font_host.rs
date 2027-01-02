@@ -90,16 +90,32 @@ extern "C" {
 
 impl TextMeasurer for FontHost {
   fn advances(&self, font: &FontDescription, strings: &[&str], advances: &mut [f32]) {
-    let lengths: Vec<u32> = strings
+    let lengths: smallvec::SmallVec<[u32; 16]> = strings
       .iter()
-      .map(|string| u32::try_from(string.encode_utf16().count()).unwrap_or(u32::MAX))
+      .map(|string| {
+        let units = if string.is_ascii() {
+          string.len()
+        } else {
+          string.encode_utf16().count()
+        };
+        u32::try_from(units).unwrap_or(u32::MAX)
+      })
       .collect();
+    let joined;
+    let text = match strings {
+      [] => "",
+      [single] => single,
+      many => {
+        joined = many.concat();
+        &joined
+      }
+    };
     self.advances(
       &font_shorthand(font),
       stretch_keyword(font.stretch),
       font.letter_spacing,
       font.direction == Direction::Rtl,
-      &strings.concat(),
+      text,
       &lengths,
       advances,
     );

@@ -129,11 +129,17 @@ impl Observation {
 
   #[inline(never)]
   pub(crate) fn created(&mut self, node: &Node) {
+    if !self.started {
+      return;
+    }
     push_created(&mut self.operations, node);
   }
 
   #[inline(never)]
   pub(crate) fn destroyed(&mut self, node: &Node) {
+    if !self.started {
+      return;
+    }
     if !node.is_generated_box() {
       self.operations.push(Op::Destroy { node: node.id() });
     }
@@ -141,6 +147,9 @@ impl Observation {
 
   #[inline(never)]
   pub(crate) fn inserted(&mut self, parent: NodeId, index: usize, child: NodeId) {
+    if !self.started {
+      return;
+    }
     self.operations.push(Op::Insert {
       parent,
       index: u32::try_from(index).expect("a node has fewer than u32::MAX children"),
@@ -150,17 +159,23 @@ impl Observation {
 
   #[inline(never)]
   pub(crate) fn removed(&mut self, parent: NodeId, child: NodeId) {
+    if !self.started {
+      return;
+    }
     self.operations.push(Op::Remove { parent, child });
   }
 
   #[inline(never)]
   pub(crate) fn attached_shadow(&mut self, host: NodeId, root: NodeId) {
+    if !self.started {
+      return;
+    }
     self.operations.push(Op::AttachShadow { host, root });
   }
 
   #[inline(never)]
   pub(crate) fn attribute(&mut self, node: NodeId, name: &LocalName, value: Option<&AttrText>) {
-    if !self.wants(name) {
+    if !self.started || !self.wants(name) {
       return;
     }
     match value {
@@ -185,11 +200,17 @@ impl Observation {
   }
 
   fn text(&mut self, node: NodeId, text: Box<str>) {
+    if !self.started {
+      return;
+    }
     self.operations.push(Op::SetText { node, text });
   }
 
   #[inline(never)]
   pub(crate) fn listener(&mut self, node: NodeId, name: &Arc<str>, listening: bool) {
+    if !self.started {
+      return;
+    }
     self.operations.push(Op::Listener {
       node,
       name: Arc::clone(name),
@@ -275,6 +296,9 @@ impl Document {
         });
       }
       derived.clear();
+      if derived.capacity() > 256 {
+        derived.shrink_to(64);
+      }
       if let Some(observation) = self.arenas_mut().observation_mut() {
         observation.derived = derived;
       }

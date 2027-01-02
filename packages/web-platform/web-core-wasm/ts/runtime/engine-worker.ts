@@ -41,13 +41,20 @@ import type {
   PageToEngine,
 } from './protocol.js';
 
+interface XmlCompileWaiter {
+  resolve: (bytes: Uint8Array<ArrayBuffer>) => void;
+  reject: (error: Error) => void;
+}
+
 interface EngineWorker {
   worker: Worker;
   cards: Map<number, EngineCard>;
+  xmlCompiles: Map<number, XmlCompileWaiter>;
 }
 
 let current: EngineWorker | undefined;
 let opened = 0;
+let nextXmlCompile = 0;
 
 function start(): EngineWorker {
   const worker = new Worker(
@@ -58,11 +65,23 @@ function start(): EngineWorker {
     ),
     { type: 'module', name: 'lynx-engine' },
   );
-  const started: EngineWorker = { worker, cards: new Map() };
+  const started: EngineWorker = {
+    worker,
+    cards: new Map(),
+    xmlCompiles: new Map(),
+  };
   let loaded = false;
   worker.addEventListener('message', ({ data }: MessageEvent<EngineToPage>) => {
     loaded = true;
     if ('loaded' in data) return;
+    if ('compiledXml' in data) {
+      const waiter = started.xmlCompiles.get(data.compiledXml);
+      started.xmlCompiles.delete(data.compiledXml);
+      if (waiter === undefined) return;
+      if (data.bytes !== undefined) waiter.resolve(data.bytes);
+      else waiter.reject(new Error(data.error ?? 'failed to compile Lynx XML'));
+      return;
+    }
     if ('fontFace' in data) addCardFace(data.fontFace);
     else if ('fontFaceRemoved' in data) removeCardFace(data.fontFaceRemoved);
     else started.cards.get(data.card)?.receive(data.message);
@@ -72,6 +91,10 @@ function start(): EngineWorker {
     if (current === started) current = undefined;
     worker.terminate();
     const error = new Error('the engine\'s Worker failed to load');
+    for (const waiter of [...started.xmlCompiles.values()]) {
+      waiter.reject(error);
+    }
+    started.xmlCompiles.clear();
     for (const card of [...started.cards.values()]) card.fail(error);
   });
   onPageFont((font) => {
@@ -88,6 +111,26 @@ export function startEngineWorker(): void {
   } catch {
     // The card that needs it tries again and reports the failure.
   }
+}
+
+/**
+ * Compiles a buildless Lynx XML card into `.web.bundle` bytes inside the
+ * shared engine Worker, so XML cards need no separate `decode-worker` thread
+ * and the page needs no `'wasm-unsafe-eval'` CSP.
+ */
+export function compileXmlInEngineWorker(
+  source: string,
+): Promise<Uint8Array<ArrayBuffer>> {
+  current ??= start();
+  const engine = current;
+  nextXmlCompile += 1;
+  const id = nextXmlCompile;
+  return new Promise((resolve, reject) => {
+    engine.xmlCompiles.set(id, { resolve, reject });
+    engine.worker.postMessage(
+      { compileXml: id, source } satisfies PageToEngine,
+    );
+  });
 }
 
 export class EngineCard {

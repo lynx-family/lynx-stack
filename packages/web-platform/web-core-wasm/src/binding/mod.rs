@@ -63,21 +63,54 @@ fn host<T>(result: Result<T, String>) -> Result<T, JsError> {
   result.map_err(|message| JsError::new(&message))
 }
 
+#[wasm_bindgen(js_name = warmupEngine)]
+#[expect(
+  unreachable_pub,
+  reason = "wasm-bindgen requires pub on exported functions"
+)]
+pub fn warmup_engine() {
+  Inner::warmup();
+}
+
 #[wasm_bindgen]
 impl Engine {
   #[wasm_bindgen(constructor)]
   #[must_use]
-  pub fn new(width: f32, height: f32, snap_ratio: f32, auto_height: bool, fonts: FontHost) -> Self {
+  #[expect(
+    clippy::needless_pass_by_value,
+    reason = "wasm-bindgen requires owned Option<String> parameters across the ABI"
+  )]
+  pub fn new(
+    width: f32,
+    height: f32,
+    snap_ratio: f32,
+    auto_height: bool,
+    fonts: FontHost,
+    host_font_family: Option<String>,
+    default_display_linear: Option<bool>,
+    default_overflow_visible: Option<bool>,
+    enable_css_selector: Option<bool>,
+    enable_css_inheritance: Option<bool>,
+  ) -> Self {
+    let defaults = PageConfig::default();
+    let config = PageConfig {
+      default_display_linear: default_display_linear.unwrap_or(defaults.default_display_linear),
+      default_overflow_visible: default_overflow_visible
+        .unwrap_or(defaults.default_overflow_visible),
+      enable_css_selector: enable_css_selector.unwrap_or(defaults.enable_css_selector),
+      enable_css_inheritance: enable_css_inheritance.unwrap_or(defaults.enable_css_inheritance),
+    };
     Self {
-      inner: Inner::new(
+      inner: Inner::with_host_font(
         Viewport {
           width,
           height,
           snap_ratio,
           auto_height,
         },
-        PageConfig::default(),
+        config,
         Rc::new(fonts),
+        host_font_family.as_deref(),
       ),
       realm: Realm::default(),
       detail: None,
@@ -118,40 +151,47 @@ impl Engine {
   }
 
   #[wasm_bindgen(js_name = loadBundle)]
+  #[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "four Lynx PageConfig switches passed across the wasm boundary without JSON serialization"
+  )]
   pub fn load_bundle(
     &mut self,
     url: &str,
-    config: Option<String>,
+    default_display_linear: bool,
+    default_overflow_visible: bool,
+    enable_css_selector: bool,
+    enable_css_inheritance: bool,
     style_info: Option<Vec<u8>>,
     custom_sections_style_info: Option<Vec<u8>>,
-    lepus_code: Option<Vec<u8>>,
-    custom_sections: Option<Vec<u8>>,
   ) -> Result<(), JsError> {
     let container = host(Url::parse(url).map_err(|error| format!("{url}: {error}")))?;
-    let mut loaded = self.inner.load_bundle(&BundleSections {
-      config,
+    let loaded = self.inner.load_bundle(&BundleSections {
+      config: PageConfig {
+        default_display_linear,
+        default_overflow_visible,
+        enable_css_selector,
+        enable_css_inheritance,
+      },
       style_info,
       custom_sections_style_info,
-      lepus_code,
-      custom_sections,
     })?;
-    let sheets = std::mem::take(&mut loaded.named_style_sheets);
-    let bodies = loaded.into_function_bodies(&container)?;
     self
       .realm
-      .set_sources(CardSources::new(container, bodies, sheets));
+      .set_sources(CardSources::new(container, loaded.named_style_sheets));
     Ok(())
   }
 
   #[wasm_bindgen(js_name = installContainer)]
+  #[expect(
+    clippy::needless_pass_by_value,
+    reason = "wasm-bindgen requires owned Option<Vec<u8>> parameters across the ABI"
+  )]
   pub fn install_container(
     &mut self,
     url: &str,
-    config: Option<String>,
     style_info: Option<Vec<u8>>,
     custom_sections_style_info: Option<Vec<u8>>,
-    lepus_code: Option<Vec<u8>>,
-    custom_sections: Option<Vec<u8>>,
   ) -> Result<bool, JsError> {
     let container = host(Url::parse(url).map_err(|error| format!("{url}: {error}")))?;
     let sources = host(
@@ -162,13 +202,8 @@ impl Engine {
     )?;
     let sheet = host(sources.install_container(
       &container,
-      &BundleSections {
-        config,
-        style_info,
-        custom_sections_style_info,
-        lepus_code,
-        custom_sections,
-      },
+      style_info.as_deref(),
+      custom_sections_style_info.as_deref(),
     ))?;
     if let Some(sheet) = &sheet {
       self.inner.mount_style_sheet(sheet);
@@ -179,16 +214,6 @@ impl Engine {
   #[wasm_bindgen(js_name = replaceEntrySheet)]
   pub fn replace_entry_sheet(&mut self, style_info: &[u8]) -> Result<(), JsError> {
     Ok(self.inner.replace_entry_sheet(style_info)?)
-  }
-
-  #[wasm_bindgen(js_name = mainThreadBody)]
-  #[must_use]
-  pub fn main_thread_body(&self, url: &str) -> Option<String> {
-    self
-      .realm
-      .sources()?
-      .main_thread_body(url)
-      .map(str::to_owned)
   }
 
   #[wasm_bindgen(js_name = hasStyleSheet)]

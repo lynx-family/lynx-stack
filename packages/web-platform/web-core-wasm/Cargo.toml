@@ -18,10 +18,7 @@ crate-type = ["cdylib"]
 cssparser = { workspace = true }
 rkyv = { workspace = true }
 rustc-hash = { workspace = true }
-self_cell = { workspace = true }
-serde_json = { workspace = true }
 smallvec = { workspace = true }
-thiserror = { workspace = true }
 url = { workspace = true }
 web-core-engine = { workspace = true }
 web-core-style-info = { path = "../web-core-style-info", features = ["validation"] }
@@ -30,6 +27,7 @@ web-core-style-info = { path = "../web-core-style-info", features = ["validation
 wasm-bindgen = { workspace = true }
 
 [dev-dependencies]
+serde_json = { workspace = true }
 web-core-engine = { workspace = true, features = ["layout-test-utils"] }
 web-core-style-info = { path = "../web-core-style-info", features = ["encode"] }
 

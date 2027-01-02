@@ -42,12 +42,53 @@ const frames = new FrameClock();
 const cards = new Map<number, Card>();
 /** The closed cards whose background script has not ended. */
 const ending = new Map<number, Card>();
+let markupEncoder:
+  | Promise<typeof import('@lynx-js/web-core/encode')>
+  | undefined;
+
+function loadMarkupEncoder(): Promise<
+  typeof import('@lynx-js/web-core/encode')
+> {
+  return (markupEncoder ??= import(
+    /* webpackChunkName: "web-core-markup-encoder" */
+    /* webpackMode: "lazy" */
+    /* webpackFetchPriority: "low" */
+    /* webpackPrefetch: false */
+    /* webpackPreload: false */
+    '@lynx-js/web-core/encode'
+  ));
+}
+
+async function compileXml(id: number, source: string): Promise<void> {
+  try {
+    const { encodeLynxXML } = await loadMarkupEncoder();
+    const compiled = encodeLynxXML(source);
+    if (!compiled.success) {
+      send({ compiledXml: id, error: compiled.message }, []);
+      return;
+    }
+    const bytes = Uint8Array.from(compiled.buffer);
+    send({ compiledXml: id, bytes }, [bytes.buffer]);
+  } catch (error) {
+    send(
+      {
+        compiledXml: id,
+        error: error instanceof Error ? error.message : String(error),
+      },
+      [],
+    );
+  }
+}
 
 scope.addEventListener(
   'message',
   ({ data }: MessageEvent<PageToEngine>) => {
     if ('font' in data) {
       addPageFont(data.font);
+      return;
+    }
+    if ('compileXml' in data) {
+      void compileXml(data.compileXml, data.source);
       return;
     }
     const { card, message } = data;

@@ -1746,7 +1746,8 @@ export function createElementPapi(scope: object, host: ElementHost) {
     // — observable, and what web-core's complete-record setter does.
     const declarations: string[] = [];
     const record = value as Record<string, unknown>;
-    for (const [key, declaration] of Object.entries(record)) {
+    for (const key of Object.keys(record)) {
+      const declaration = record[key];
       if (declaration === null || declaration === undefined) {
         continue;
       }
@@ -1811,11 +1812,23 @@ export function createElementPapi(scope: object, host: ElementHost) {
    * `StyleInfo` from its host card's, and here a lazy bundle's `StyleInfo`
    * applies to the whole page, as in native Lynx.
    */
+  const singleId = [0];
   function __SetCSSId(
     elements: unknown,
     cssId: unknown,
   ): undefined {
-    setCssIds((elements as unknown[]).map(nodeIdOf), cssIdOf(cssId));
+    const list = elements as unknown[];
+    const id = cssIdOf(cssId);
+    if (list.length === 1) {
+      singleId[0] = nodeIdOf(list[0]);
+      setCssIds(singleId, id);
+      return undefined;
+    }
+    const ids = new Array<number>(list.length);
+    for (let i = 0; i < list.length; i += 1) {
+      ids[i] = nodeIdOf(list[i]);
+    }
+    setCssIds(ids, id);
     return undefined;
   }
 

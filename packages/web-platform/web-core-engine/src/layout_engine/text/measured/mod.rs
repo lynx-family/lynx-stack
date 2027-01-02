@@ -43,6 +43,7 @@ mod vertical;
 
 pub(in crate::layout_engine::text) use analysis::BaseDirection;
 pub(in crate::layout_engine::text) use analysis::is_mandatory_break;
+pub use analysis::warmup_segmenters;
 pub(in crate::layout_engine::text) use breaker::FIT_SLACK;
 pub(in crate::layout_engine::text) use cache::Measures;
 pub(crate) use caret::{Affinity, Caret};

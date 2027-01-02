@@ -48,15 +48,41 @@ import type {
 import { isMainThreadMethod } from '../../runtime/main-thread-methods.js';
 import type { CardHost } from '../card-host.js';
 import { createCompileFunction } from '../compile.js';
+import {
+  decodeCustomSections,
+  decodeLepusCode,
+  parsePageConfig,
+  placeContainerSources,
+} from '../container-sources.js';
 import { engineTime, type RealmContext } from './context.js';
+
+/** Reusable scratch buffer avoiding per-call `Float64Array` allocations for node ID lists. */
+const SCRATCH_IDS = new Float64Array(128);
+const SCRATCH_IDS_BYTES = new Uint8Array(SCRATCH_IDS.buffer);
 
 /** Node ids as the engine takes and answers them: the bytes of packed `f64`s. */
 function packIds(ids: number[]): Uint8Array {
+  const len = ids.length;
+  if (len <= SCRATCH_IDS.length) {
+    for (let i = 0; i < len; i += 1) {
+      SCRATCH_IDS[i] = ids[i]!;
+    }
+    return SCRATCH_IDS_BYTES.subarray(0, len * 8);
+  }
   return new Uint8Array(Float64Array.from(ids).buffer);
 }
 
 function unpackIds(packed: Uint8Array): number[] {
-  return [...new Float64Array(packed.buffer)];
+  const floats = new Float64Array(
+    packed.buffer,
+    packed.byteOffset,
+    packed.byteLength >>> 3,
+  );
+  const out = new Array<number>(floats.length);
+  for (let i = 0; i < floats.length; i += 1) {
+    out[i] = floats[i]!;
+  }
+  return out;
 }
 
 /** web-core's `ErrorCode.SUCCESS` and `ErrorCode.NODE_NOT_FOUND`. */
@@ -94,8 +120,24 @@ export function createHost(
     cardHost.post({ type: 'scriptError', error });
   }
 
+  /**
+   * Coalesces ReactLynx's consecutive `__RemoveElement(parent, child)` followed
+   * immediately by `__InsertElementBefore(parent, child, ref)` into a single
+   * `insertBefore`, preserving the subtree's computed styles and layout caches.
+   */
+  let pendingRemove: number | undefined;
+
+  function flushPendingRemove(): void {
+    if (pendingRemove !== undefined) {
+      const id = pendingRemove;
+      pendingRemove = undefined;
+      engine().removeElement(id);
+    }
+  }
+
   /** One flush, whose restyle finds every animation where it is by now. */
   function flushNow(): void {
+    flushPendingRemove();
     engine().syncClock(engineTime());
     context.postFlush(engine().flush());
   }
@@ -147,6 +189,7 @@ export function createHost(
 
   /** Opens the dispatch of one event the main thread reported, by the shape of its facts. */
   function beginRouted(message: EventMessage, timestamp: number): boolean {
+    flushPendingRemove();
     const wasm = engine();
     const { name, target, bubbles, facts } = message;
     if (facts.kind === 'key') {
@@ -236,6 +279,7 @@ export function createHost(
   function dispatchRouted(message: EventMessage): void {
     const { name, target, facts, over } = message;
     enter(() => {
+      flushPendingRemove();
       if (over !== undefined) engine().followHover(over ?? undefined);
       if (beginRouted(message, timelineMilliseconds())) runDispatch();
       if (facts.kind === 'pointer') {
@@ -299,13 +343,20 @@ export function createHost(
 
   /** `CardCalls.installContainer`: a container with a style sheet of its own changes the page without a flush of the card's. */
   function installContainer(url: string, bundle: BundleSections): void {
+    const config = parsePageConfig(bundle.config);
+    const lepusCode = decodeLepusCode(bundle.lepusCode);
+    const parsedCustom = decodeCustomSections(bundle.customSections);
     const styled = engine().installContainer(
       url,
-      bundle.config,
       bundle.styleInfo,
       bundle.customSectionsStyleInfo,
-      bundle.lepusCode,
-      bundle.customSections,
+    );
+    placeContainerSources(
+      context.sources,
+      url,
+      config.isLazy,
+      lepusCode,
+      parsedCustom,
     );
     context.fetched.add(url);
     if (styled) flushNow();
@@ -318,8 +369,10 @@ export function createHost(
   }
 
   /** `CardRequests.inspect`. */
-  const inspect: CardRequests['inspect'] = (call, args) =>
-    cardHost.inspect({ engine: engine(), flush: flushNow }, call, args);
+  const inspect: CardRequests['inspect'] = (call, args) => {
+    flushPendingRemove();
+    return cardHost.inspect({ engine: engine(), flush: flushNow }, call, args);
+  };
 
   function requestAnimationFrame(callback: (time: number) => void): number {
     // At the call, as the browser's.
@@ -399,6 +452,7 @@ export function createHost(
     firstOnly: 0 | 1,
     inclusive: 0 | 1,
   ): number[] {
+    flushPendingRemove();
     return unpackIds(
       engine().queryElementIds(root, selector, firstOnly, inclusive),
     );
@@ -454,6 +508,7 @@ export function createHost(
     method: string,
     params: string,
   ): string | number | Promise<MethodAnswer> {
+    flushPendingRemove();
     const runsThere = isMainThreadMethod(engine().elementKind(nodeId), method);
     if (method !== 'boundingClientRect' && !runsThere) {
       return engine().invokeElementMethod(nodeId, method, params) as
@@ -583,18 +638,22 @@ export function createHost(
     nodeId: number,
     properties: string,
   ): string {
+    flushPendingRemove();
     return engine().getComputedStyleMap(nodeId, properties, 1);
   }
 
   function childElementIds(nodeId: number): number[] {
+    flushPendingRemove();
     return unpackIds(engine().childElementIds(nodeId));
   }
 
   function parentNode(nodeId: number): number | null {
+    flushPendingRemove();
     return engine().parentNode(nodeId) ?? null;
   }
 
   function childIndex(nodeId: number): number {
+    flushPendingRemove();
     return engine().childIndex(nodeId);
   }
 
@@ -602,6 +661,7 @@ export function createHost(
     scrollerId: number,
     childId: number,
   ): string {
+    flushPendingRemove();
     return engine().scrollRelevanceSpan(scrollerId, childId);
   }
 
@@ -610,14 +670,23 @@ export function createHost(
     child: number,
     reference: number | null,
   ): void {
+    if (pendingRemove === child) {
+      pendingRemove = undefined;
+    } else {
+      flushPendingRemove();
+    }
     engine().insertBefore(parent, child, reference ?? undefined);
   }
 
   function removeElement(child: number): void {
-    engine().removeElement(child);
+    if (pendingRemove !== undefined && pendingRemove !== child) {
+      flushPendingRemove();
+    }
+    pendingRemove = child;
   }
 
   function replaceElement(newElement: number, oldElement: number): void {
+    flushPendingRemove();
     engine().replaceElement(newElement, oldElement);
   }
 
@@ -626,10 +695,12 @@ export function createHost(
     newIds: number[],
     oldIds: number[],
   ): void {
+    flushPendingRemove();
     engine().replaceElements(parent, packIds(newIds), packIds(oldIds));
   }
 
   function swapElement(childA: number, childB: number): void {
+    flushPendingRemove();
     engine().swapElement(childA, childB);
   }
 
@@ -638,16 +709,23 @@ export function createHost(
     positions: number[],
     itemKeys: (string | null)[],
   ): number[] {
+    flushPendingRemove();
     return unpackIds(
       engine().createPlaceholders(list, Float64Array.from(positions), itemKeys),
     );
   }
 
   function releaseElement(nodeId: number): void {
+    flushPendingRemove();
     engine().releaseElement(nodeId);
   }
 
   function dropElement(nodeId: number, placeholders?: number[]): void {
+    if (pendingRemove === nodeId) {
+      pendingRemove = undefined;
+    } else {
+      flushPendingRemove();
+    }
     engine().dropElement(
       nodeId,
       placeholders === undefined ? undefined : packIds(placeholders),
@@ -747,6 +825,7 @@ export function createHost(
     bubbles: boolean,
     detail: unknown,
   ): void {
+    flushPendingRemove();
     const begun = engine().beginClonedEvent(
       name,
       engine().numberElement('dispatchCustomEvent', nodeId),
@@ -789,16 +868,8 @@ export function createHost(
     natives.clearTimeout(Number(id));
   }
 
-  let parsedSections: ReturnType<WebCoreWasmNative['customSections']>;
-
-  function customSections(): typeof parsedSections {
-    if (context.customSections !== undefined) {
-      parsedSections = JSON.parse(
-        new TextDecoder('utf-16le').decode(context.customSections),
-      ) as typeof parsedSections;
-      context.customSections = undefined;
-    }
-    return parsedSections;
+  function customSections(): ReturnType<WebCoreWasmNative['customSections']> {
+    return context.customSections;
   }
 
   function fetchResource(url: string): true | Promise<void> {
@@ -829,7 +900,7 @@ export function createHost(
     parameters: string,
   ): ((...values: unknown[]) => unknown) | undefined {
     const resolved = absolute(url);
-    const body = engine().mainThreadBody(resolved);
+    const body = context.sources.get(resolved);
     if (body === undefined) return undefined;
     return compile(parameters, `${body}\n//# sourceURL=${resolved}`);
   }

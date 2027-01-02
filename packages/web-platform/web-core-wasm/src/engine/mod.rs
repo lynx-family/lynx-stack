@@ -157,18 +157,21 @@ fn new_document(
   config: PageConfig,
   fonts: &Fonts,
 ) -> LynxDocument {
-  let mut document = components.new_document(
+  let mut extra: smallvec::SmallVec<[&UserAgentStylesheet; 3]> =
+    smallvec::smallvec![&*BUILT_CELL_SHEET, &*player::SHEET];
+  if let Some(host_sheet) = fonts.host_family_sheet() {
+    extra.push(host_sheet);
+  }
+  let mut document = components.new_document_with_sheets(
     web_core_engine::link::Viewport::new(viewport.width, viewport.height)
       .with_device_pixel_ratio(viewport.snap_ratio),
     config,
+    &extra,
   );
   document.set_indefinite_viewport_height(viewport.auto_height);
   document.set_layout_grid(Some(BLINK_LAYOUT_UNITS_PER_PX));
   document.set_circular_items_drawn_once();
   document.set_text_measurer(fonts.host.measurer());
-  document.add_user_agent_stylesheet(&BUILT_CELL_SHEET);
-  document.add_user_agent_stylesheet(&player::SHEET);
-  fonts.add_host_family(&mut document);
   document.observe(attributes::UNREAD);
   document.start_layout_box_reporting();
   document.start_style_change_reporting();
@@ -214,11 +217,97 @@ impl core::fmt::Debug for Engine {
   }
 }
 
+#[derive(Debug)]
+struct WarmupFontHost;
+
+impl FontHost for WarmupFontHost {
+  fn measurer(&self) -> Box<dyn web_core_engine::link::TextMeasurer> {
+    #[derive(Debug)]
+    struct FixedMeasurer;
+    impl web_core_engine::link::TextMeasurer for FixedMeasurer {
+      fn advances(
+        &self,
+        _: &web_core_engine::link::FontDescription,
+        strings: &[&str],
+        out: &mut [f32],
+      ) {
+        for (string, advance) in strings.iter().zip(out) {
+          #[expect(clippy::cast_precision_loss, reason = "short warmup probe text")]
+          {
+            *advance = string.len() as f32 * 8.0;
+          }
+        }
+      }
+      fn metrics(
+        &self,
+        _: &web_core_engine::link::FontDescription,
+      ) -> web_core_engine::link::FontMetrics {
+        web_core_engine::link::FontMetrics {
+          ascent: 12.0,
+          descent: 4.0,
+          x_height: 6.0,
+        }
+      }
+    }
+    Box::new(FixedMeasurer)
+  }
+
+  fn declare(&self, _: &web_core_engine::link::DeclaredFontFace) {}
+
+  fn remove(&self, _: web_core_engine::link::FontFaceId) {}
+}
+
+static WARMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 impl Engine {
+  pub(crate) fn warmup() {
+    use std::sync::atomic::Ordering;
+    if WARMED.swap(true, Ordering::Relaxed) {
+      return;
+    }
+    web_core_engine::lynx::warmup_ua_sheets();
+    let _ = &*BUILT_CELL_SHEET;
+    let _ = &*player::SHEET;
+    style::warmup();
+    text::warmup();
+    let mut engine = Self::with_host_font(
+      Viewport {
+        width: 393.0,
+        height: 727.0,
+        snap_ratio: 2.0,
+        auto_height: false,
+      },
+      PageConfig::default(),
+      Rc::new(WarmupFontHost),
+      None,
+    );
+    let root = engine.document().document_element().id();
+    let view = engine.document_mut().create_element("view");
+    let txt = engine.document_mut().create_element("text");
+    let raw = engine.document_mut().create_element("raw-text");
+    engine.document_mut().set_attribute(raw, "text", "x");
+    engine.document_mut().append_child(txt, raw);
+    engine.document_mut().append_child(view, txt);
+    engine.document_mut().append_child(root, view);
+    let _ = engine.flush();
+  }
+
+  #[cfg(test)]
   #[must_use]
   pub(crate) fn new(viewport: Viewport, config: PageConfig, fonts: Rc<dyn FontHost>) -> Self {
+    Self::with_host_font(viewport, config, fonts, None)
+  }
+
+  #[must_use]
+  pub(crate) fn with_host_font(
+    viewport: Viewport,
+    config: PageConfig,
+    fonts: Rc<dyn FontHost>,
+    host_font_family: Option<&str>,
+  ) -> Self {
+    WARMED.store(true, std::sync::atomic::Ordering::Relaxed);
     let components = Components::default();
-    let fonts = Fonts::new(fonts);
+    let fonts = Fonts::with_host_family(fonts, host_font_family);
     Self {
       document: new_document(&components, viewport, config, &fonts),
       components,
@@ -330,8 +419,12 @@ impl Engine {
     if self.writer.sequence() != 0 || !self.document.document_element().child_ids().is_empty() {
       return Err(BundleError::DocumentInUse);
     }
-    let template = web::decode(sections).map_err(BundleError::Decode)?;
-    let config = template.page_config();
+    let decoded = web::decode_styles(
+      sections.style_info.as_deref(),
+      sections.custom_sections_style_info.as_deref(),
+    )
+    .map_err(BundleError::Decode)?;
+    let config = sections.config;
     if SheetConfig::of(config) != SheetConfig::of(self.config) {
       self.components = Components::default();
       self.layout_change = LayoutChangeObserver::default();
@@ -341,12 +434,14 @@ impl Engine {
       }
     }
     self.config = config;
-    let sheet = template.style_sheet.as_ref();
+    let sheet = decoded.style_sheet.as_ref();
     self.entry_sheet = Some(add_preparsed_style_sheet(
       &mut self.document,
       sheet.unwrap_or(&PreparsedStyleSheet::default()),
     ));
-    Ok(LoadedBundle::from_template(template))
+    Ok(LoadedBundle {
+      named_style_sheets: decoded.named_style_sheets,
+    })
   }
 
   pub(crate) fn replace_entry_sheet(&mut self, style_info: &[u8]) -> Result<(), BundleError> {
@@ -478,11 +573,13 @@ impl Engine {
   }
 
   pub(crate) fn tick(&mut self, now_ms: f64) -> Option<Vec<u8>> {
+    web_core_engine::link::clock::sync_clock(now_ms);
     let _ = self.document.advance_animations(now_ms / 1000.0);
     self.flush()
   }
 
   pub(crate) fn sync_clock(&mut self, now_ms: f64) {
+    web_core_engine::link::clock::sync_clock(now_ms);
     self.document.sync_animation_clock(now_ms / 1000.0);
   }
 
@@ -529,6 +626,7 @@ impl Engine {
       &boxes,
       &styles,
     );
+    drop(boxes);
     self.text.drop_stale_inlines(
       &self.document,
       &collected.changes.check,
@@ -566,6 +664,7 @@ impl Engine {
       operations.as_ref(),
       &mut output,
     );
+    drop(created);
     let scrollers = self.tree.scrollers_above(
       &self.document,
       reconciled
@@ -692,8 +791,23 @@ impl Engine {
       .collect();
     hosts.sort_unstable_by_key(|(wire, _)| *wire);
     hosts.dedup();
+    if hosts.is_empty() {
+      return;
+    }
+    for &(_, host) in &hosts {
+      self.text.ensure_reporting(&mut self.document, host);
+    }
+    let mut reader = TextState::new_reader(&self.document);
     for (_, host) in hosts {
-      let written = self.write_text(host);
+      let is_parent = !self.tree.children_of(host).is_empty();
+      let written = self.text.write_with_reader(
+        &self.document,
+        &mut reader,
+        host,
+        is_parent,
+        &mut self.writer,
+        &mut self.ids,
+      );
       if (written || !reconciled.revealed.contains(&host))
         && self.document.has_listener(host, TEXT_LAYOUT_EVENT)
         && (reflowed.contains(&host) || reconciled.created.contains(&host))
@@ -703,6 +817,7 @@ impl Engine {
     }
   }
 
+  #[cfg(test)]
   fn write_text(&mut self, host: NodeId) -> bool {
     self.text.write(
       &mut self.document,

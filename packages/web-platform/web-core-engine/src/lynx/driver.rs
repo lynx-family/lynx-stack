@@ -27,7 +27,7 @@ use std::cell::RefCell;
 
 use crate::link::clock::ClockInstant;
 use crate::link::layout::Layout;
-use crate::link::{ImageEvent, NodeId, Vector2D};
+use crate::link::{ImageEvent, NodeId, UserAgentStylesheet, Vector2D};
 use smallvec::SmallVec;
 
 use crate::lynx::list_target::ListTargets;
@@ -55,6 +55,16 @@ pub struct HeardScrolls {
 impl Components {
   #[must_use]
   pub fn new_document(&self, viewport: Viewport, config: PageConfig) -> LynxDocument {
+    self.new_document_with_sheets(viewport, config, &[])
+  }
+
+  #[must_use]
+  pub fn new_document_with_sheets(
+    &self,
+    viewport: Viewport,
+    config: PageConfig,
+    extra_ua_sheets: &[&UserAgentStylesheet],
+  ) -> LynxDocument {
     self.images.clear();
     self.autoplays.clear();
     self.list_targets.clear();
@@ -66,6 +76,7 @@ impl Components {
       self.autoplays.clone(),
       self.images.clone(),
       self.list_targets.clone(),
+      extra_ua_sheets,
     )
   }
 

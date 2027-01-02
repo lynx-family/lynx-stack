@@ -489,8 +489,14 @@ export interface FontMessage {
   font: FontFaceData;
 }
 
+/** Compiles a buildless Lynx XML card into `.web.bundle` bytes inside the engine's Worker. */
+export interface CompileXmlMessage {
+  compileXml: number;
+  source: string;
+}
+
 /** What the page sends the engine's Worker. */
-export type PageToEngine = CardMessage | FontMessage;
+export type PageToEngine = CardMessage | FontMessage | CompileXmlMessage;
 
 /** One UI-op flush (`docs/ui-ops.md`). */
 export interface FlushMessage {
@@ -653,8 +659,8 @@ export interface StartBackgroundMessage {
 
 /**
  * What a card asks of the page, for itself or for its background script: what
- * needs the element, or the document's decode worker. A call the card waits for
- * is answered by `pageAnswer`.
+ * needs the element or bundle resource loading. A call the card waits for is
+ * answered by `pageAnswer`.
  */
 export interface PageRequests {
   /** The bundle at the absolute `url`, through the element's `fetch` event. */
@@ -752,9 +758,17 @@ export interface LoadedMessage {
   loaded: true;
 }
 
+/** Answer to {@link CompileXmlMessage}. */
+export interface CompiledXmlMessage {
+  compiledXml: number;
+  bytes?: Uint8Array<ArrayBuffer>;
+  error?: string;
+}
+
 /** What the engine's Worker sends the page. */
 export type EngineToPage =
   | LoadedMessage
   | { card: number; message: EngineToMain }
   | FontFaceMessage
-  | FontFaceRemovedMessage;
+  | FontFaceRemovedMessage
+  | CompiledXmlMessage;

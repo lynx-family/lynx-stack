@@ -120,11 +120,32 @@ export class Card {
       post: (message) => {
         this.#post(message);
       },
-      createEngine: async (...viewport) => {
+      createEngine: async (
+        width,
+        height,
+        snapRatio,
+        autoHeight,
+        hostFontFamily,
+        defaultDisplayLinear,
+        defaultOverflowVisible,
+        enableCssSelector,
+        enableCssInheritance,
+      ) => {
         const instance = await engineInstance();
         if (this.#closed) throw CLOSED;
         this.#instance = instance;
-        this.#engine = instance.createEngine(...viewport, this.#fonts);
+        this.#engine = instance.createEngine(
+          width,
+          height,
+          snapRatio,
+          autoHeight,
+          this.#fonts,
+          hostFontFamily,
+          defaultDisplayLinear,
+          defaultOverflowVisible,
+          enableCssSelector,
+          enableCssInheritance,
+        );
         return this.#engine;
       },
       pageFontsSettled,

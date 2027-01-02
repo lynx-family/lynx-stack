@@ -205,8 +205,21 @@ const TAGS: Readonly<Record<Kind, string>> = {
   [Kind.Audio]: 'audio',
 };
 
+const PX_CACHE: string[] = Array.from(
+  { length: 2049 },
+  (_, index) => `${String(index)}px`,
+);
+
 function px(value: number): string {
-  return `${String(value)}px`;
+  return Number.isInteger(value) && value >= 0 && value <= 2048
+    ? PX_CACHE[value]!
+    : `${String(value)}px`;
+}
+
+const WIRE_ID = Symbol('wireId');
+
+interface TaggedElement extends Element {
+  [WIRE_ID]?: number;
 }
 
 /** What a node has of `SetLayout` besides its rectangle: three inline declarations and `CONTAINED_ATTRIBUTE`. */
@@ -271,14 +284,13 @@ class Tree implements UiOpVisitor {
   readonly #fields: FieldSink | undefined;
   readonly #animations: AnimationSink | undefined;
   #animated: NodeAnimations[] = [];
-  readonly #nodes = new Map<number, HTMLElement>();
-  readonly #ids = new WeakMap<Element, number>();
-  readonly #fragments = new WeakMap<Element, number>();
+  #nodes: (HTMLElement | undefined)[] = [];
   readonly #events = new Map<number, Set<string>>();
   readonly #inlineParents = new Map<number, number>();
-  readonly #textLayers = new Map<number, HTMLElement>();
-  readonly #extents = new Map<number, HTMLElement>();
-  readonly #written = new Map<number, number>();
+  #textLayers: (HTMLElement | undefined)[] = [];
+  #extents: (HTMLElement | undefined)[] = [];
+  #written: (number | undefined)[] = [];
+  #layouts: (Float32Array | undefined)[] = [];
   readonly #scroll: ScrollSink | undefined;
   #topLayer: HTMLElement | null = null;
   #root: HTMLElement | null = null;
@@ -330,19 +342,21 @@ class Tree implements UiOpVisitor {
   }
 
   elementOf(id: number): HTMLElement | undefined {
-    return this.#nodes.get(id);
+    return id === NONE ? undefined : this.#nodes[id];
   }
 
   idOf(target: Node): number | null {
+    let found: number | null = null;
     for (
       let node: Node | null = target;
-      node !== null && node !== this.#container;
+      node !== null;
       node = node.parentNode
     ) {
-      if (node.nodeType !== 1) continue;
-      const element = node as Element;
-      const id = this.#ids.get(element) ?? this.#fragments.get(element);
-      if (id !== undefined) return id;
+      if (node === this.#container) return found;
+      if (node.nodeType === 1 && found === null) {
+        const id = (node as TaggedElement)[WIRE_ID];
+        if (id !== undefined) found = id;
+      }
     }
     return null;
   }
@@ -352,12 +366,13 @@ class Tree implements UiOpVisitor {
     this.#topLayer = null;
     this.#root?.remove();
     this.#root = null;
-    this.#nodes.clear();
+    this.#nodes.length = 0;
     this.#events.clear();
     this.#inlineParents.clear();
-    this.#textLayers.clear();
-    this.#extents.clear();
-    this.#written.clear();
+    this.#textLayers.length = 0;
+    this.#extents.length = 0;
+    this.#written.length = 0;
+    this.#layouts.length = 0;
   }
 
   /** The nearest scroll container above `element` that scrolls by itself (`overflow: auto` or `scroll`). */
@@ -367,8 +382,8 @@ class Tree implements UiOpVisitor {
       above !== null;
       above = above.parentElement
     ) {
-      const id = this.#ids.get(above);
-      if (id === undefined || !this.#extents.has(id)) continue;
+      const id = (above as TaggedElement)[WIRE_ID];
+      if (id === undefined || this.#extents[id] === undefined) continue;
       const { overflowX, overflowY } = (above as HTMLElement).style;
       if (
         overflowX === 'scroll' || overflowY === 'scroll' || overflowX === 'auto'
@@ -379,7 +394,7 @@ class Tree implements UiOpVisitor {
   }
 
   #node(opcode: number, id: number): HTMLElement {
-    const element = this.#nodes.get(id);
+    const element = id === NONE ? undefined : this.#nodes[id];
     if (element === undefined) {
       throw new UiOpProtocolError(opcode, id, 'unknown node');
     }
@@ -398,7 +413,7 @@ class Tree implements UiOpVisitor {
   }
 
   create(id: number, kind: Kind): void {
-    if (this.#nodes.has(id)) {
+    if (id === NONE || this.#nodes[id] !== undefined) {
       throw new UiOpProtocolError(Opcode.Create, id, 'node exists');
     }
     const element = this.#document.createElement(TAGS[kind]);
@@ -410,8 +425,8 @@ class Tree implements UiOpVisitor {
       // The browser's drag of an image would end a press that moves with `pointercancel` and no `pointerup`.
       element.setAttribute('draggable', 'false');
     }
-    this.#nodes.set(id, element);
-    this.#ids.set(element, id);
+    this.#nodes[id] = element;
+    (element as TaggedElement)[WIRE_ID] = id;
     this.#onElement?.(id, kind);
   }
 
@@ -427,6 +442,12 @@ class Tree implements UiOpVisitor {
         before!,
         `node is not a child of ${String(parent)}`,
       );
+    }
+    if (
+      childElement.parentNode === parentElement
+      && childElement.nextSibling === reference
+    ) {
+      return;
     }
     this.#scroll?.moving(childElement);
     parentElement.insertBefore(childElement, reference);
@@ -449,11 +470,12 @@ class Tree implements UiOpVisitor {
     const element = this.#node(Opcode.Destroy, id);
     stickyWrapperOf(element).remove();
     this.#scroll?.removed(id);
-    this.#nodes.delete(id);
+    this.#nodes[id] = undefined;
     this.#inlineParents.delete(id);
-    this.#textLayers.delete(id);
-    this.#written.delete(id);
-    this.#extents.delete(id);
+    this.#textLayers[id] = undefined;
+    this.#written[id] = undefined;
+    this.#layouts[id] = undefined;
+    this.#extents[id] = undefined;
     if (this.#root === element) this.#root = null;
     this.#onElement?.(id);
   }
@@ -497,64 +519,149 @@ class Tree implements UiOpVisitor {
     const element = this.#node(Opcode.SetLayout, id);
     const style = element.style;
     const fixed = (flags & LAYOUT_FIXED) !== 0;
-    const before = this.#written.get(id) ?? 0;
-    const wasFixed = (before & FIXED) !== 0;
-    if (fixed && !wasFixed) style.position = 'fixed';
-    else if (wasFixed && !fixed) style.removeProperty('position');
-    let extent = this.#extents.get(id);
+    const before = this.#written[id] ?? 0;
+    let extent = this.#extents[id];
     if ((flags & LAYOUT_SCROLL_EXTENT) !== 0) {
       if (extent === undefined) {
         extent = this.#document.createElement('div');
         extent.setAttribute(SCROLL_EXTENT_ATTRIBUTE, '');
-        this.#extents.set(id, extent);
+        this.#extents[id] = extent;
         element.prepend(extent);
       }
-      extent.style.width = px(scrollWidth);
-      extent.style.height = px(scrollHeight);
+      extent.style.cssText = `width:${px(scrollWidth)};height:${
+        px(scrollHeight)
+      }`;
     } else if (extent !== undefined) {
       extent.remove();
-      this.#extents.delete(id);
+      this.#extents[id] = undefined;
       this.#scroll?.removed(id);
     }
-    style.left = px(x);
-    style.top = px(y);
-    if (element === this.#root) {
-      style.setProperty('width', px(width), 'important');
-      style.setProperty('height', px(height), 'important');
-    } else {
-      style.width = px(width);
-      style.height = px(height);
-    }
-    // The sheet's base is 0 for both, so a zero is written only over another value.
-    let written = fixed ? FIXED : 0;
-    if (
-      paddingTop !== 0 || paddingRight !== 0 || paddingBottom !== 0
-      || paddingLeft !== 0
-    ) {
-      written |= PADDING;
-      style.padding = `${px(paddingTop)} ${px(paddingRight)} ${
-        px(paddingBottom)
-      } ${px(paddingLeft)}`;
-    } else if ((before & PADDING) !== 0) {
-      style.removeProperty('padding');
-    }
-    if (
-      borderTop !== 0 || borderRight !== 0 || borderBottom !== 0
-      || borderLeft !== 0
-    ) {
-      written |= BORDER;
-      style.borderWidth = `${px(borderTop)} ${px(borderRight)} ${
-        px(borderBottom)
-      } ${px(borderLeft)}`;
-    } else if ((before & BORDER) !== 0) {
-      style.removeProperty('border-width');
-    }
+
+    const hasPadding = paddingTop !== 0 || paddingRight !== 0
+      || paddingBottom !== 0 || paddingLeft !== 0;
+    const hasBorder = borderTop !== 0 || borderRight !== 0
+      || borderBottom !== 0 || borderLeft !== 0;
     const contained = (flags & LAYOUT_CONTAINED) !== 0;
+    let written = fixed ? FIXED : 0;
+    if (hasPadding) written |= PADDING;
+    if (hasBorder) written |= BORDER;
     if (contained) written |= CONTAINED;
+
+    const prev = this.#layouts[id];
+    // Fast path for newly created non-root boxes that have no inline styles yet:
+    // write all geometry properties in a single CSSOM `cssText` mutation.
+    if (
+      prev === undefined && before === 0 && element !== this.#root
+      && style.length === 0
+    ) {
+      let css = `left:${px(x)};top:${px(y)};width:${px(width)};height:${
+        px(height)
+      }`;
+      if (fixed) css += ';position:fixed';
+      if (hasPadding) {
+        css += `;padding:${px(paddingTop)} ${px(paddingRight)} ${
+          px(paddingBottom)
+        } ${px(paddingLeft)}`;
+      }
+      if (hasBorder) {
+        css += `;border-width:${px(borderTop)} ${px(borderRight)} ${
+          px(borderBottom)
+        } ${px(borderLeft)}`;
+      }
+      style.cssText = css;
+    } else if (prev !== undefined) {
+      const wasFixed = (before & FIXED) !== 0;
+      if (fixed && !wasFixed) style.position = 'fixed';
+      else if (wasFixed && !fixed) style.removeProperty('position');
+      if (prev[0] !== x) style.left = px(x);
+      if (prev[1] !== y) style.top = px(y);
+      if (element === this.#root) {
+        if (prev[2] !== width) {
+          style.setProperty('width', px(width), 'important');
+        }
+        if (prev[3] !== height) {
+          style.setProperty('height', px(height), 'important');
+        }
+      } else {
+        if (prev[2] !== width) style.width = px(width);
+        if (prev[3] !== height) style.height = px(height);
+      }
+      if (hasPadding) {
+        if (
+          (before & PADDING) === 0
+          || prev[4] !== paddingTop || prev[5] !== paddingRight
+          || prev[6] !== paddingBottom || prev[7] !== paddingLeft
+        ) {
+          style.padding = `${px(paddingTop)} ${px(paddingRight)} ${
+            px(paddingBottom)
+          } ${px(paddingLeft)}`;
+        }
+      } else if ((before & PADDING) !== 0) {
+        style.removeProperty('padding');
+      }
+      if (hasBorder) {
+        if (
+          (before & BORDER) === 0
+          || prev[8] !== borderTop || prev[9] !== borderRight
+          || prev[10] !== borderBottom || prev[11] !== borderLeft
+        ) {
+          style.borderWidth = `${px(borderTop)} ${px(borderRight)} ${
+            px(borderBottom)
+          } ${px(borderLeft)}`;
+        }
+      } else if ((before & BORDER) !== 0) {
+        style.removeProperty('border-width');
+      }
+    } else {
+      const wasFixed = (before & FIXED) !== 0;
+      if (fixed && !wasFixed) style.position = 'fixed';
+      else if (wasFixed && !fixed) style.removeProperty('position');
+      style.left = px(x);
+      style.top = px(y);
+      if (element === this.#root) {
+        style.setProperty('width', px(width), 'important');
+        style.setProperty('height', px(height), 'important');
+      } else {
+        style.width = px(width);
+        style.height = px(height);
+      }
+      if (hasPadding) {
+        style.padding = `${px(paddingTop)} ${px(paddingRight)} ${
+          px(paddingBottom)
+        } ${px(paddingLeft)}`;
+      } else if ((before & PADDING) !== 0) {
+        style.removeProperty('padding');
+      }
+      if (hasBorder) {
+        style.borderWidth = `${px(borderTop)} ${px(borderRight)} ${
+          px(borderBottom)
+        } ${px(borderLeft)}`;
+      } else if ((before & BORDER) !== 0) {
+        style.removeProperty('border-width');
+      }
+    }
+    let stored = prev;
+    if (stored === undefined) {
+      stored = new Float32Array(12);
+      this.#layouts[id] = stored;
+    }
+    stored[0] = x;
+    stored[1] = y;
+    stored[2] = width;
+    stored[3] = height;
+    stored[4] = paddingTop;
+    stored[5] = paddingRight;
+    stored[6] = paddingBottom;
+    stored[7] = paddingLeft;
+    stored[8] = borderTop;
+    stored[9] = borderRight;
+    stored[10] = borderBottom;
+    stored[11] = borderLeft;
+
     if (contained !== ((before & CONTAINED) !== 0)) {
       element.toggleAttribute(CONTAINED_ATTRIBUTE, contained);
     }
-    if (written !== before) this.#written.set(id, written);
+    if (written !== before) this.#written[id] = written;
   }
 
   scroll(op: ScrollOp): void {
@@ -632,17 +739,17 @@ class Tree implements UiOpVisitor {
       for (const node of looseNodes(host)) node.remove();
       host.removeAttribute(LOOSE_TEXT_ATTRIBUTE);
     }
-    let layer = this.#textLayers.get(id);
+    let layer = this.#textLayers[id];
     if (text.lineCount === 0) {
       layer?.remove();
-      this.#textLayers.delete(id);
+      this.#textLayers[id] = undefined;
       return;
     }
     const doc = this.#document;
     if (layer === undefined) {
       layer = doc.createElement('div');
       layer.setAttribute(TEXT_LAYER_ATTRIBUTE, '');
-      this.#textLayers.set(id, layer);
+      this.#textLayers[id] = layer;
     }
     if (host.firstChild !== layer) host.prepend(layer);
     const lines: HTMLElement[] = [];
@@ -700,7 +807,7 @@ class Tree implements UiOpVisitor {
             element.replaceChildren();
           } else {
             element.setAttribute(TEXT_INLINE_ATTRIBUTE, '');
-            this.#fragments.set(element, inline);
+            (element as TaggedElement)[WIRE_ID] = inline;
           }
           element.style.marginLeft = px(start - pen);
           pen = start;
@@ -729,9 +836,26 @@ class Tree implements UiOpVisitor {
 
   setLooseText(id: number, text: string, ends: Uint32Array): void {
     const host = this.#node(Opcode.SetLooseText, id);
-    if (this.#textLayers.has(id)) {
-      this.#textLayers.get(id)!.remove();
-      this.#textLayers.delete(id);
+    const layer = this.#textLayers[id];
+    if (ends.length === 0 && layer === undefined) {
+      const first = host.firstChild;
+      if (first === null) {
+        host.setAttribute(LOOSE_TEXT_ATTRIBUTE, '');
+        host.appendChild(this.#document.createTextNode(text));
+        return;
+      }
+      if (
+        first.nodeType === 3
+        && first.nextSibling === null
+        && host.hasAttribute(LOOSE_TEXT_ATTRIBUTE)
+      ) {
+        if (first.nodeValue !== text) first.nodeValue = text;
+        return;
+      }
+    }
+    if (layer !== undefined) {
+      layer.remove();
+      this.#textLayers[id] = undefined;
     }
     const nodes = looseNodes(host);
     const count = 1 + (ends.length / 3) * 2;

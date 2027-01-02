@@ -119,21 +119,18 @@ mounted before it.
 ## Loads
 
 A bundle a card loads is fetched for its element, whose `fetch` event is dispatched
-first (`ts/runtime/resource-loader.ts`), by the document's decode worker, which
-takes it apart. The card's own bundle is loaded in the same way, and its sections
-go to the engine with `start`.
+first (`ts/runtime/resource-loader.ts`), and sliced directly in memory (with buildless
+Lynx XML compiled lazily inside the engine's Worker). The card's own bundle is loaded
+in the same way, and its sections go to the engine with `start`.
 
-- **The decode worker** (`ts/decode-worker/`) is `@lynx-js/web-core/decode-worker`,
-  started by the document's first load and shared by its views. The page waits for
-  its `ready`, answers each `heartbreak`, and posts one `load` per bundle, with the
-  response of a `fetch` listener if one answered. `StyleInfo`,
-  `CustomSectionsStyleInfo` and `LepusCode` are asked for as the bytes
-  the bundle has (`rawSections`), `CustomSections` always comes so,
-  `Configurations` comes decoded and goes on as JSON text, and `Manifest` comes as
-  a blob URL per path, which the engine is not given. The sections are
-  collected and given on after `done`; an `error` gives none of them and revokes
-  the blob URLs. The worker names a load by its URL alone, so a second load of a
-  URL waits for the end of the first. No bundle is kept after its load.
+- **Direct binary decode & merged XML compilation** (`ts/runtime/resource-loader.ts`,
+  `ts/engine-worker/index.ts`) eliminates any separate decode Worker. Binary
+  `.web.bundle` sections (`StyleInfo`, `CustomSectionsStyleInfo`, `LepusCode`,
+  `CustomSections`, `Configurations`) are sliced directly in memory and `Manifest`
+  entries become blob URLs; if a section fails, no sections are returned and the
+  blob URLs are revoked. Buildless Lynx XML cards lazily load `@lynx-js/web-core/encode`
+  inside the shared engine Worker and compile to `.web.bundle` bytes off the main thread.
+  A second load of a URL waits for the end of the first. No bundle is kept after its load.
 - **A container** (`fetchResource`) is fetched and installed once per
   view (`ts/engine-worker/containers.ts`). The page fetches it
   (`PageRequests.loadBundle`) and transfers its sections. `CardCalls.installContainer` gives the
@@ -143,7 +140,7 @@ go to the engine with `start`.
   from then on, for the life of the view. The card's own URL counts as fetched from
   the start. A failure is not remembered. A file that is no bundle is a failed load.
 - **A CSS hot update** (`replaceStyleSheet`) (`ts/engine-worker/entry-style.ts`) has the bytes already, so the page, which is sent
-  them (`PageRequests.decodeBundle`), posts the worker a `load` under the card's URL with a response made of them
+  them (`PageRequests.decodeBundle`), decodes them under the card's URL
   (`decodeBundle`): nothing is fetched and no `fetch` event dispatched, and the updates
   of a view apply in the order of their calls. `CardCalls.replaceEntrySheet` gives the
   engine the `StyleInfo` section and flushes. The blob URLs of such a bundle are revoked

@@ -11,6 +11,7 @@
 import { encodeLynxXML } from '@lynx-js/web-core/encode';
 import { expect, test } from '@rstest/core';
 
+import { parsePageConfig } from '../../ts/engine-realm/container-sources.ts';
 import { bundleSections } from '../support/bundle-sections.ts';
 import { dump } from '../support/dump.ts';
 import {
@@ -33,13 +34,15 @@ test('lays out a card with the rules of its bundle', () => {
   const sections = bundleSections(encoded.buffer);
   const engine = createEngine(300, 200);
   engine.setBaseUrl('http://localhost/');
+  const config = parsePageConfig(sections.config);
   engine.loadBundle(
     'http://localhost/card.web.bundle',
-    sections.config,
+    config.defaultDisplayLinear,
+    config.defaultOverflowVisible,
+    config.enableCSSSelector,
+    config.enableCSSInheritance,
     sections.styleInfo,
     sections.customSectionsStyleInfo,
-    sections.lepusCode,
-    sections.customSections,
   );
   const page = engine.createPage();
   const append = (parent: number, tag: string, classes: string): number => {

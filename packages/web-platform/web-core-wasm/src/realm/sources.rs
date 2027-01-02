@@ -2,33 +2,18 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-//! What the engine holds of a card's scripts: every function body of
-//! each decoded container under the URL its realm loads it by.
+//! The style sheets of each installed container under the URLs a card's
+//! realm loads them by.
 //!
-//! A synchronous load is answered from here or refused (no thread
-//! waits on another), so a container has to be
-//! installed before a script names a section of it. The card's own bundle is
-//! the first container; `lynx.fetchBundle` installs the others, each under
-//! the URL it was fetched from, with the text and the URLs a page's own
-//! sections have. The page installs a URL once (`ts/engine-worker/containers.ts`), so
-//! nothing here is ever replaced and the sections of every container share one map.
-//!
-//! A container's page configuration is decoded and not kept: page policy is the
-//! card's. Its `StyleInfo` is handed back for the engine to mount.
-//!
-//! A style sheet is named by URL too: the bundle's own sheet, which the
-//! engine mounted when it loaded the bundle, or a named sheet of any
-//! container, kept here until a realm adopts it. The encoder writes the rules of
-//! a fetched container's `CSS` sections to its `StyleInfo` as well, so a named
-//! sheet whose rules stand there in one run counts as mounted with it and is not
-//! kept: a script that adopts it adds nothing.
+//! Script chunks (`LepusCode` and `CustomSections`) are held directly in the
+//! JavaScript realm's `Map<string, string>`, so WebAssembly linear memory holds
+//! only the parsed style sheets.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::bundle::FunctionBodyTable;
 use crate::bundle::section_url::{bundle_style_url, named_style_url};
-use crate::bundle::web::{self, BundleSections};
+use crate::bundle::web;
 use rustc_hash::FxHashMap;
 use url::Url;
 use web_core_engine::lynx::page::PreparsedStyleSheet;
@@ -42,7 +27,6 @@ pub(crate) enum StyleSheetAt<'a> {
 #[derive(Debug)]
 pub(crate) struct CardSources {
   card: Url,
-  main_thread: FxHashMap<String, String>,
   style_sheets: FxHashMap<String, Option<Arc<PreparsedStyleSheet>>>,
 }
 
@@ -56,31 +40,22 @@ fn has_rules_of(sheet: &PreparsedStyleSheet, named: &PreparsedStyleSheet) -> boo
 
 impl CardSources {
   #[must_use]
-  pub(crate) fn new(
-    card: Url,
-    table: FunctionBodyTable,
-    style_sheets: BTreeMap<String, Arc<PreparsedStyleSheet>>,
-  ) -> Self {
+  pub(crate) fn new(card: Url, style_sheets: BTreeMap<String, Arc<PreparsedStyleSheet>>) -> Self {
     let container = card.clone();
     let mut sources = Self {
       card,
-      main_thread: FxHashMap::default(),
       style_sheets: FxHashMap::default(),
     };
-    sources.hold(&container, table.main_thread, style_sheets, None);
+    sources.hold(&container, style_sheets, None);
     sources
   }
 
   fn hold(
     &mut self,
     container: &Url,
-    main_thread: Vec<(Url, String)>,
     style_sheets: BTreeMap<String, Arc<PreparsedStyleSheet>>,
     mounted: Option<&PreparsedStyleSheet>,
   ) {
-    self
-      .main_thread
-      .extend(main_thread.into_iter().map(|(at, body)| (at.into(), body)));
     self
       .style_sheets
       .extend(style_sheets.into_iter().map(|(name, sheet)| {
@@ -95,22 +70,15 @@ impl CardSources {
   pub(crate) fn install_container(
     &mut self,
     url: &Url,
-    sections: &BundleSections,
+    style_info: Option<&[u8]>,
+    custom_sections_style_info: Option<&[u8]>,
   ) -> Result<Option<PreparsedStyleSheet>, String> {
-    let mut template =
-      web::decode(sections).map_err(|error| format!("{url} could not be decoded: {error}"))?;
-    let style_sheet = template.style_sheet.take();
-    let named = std::mem::take(&mut template.named_style_sheets);
-    let table = template
-      .function_body_table(url)
-      .map_err(|conflict| conflict.to_string())?;
-    self.hold(url, table.main_thread, named, style_sheet.as_ref());
+    let mut decoded = web::decode_styles(style_info, custom_sections_style_info)
+      .map_err(|error| format!("{url} could not be decoded: {error}"))?;
+    let style_sheet = decoded.style_sheet.take();
+    let named = std::mem::take(&mut decoded.named_style_sheets);
+    self.hold(url, named, style_sheet.as_ref());
     Ok(style_sheet.filter(|sheet| !sheet.rules.is_empty()))
-  }
-
-  #[must_use]
-  pub(crate) fn main_thread_body(&self, url: &str) -> Option<&str> {
-    self.main_thread.get(url).map(String::as_str)
   }
 
   #[must_use]

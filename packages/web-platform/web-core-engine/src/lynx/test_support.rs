@@ -143,6 +143,7 @@ fn with_handles(
     autoplays,
     images,
     ListTargets::default(),
+    &[],
   );
   document.set_text_measurer(Box::new(EmSquares));
   document

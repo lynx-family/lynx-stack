@@ -473,7 +473,7 @@ fn refresh(
     let (context, slot) = state.text_store_parts(element);
     let rebuilds = slot.as_deref().map_or(0, |store| store.rebuilds() + 1);
     let flow = InlineFlow::new(context, style, &items);
-    *slot = Some(Box::new(TextStore::Flow(InlineFlowStore {
+    *slot = Some(Box::new(TextStore::Flow(Box::new(InlineFlowStore {
       flow,
       source_ids,
       insets,
@@ -485,7 +485,7 @@ fn refresh(
       aligned_by,
       dirty: false,
       rebuilds,
-    })));
+    }))));
   } else if let Some(store) = state
     .text_store_mut(element)
     .and_then(TextStore::as_flow_mut)

@@ -34,9 +34,6 @@ stylo_traits = { workspace = true }
 unicode-bidi = { workspace = true }
 url = { workspace = true }
 
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-web-time = { workspace = true }
-
 [dev-dependencies]
 divan = { workspace = true }
 

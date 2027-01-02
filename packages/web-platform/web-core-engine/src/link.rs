@@ -30,7 +30,9 @@ pub use crate::style::animation_events::AnimationEvent;
 pub use crate::style::composite_animations::{
   CompositeAnimations, CompositeEffect, CompositeProperty, CompositeTimeline, CompositeTrack,
 };
-pub use crate::style::computed::text_reader::{ComputedTextReader, LonghandEquals, ReadStyle};
+pub use crate::style::computed::text_reader::{
+  ComputedTextReader, LonghandEquals, ReadStyle, ResolvedLonghands,
+};
 pub use crate::style::device::Viewport;
 #[cfg(feature = "layout-test-utils")]
 pub use crate::style::device::{Device, standards_device};
@@ -56,7 +58,7 @@ pub use crate::visual::resize::{ResizeEventHandler, ResizeObserverEntry, ResizeO
 pub use crate::visual::{CONTENT_VISIBILITY_AUTO_STATE_CHANGE, ContentVisibilityChange};
 
 pub mod clock {
-  pub use crate::clock::ClockInstant;
+  pub use crate::clock::{ClockInstant, sync_clock};
 }
 
 pub mod editing {

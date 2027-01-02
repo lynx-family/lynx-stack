@@ -118,25 +118,30 @@ pub(crate) fn source_text(sources: &[FontFaceSource]) -> String {
 }
 
 impl Fonts {
+  #[cfg(test)]
   pub(super) fn new(host: Rc<dyn FontHost>) -> Self {
+    Self::with_host_family(host, None)
+  }
+
+  pub(super) fn with_host_family(host: Rc<dyn FontHost>, css: Option<&str>) -> Self {
     Self {
       host,
       families: FxHashMap::default(),
-      host_family: None,
+      host_family: css.and_then(host_font_family_sheet),
     }
   }
 
   pub(super) fn set_host_family(&mut self, document: &mut Document, css: &str) {
     if self.host_family.is_none() {
       self.host_family = host_font_family_sheet(css);
-      self.add_host_family(document);
+      if let Some(sheet) = &self.host_family {
+        document.add_user_agent_stylesheet(sheet);
+      }
     }
   }
 
-  pub(super) fn add_host_family(&self, document: &mut Document) {
-    if let Some(sheet) = &self.host_family {
-      document.add_user_agent_stylesheet(sheet);
-    }
+  pub(super) fn host_family_sheet(&self) -> Option<&UserAgentStylesheet> {
+    self.host_family.as_ref()
   }
 
   pub(super) fn follow_faces(&mut self, document: &mut Document) -> bool {

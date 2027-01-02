@@ -21,15 +21,12 @@ use smallvec::SmallVec;
 use stylo::LocalName;
 use stylo::attr::{AttrIdentifier, AttrValue};
 use stylo::computed_value_flags::ComputedValueFlags;
-use stylo::context::QuirksMode;
 use stylo::dom::OpaqueNode;
 use stylo::invalidation::element::restyle_hints::RestyleHint;
 use stylo::properties::PropertyDeclarationBlock;
-use stylo::properties::declaration_block::parse_style_attribute;
 use stylo::selector_parser::Snapshot;
 use stylo::servo_arc::Arc;
 use stylo::shared_lock::Locked;
-use stylo::stylesheets::CssRuleType;
 use stylo::stylist::CascadeData;
 use stylo_atoms::Atom;
 
@@ -562,19 +559,7 @@ impl Document {
   fn write_style_attribute(&mut self, id: NodeId, css: &str) {
     let base = self.begin_reactions();
     self.enqueue_attribute_changed(id, &STYLE, Some(css));
-    let block = if css.is_empty() {
-      None
-    } else {
-      let document = self.root_node();
-      let parsed = parse_style_attribute(
-        css,
-        document.document_url_data(),
-        None,
-        QuirksMode::NoQuirks,
-        CssRuleType::Style,
-      );
-      Some(Arc::new(self.style_engine().shared_lock().wrap(parsed)))
-    };
+    let block = self.style_engine().parse_style_attribute_cached(css);
     self.note_attribute_change(id, &STYLE);
     let stored_css = if css.is_empty() {
       AttrText::Interned(Atom::default())

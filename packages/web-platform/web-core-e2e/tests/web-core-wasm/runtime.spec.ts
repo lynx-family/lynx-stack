@@ -213,7 +213,7 @@ test('a card starts in the engine\'s Worker, in a page that is not cross-origin 
     page.workers().map((worker) =>
       /(?:background|decode|engine)-worker/.exec(worker.url())?.[0]
     ).toSorted(),
-  ).toEqual(['background-worker', 'decode-worker', 'engine-worker']);
+  ).toEqual(['background-worker', 'engine-worker']);
   // The first screen is one flush.
   expect(
     await view.evaluate(() =>

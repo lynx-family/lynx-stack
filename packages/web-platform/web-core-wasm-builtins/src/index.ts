@@ -23,3 +23,4 @@ export {
   type Startup,
 } from './main-thread-runtime.js';
 export type { IntersectionEntry, WebCoreWasmNative } from './native.js';
+export { sectionURL, styleSheetURL } from './section-url.js';

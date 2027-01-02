@@ -106,9 +106,25 @@ export class EngineInstance {
     snapRatio: number,
     autoHeight: boolean,
     fonts: FontHost,
+    hostFontFamily?: string,
+    defaultDisplayLinear?: boolean,
+    defaultOverflowVisible?: boolean,
+    enableCssSelector?: boolean,
+    enableCssInheritance?: boolean,
   ): Engine {
     const engine = this.#watched(() =>
-      new this.#glue.Engine(width, height, snapRatio, autoHeight, fonts)
+      new this.#glue.Engine(
+        width,
+        height,
+        snapRatio,
+        autoHeight,
+        fonts,
+        hostFontFamily,
+        defaultDisplayLinear,
+        defaultOverflowVisible,
+        enableCssSelector,
+        enableCssInheritance,
+      )
     );
     this.#engines.add(engine);
     return engine;
@@ -146,6 +162,7 @@ export class EngineInstance {
 async function instantiate(): Promise<EngineInstance> {
   const [glue, module] = await Promise.all([loadGlue(), engineModule()]);
   await glue.default({ module_or_path: module });
+  glue.warmupEngine?.();
   evaluated = undefined;
   return new EngineInstance(glue);
 }

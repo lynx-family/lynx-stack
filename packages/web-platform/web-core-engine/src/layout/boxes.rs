@@ -122,19 +122,21 @@ impl Document {
       if step.style.skips_contents() {
         return None;
       }
-      let reached = match reach {
-        Reach::NearestBox => self.element_box(step.id).is_some(),
-        Reach::Element(ancestor) => step.id == ancestor,
-        Reach::Origin => false,
+      let ancestor_box = match reach {
+        Reach::NearestBox => self.element_box(step.id),
+        Reach::Element(ancestor) if step.id == ancestor => self.element_box(step.id),
+        Reach::Element(_) | Reach::Origin => None,
       };
-      if reached {
-        let (_, _, ancestor) = self.element_box(step.id)?;
+      if let Some((_, _, ancestor)) = ancestor_box {
         origin -= Vector2D::new(ancestor.border.left, ancestor.border.top);
         return Some(Placed {
           layout,
           parent: Some(step.id),
           origin,
         });
+      }
+      if matches!(reach, Reach::Element(ancestor) if step.id == ancestor) {
+        return None;
       }
       origin += Vector2D::new(step.layout.location.x, step.layout.location.y);
     }
@@ -193,9 +195,9 @@ impl Document {
     };
     let mut changed = Vec::new();
     if !reports.written.is_empty() {
-      let written = std::mem::take(&mut reports.written);
+      let mut written = std::mem::take(&mut reports.written);
       let mut seen = FxHashSet::with_capacity_and_hasher(written.len(), rustc_hash::FxBuildHasher);
-      for id in written {
+      for id in written.drain(..) {
         if !seen.insert(id) {
           continue;
         }
@@ -222,6 +224,9 @@ impl Document {
         if previous != record {
           changed.push(id);
         }
+      }
+      if written.capacity() <= 512 {
+        reports.written = written;
       }
     }
     self.layout_state_mut().output.box_reports = Some(reports);
