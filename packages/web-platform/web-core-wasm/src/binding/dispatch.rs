@@ -137,8 +137,8 @@ impl Engine {
     begun
   }
 
-  fn begin_component(&mut self, event: ComponentEvent, timestamp: f64) -> bool {
-    if Components::reads_layout(self.inner.document(), &event) {
+  fn begin_component(&mut self, event: &ComponentEvent, timestamp: f64) -> bool {
+    if Components::reads_layout(self.inner.document(), event) {
       self.inner.document_mut().layout();
     }
     self
@@ -402,7 +402,7 @@ impl Engine {
     let event = self.document_events.pop_front()?;
     let (node, name, detail) = match event {
       DocumentEvent::Component(event) => {
-        return Some(self.begin_component(event, timestamp));
+        return Some(self.begin_component(&event, timestamp));
       }
       DocumentEvent::Resized { target, host } => {
         let begun = self.inner.changed_box(target, host).is_some_and(|fields| {

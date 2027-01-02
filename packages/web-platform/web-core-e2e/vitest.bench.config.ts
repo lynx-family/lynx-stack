@@ -7,16 +7,16 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   resolve: {
-    alias: {
-      '@lynx-js/web-core/server': path.resolve(
-        __dirname,
-        '../web-core/ts/server/index.ts',
-      ),
-      '@lynx-js/web-core': path.resolve(
-        __dirname,
-        '../web-core/ts/client/index.ts',
-      ),
-    },
+    alias: [
+      {
+        find: /^@lynx-js\/web-core\/server$/,
+        replacement: path.resolve(__dirname, '../web-core/ts/server/index.ts'),
+      },
+      {
+        find: /^@lynx-js\/web-core$/,
+        replacement: path.resolve(__dirname, '../web-core/ts/client/index.ts'),
+      },
+    ],
   },
   test: {
     include: [],

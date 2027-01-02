@@ -51,12 +51,14 @@
 //! `nothing_inside_an_svg_generates_a_box` are the tripwires for it.
 
 use std::fmt::Write;
+use std::sync::{LazyLock, Mutex};
 
 use crate::link::html::dialog::DIALOG_TAG;
 use crate::link::html::{dialog, popover};
 use crate::link::{ToCss, UserAgentStylesheet, parse_font_family};
 use crate::lynx::page::config::STANDARD_PAGE_CONFIG;
 use crate::lynx::page::tag::{INPUT_TAGS, SVG_TAG, TEXTAREA_TAGS};
+use rustc_hash::FxHashMap;
 
 use super::blur_view::{BLUR_VIEW_TAG, X_BLUR_VIEW_TAG};
 use super::refresh_view::{REFRESH_FOOTER_TAG, REFRESH_HEADER_TAG};
@@ -233,12 +235,31 @@ pub(super) fn ua_stylesheet(config: SheetConfig) -> String {
   sheet
 }
 
+const MAX_CACHED_HOST_FONT_SHEETS: usize = 16;
+
+static HOST_FONT_SHEETS: LazyLock<Mutex<FxHashMap<String, UserAgentStylesheet>>> =
+  LazyLock::new(|| Mutex::new(FxHashMap::default()));
+
 #[must_use]
 pub fn host_font_family_sheet(css: &str) -> Option<UserAgentStylesheet> {
   let families = parse_font_family(css)?.to_css_string();
-  Some(UserAgentStylesheet::parse(&format!(
-    "page {{ --lynx-host-font-family: {families}; }}"
-  )))
+  if families == "sans-serif" {
+    return None;
+  }
+  if let Ok(cache) = HOST_FONT_SHEETS.lock()
+    && let Some(sheet) = cache.get(&families)
+  {
+    return Some(sheet.clone());
+  }
+  let sheet =
+    UserAgentStylesheet::parse(&format!("page {{ --lynx-host-font-family: {families}; }}"));
+  if let Ok(mut cache) = HOST_FONT_SHEETS.lock() {
+    if cache.len() >= MAX_CACHED_HOST_FONT_SHEETS {
+      cache.clear();
+    }
+    cache.insert(families, sheet.clone());
+  }
+  Some(sheet)
 }
 
 pub(super) const EDITING_HOST_RULE: &str =

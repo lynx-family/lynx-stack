@@ -38,18 +38,88 @@ mod loose;
 use std::borrow::Cow;
 use std::fmt::Write;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::rc::Rc;
+use std::sync::LazyLock;
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use smallvec::SmallVec;
 use web_core_engine::link::layout::{LaidOutItem, LaidOutRun, LaidOutText};
 use web_core_engine::link::stylo::color::AbsoluteColor;
+use web_core_engine::link::stylo::properties::ComputedValues;
 use web_core_engine::link::stylo::values::computed::ColorPropertyValue;
-use web_core_engine::link::{Document, NodeId, Rect, ToCss};
+use web_core_engine::link::{
+  ComputedTextReader, Document, LonghandEquals, NodeId, ReadStyle, Rect, ResolvedLonghands, ToCss,
+};
 use web_core_engine::lynx::{LYNX_TEXT_TAGS, LynxDocument};
 
 use self::loose::{LooseLines, LooseText, loose_lines};
 use super::attributes;
 use super::ids::WireIds;
 use crate::ops::{Kind, OpWriter};
+
+const IDX_FONT_FAMILY: usize = 0;
+const IDX_FONT_WEIGHT: usize = 1;
+const IDX_FONT_STRETCH: usize = 2;
+const IDX_FONT_STYLE: usize = 3;
+const IDX_COLOR: usize = 4;
+const IDX_OPTIONAL_START: usize = 5;
+const IDX_DECORATION_LINE: usize = 14;
+const IDX_DECORATION_STYLE: usize = 15;
+const IDX_DECORATION_THICKNESS: usize = 16;
+
+fn never_equals(_: &ComputedValues, _: &ComputedValues) -> bool {
+  false
+}
+
+static RESOLVED_TEXT: LazyLock<ResolvedLonghands> = LazyLock::new(|| {
+  ResolvedLonghands::new([
+    (
+      "font-family",
+      ComputedValues::font_family_equals as LonghandEquals,
+    ),
+    ("font-weight", ComputedValues::font_weight_equals),
+    ("font-stretch", ComputedValues::font_width_equals),
+    ("font-style", ComputedValues::font_style_equals),
+    ("color", ComputedValues::color_equals),
+    ("pointer-events", ComputedValues::pointer_events_equals),
+    ("letter-spacing", ComputedValues::letter_spacing_equals),
+    ("word-spacing", never_equals),
+    (
+      "font-feature-settings",
+      ComputedValues::font_feature_settings_equals,
+    ),
+    (
+      "font-variation-settings",
+      ComputedValues::font_variation_settings_equals,
+    ),
+    (
+      "font-variant-ligatures",
+      ComputedValues::font_variant_ligatures_equals,
+    ),
+    ("font-kerning", ComputedValues::font_kerning_equals),
+    ("text-shadow", ComputedValues::text_shadow_equals),
+    (
+      "font-optical-sizing",
+      ComputedValues::font_optical_sizing_equals,
+    ),
+    (
+      "text-decoration-line",
+      ComputedValues::text_decoration_line_equals,
+    ),
+    (
+      "text-decoration-style",
+      ComputedValues::text_decoration_style_equals,
+    ),
+    (
+      "text-decoration-thickness",
+      ComputedValues::text_decoration_thickness_equals,
+    ),
+  ])
+});
+
+pub(super) fn warmup() {
+  let _ = &*RESOLVED_TEXT;
+}
 
 const OPTIONAL: [(&str, &[&str]); 9] = [
   ("pointer-events", &["auto"]),
@@ -63,7 +133,10 @@ const OPTIONAL: [(&str, &[&str]); 9] = [
   ("font-optical-sizing", &["auto"]),
 ];
 
-const DECORATION: [&str; 2] = ["text-decoration-style", "text-decoration-thickness"];
+const DECORATION: [(usize, &str); 2] = [
+  (IDX_DECORATION_STYLE, "text-decoration-style"),
+  (IDX_DECORATION_THICKNESS, "text-decoration-thickness"),
+];
 
 type LaidOutLines<'t> = Vec<(f32, f32, Vec<LaidOutRun<'t>>)>;
 
@@ -245,45 +318,30 @@ fn decoration_color(document: &Document, node: NodeId) -> Option<AbsoluteColor> 
   Some(color.resolve_to_absolute(&current))
 }
 
-fn style_of(
+type CachedStyleKey = (ReadStyle, ReadStyle, u32);
+type CachedRunStyle = Rc<[(&'static str, Cow<'static, str>)]>;
+
+pub(crate) struct TextReading<'a> {
+  reader: ComputedTextReader<'a>,
+  plain_cache: FxHashMap<CachedStyleKey, CachedRunStyle>,
+}
+
+fn read_text(reader: &mut ComputedTextReader<'_>, style: Option<ReadStyle>, idx: usize) -> String {
+  style
+    .and_then(|s| reader.text(s, idx))
+    .map(str::to_owned)
+    .unwrap_or_default()
+}
+
+fn push_decorations(
   document: &Document,
-  run: &LaidOutRun<'_>,
-  within: Option<NodeId>,
-  gradient: bool,
-) -> RunStyle {
-  let value = |node: NodeId, property: &str| {
-    document
-      .computed_style_text(node, property, true)
-      .unwrap_or_default()
-  };
-  let color = if gradient {
-    Cow::Borrowed("transparent")
-  } else {
-    value(run.color_node, "color").into()
-  };
-  let mut style: RunStyle = vec![
-    ("font-family", value(run.node, "font-family").into()),
-    ("font-size", format!("{}px", run.font_size).into()),
-    ("font-weight", value(run.node, "font-weight").into()),
-    ("font-stretch", value(run.node, "font-stretch").into()),
-    ("font-style", value(run.node, "font-style").into()),
-    ("color", color),
-  ];
-  for (property, defaults) in OPTIONAL {
-    let node = if property == "pointer-events" {
-      let Some(inline) = within else { continue };
-      inline
-    } else {
-      run.node
-    };
-    let text = value(node, property);
-    if text.is_empty() || defaults.contains(&text.as_str()) {
-      continue;
-    }
-    style.push((property, text.into()));
-  }
-  let mut decorating: Vec<(NodeId, AbsoluteColor)> = document
-    .decorating_elements(run.node)
+  reader: &mut ComputedTextReader<'_>,
+  decorating_nodes: &[NodeId],
+  style: &mut RunStyle,
+) {
+  let mut decorating: Vec<(NodeId, AbsoluteColor)> = decorating_nodes
+    .iter()
+    .copied()
     .filter_map(|node| Some((node, decoration_color(document, node)?)))
     .collect();
   if decorating.iter().any(|(_, color)| color.alpha > 0.0) {
@@ -292,7 +350,9 @@ fn style_of(
   if let Some(&(innermost, color)) = decorating.first() {
     let mut lines = String::new();
     for &(node, _) in &decorating {
-      for line in value(node, "text-decoration-line").split(' ') {
+      let node_style = reader.read(node);
+      let line_val = read_text(reader, node_style, IDX_DECORATION_LINE);
+      for line in line_val.split(' ') {
         if !lines.split(' ').any(|known| known == line) {
           if !lines.is_empty() {
             lines.push(' ');
@@ -303,22 +363,114 @@ fn style_of(
     }
     style.push(("text-decoration-line", lines.into()));
     style.push(("text-decoration-color", color.to_css_string().into()));
-    for property in DECORATION {
-      style.push((property, value(innermost, property).into()));
+    let innermost_style = reader.read(innermost);
+    for (idx, property) in DECORATION {
+      style.push((property, read_text(reader, innermost_style, idx).into()));
     }
   }
-  style
 }
 
-fn loose_style(document: &LynxDocument, lines: &LooseLines<'_>) -> Option<RunStyle> {
+fn style_of(
+  document: &Document,
+  reading: &mut TextReading<'_>,
+  run: &LaidOutRun<'_>,
+  within: Option<NodeId>,
+  gradient: bool,
+) -> (RunStyle, SmallVec<[NodeId; 2]>) {
+  let decorating_nodes: SmallVec<[NodeId; 2]> = document.decorating_elements(run.node).collect();
+  let run_style = reading.reader.read(run.node);
+  let color_style = reading.reader.read(run.color_node);
+  let cache_key = if within.is_none() && !gradient && decorating_nodes.is_empty() {
+    if let (Some(rs), Some(cs)) = (run_style, color_style) {
+      let key = (rs, cs, run.font_size.to_bits());
+      if let Some(cached) = reading.plain_cache.get(&key) {
+        return (cached.to_vec(), decorating_nodes);
+      }
+      Some(key)
+    } else {
+      None
+    }
+  } else {
+    None
+  };
+
+  let reader = &mut reading.reader;
+  let color = if gradient {
+    Cow::Borrowed("transparent")
+  } else {
+    read_text(reader, color_style, IDX_COLOR).into()
+  };
+  let weight = if run_style.is_some_and(|s| reader.is_initial(s, IDX_FONT_WEIGHT)) {
+    Cow::Borrowed("400")
+  } else {
+    read_text(reader, run_style, IDX_FONT_WEIGHT).into()
+  };
+  let stretch = if run_style.is_some_and(|s| reader.is_initial(s, IDX_FONT_STRETCH)) {
+    Cow::Borrowed("100%")
+  } else {
+    read_text(reader, run_style, IDX_FONT_STRETCH).into()
+  };
+  let slant = if run_style.is_some_and(|s| reader.is_initial(s, IDX_FONT_STYLE)) {
+    Cow::Borrowed("normal")
+  } else {
+    read_text(reader, run_style, IDX_FONT_STYLE).into()
+  };
+  let mut style: RunStyle = Vec::with_capacity(8);
+  style.push((
+    "font-family",
+    read_text(reader, run_style, IDX_FONT_FAMILY).into(),
+  ));
+  style.push(("font-size", format!("{}px", run.font_size).into()));
+  style.push(("font-weight", weight));
+  style.push(("font-stretch", stretch));
+  style.push(("font-style", slant));
+  style.push(("color", color));
+  for (offset, (property, defaults)) in OPTIONAL.iter().enumerate() {
+    let idx = IDX_OPTIONAL_START + offset;
+    let target_style = if *property == "pointer-events" {
+      let Some(inline) = within else { continue };
+      reader.read(inline)
+    } else {
+      run_style
+    };
+    let Some(s) = target_style else { continue };
+    if reader.is_initial(s, idx) {
+      continue;
+    }
+    let Some(text) = reader.text(s, idx) else {
+      continue;
+    };
+    if text.is_empty() || defaults.contains(&text) {
+      continue;
+    }
+    style.push((property, text.to_owned().into()));
+  }
+  if !decorating_nodes.is_empty() {
+    push_decorations(document, reader, &decorating_nodes, &mut style);
+  }
+  if let Some(key) = cache_key {
+    reading.plain_cache.insert(key, Rc::from(style.as_slice()));
+  }
+  (style, decorating_nodes)
+}
+
+fn loose_style(
+  document: &LynxDocument,
+  reading: &mut TextReading<'_>,
+  lines: &LooseLines<'_>,
+  decorating_out: &mut FxHashSet<NodeId>,
+) -> Option<RunStyle> {
   let mut runs = lines.runs();
   let first = runs.next()?;
-  let mut style = style_of(document, first, None, false);
+  let (mut style, first_decorating) = style_of(document, reading, first, None, false);
+  decorating_out.extend(first_decorating);
   let mut same = style_key(first);
   for run in runs {
     let key = style_key(run);
     if key != same {
-      if style_of(document, run, None, false) != style {
+      let (other, other_decorating) = style_of(document, reading, run, None, false);
+      decorating_out.extend(other_decorating);
+      if other != style {
         return None;
       }
       same = key;
@@ -493,6 +645,20 @@ impl TextState {
     }
   }
 
+  pub(crate) fn new_reader(document: &LynxDocument) -> TextReading<'_> {
+    TextReading {
+      reader: document.computed_text_reader_of(&RESOLVED_TEXT),
+      plain_cache: FxHashMap::default(),
+    }
+  }
+
+  pub(crate) fn ensure_reporting(&self, document: &mut LynxDocument, host: NodeId) {
+    if !self.hosts.contains_key(&host) {
+      document.set_text_layout_reporting(host, true);
+    }
+  }
+
+  #[cfg(test)]
   pub(crate) fn write(
     &mut self,
     document: &mut LynxDocument,
@@ -501,9 +667,20 @@ impl TextState {
     writer: &mut OpWriter,
     ids: &mut WireIds,
   ) -> bool {
-    if !self.hosts.contains_key(&host) {
-      document.set_text_layout_reporting(host, true);
-    }
+    self.ensure_reporting(document, host);
+    let mut reader = Self::new_reader(document);
+    self.write_with_reader(document, &mut reader, host, is_parent, writer, ids)
+  }
+
+  pub(crate) fn write_with_reader(
+    &mut self,
+    document: &LynxDocument,
+    reading: &mut TextReading<'_>,
+    host: NodeId,
+    is_parent: bool,
+    writer: &mut OpWriter,
+    ids: &mut WireIds,
+  ) -> bool {
     let Some(wire) = ids.get(host) else {
       return false;
     };
@@ -522,13 +699,10 @@ impl TextState {
     if let Some(text) = document.laid_out_text(host) {
       if !is_parent
         && let Some(lines) = loose_lines(document, host, &text)
-        && let Some(style) = loose_style(document, &lines)
+        && let Some(style) = loose_style(document, reading, &lines, &mut self.decorating)
       {
         for run in lines.runs() {
           sources.extend([run.node, run.color_node]);
-          self
-            .decorating
-            .extend(document.decorating_elements(run.node));
         }
         let characters = lines.text(&text);
         self.sync_inlines(document, host, Vec::new(), writer, ids);
@@ -553,15 +727,14 @@ impl TextState {
           let inline = within.map(|inline| ids.assign(inline));
           sources.insert(run.color_node);
           sources.extend(within);
-          self
-            .decorating
-            .extend(document.decorating_elements(run.node));
           let gradient = text.gradient_box(&run);
+          let decorating = &mut self.decorating;
           let mut style = strict
             .entry(style_key(&run))
             .or_insert_with(|| {
-              let gradient = gradient.is_some();
-              style_text(&style_of(document, &run, within, gradient))
+              let (computed, dec) = style_of(document, reading, &run, within, gradient.is_some());
+              decorating.extend(dec);
+              style_text(&computed)
             })
             .clone();
           if let Some(tile) = gradient {

@@ -73,15 +73,14 @@ export class Engine {
     hasStyleSheet(url: string): boolean;
     insertBefore(parent: number, child: number, reference?: number | null): void;
     inspectorSheetRule(sheet: number, index: number): string[] | undefined;
-    installContainer(url: string, config?: string | null, style_info?: Uint8Array | null, custom_sections_style_info?: Uint8Array | null, lepus_code?: Uint8Array | null, custom_sections?: Uint8Array | null): boolean;
+    installContainer(url: string, style_info?: Uint8Array | null, custom_sections_style_info?: Uint8Array | null): boolean;
     invokeElementMethod(node_id: number, method: string, params: string): any;
     laidOutRect(node_id: number): string;
     listenerClosed(node_id: number, name: string): void;
     listenerOpened(node_id: number, name: string, kinds: number): void;
-    loadBundle(url: string, config?: string | null, style_info?: Uint8Array | null, custom_sections_style_info?: Uint8Array | null, lepus_code?: Uint8Array | null, custom_sections?: Uint8Array | null): void;
-    mainThreadBody(url: string): string | undefined;
+    loadBundle(url: string, default_display_linear: boolean, default_overflow_visible: boolean, enable_css_selector: boolean, enable_css_inheritance: boolean, style_info?: Uint8Array | null, custom_sections_style_info?: Uint8Array | null): void;
     matchedStyles(node_id: number): string[] | undefined;
-    constructor(width: number, height: number, snap_ratio: number, auto_height: boolean, fonts: FontHost);
+    constructor(width: number, height: number, snap_ratio: number, auto_height: boolean, fonts: FontHost, host_font_family?: string | null, default_display_linear?: boolean | null, default_overflow_visible?: boolean | null, enable_css_selector?: boolean | null, enable_css_inheritance?: boolean | null);
     nextAutoplay(): number | undefined;
     nextDispatchCall(): any[] | undefined;
     nextTick(): number | undefined;
@@ -125,6 +124,8 @@ export class Engine {
     wantsFrame(): boolean;
     wireId(node_id: number): number | undefined;
 }
+
+export function warmupEngine(): void;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
@@ -172,15 +173,14 @@ export interface InitOutput {
     readonly engine_hasStyleSheet: (a: number, b: number, c: number) => number;
     readonly engine_insertBefore: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly engine_inspectorSheetRule: (a: number, b: number, c: number) => [number, number, number, number];
-    readonly engine_installContainer: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => [number, number, number];
+    readonly engine_installContainer: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
     readonly engine_invokeElementMethod: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
     readonly engine_laidOutRect: (a: number, b: number) => [number, number, number, number];
     readonly engine_listenerClosed: (a: number, b: number, c: number, d: number) => [number, number];
     readonly engine_listenerOpened: (a: number, b: number, c: number, d: number, e: number) => [number, number];
-    readonly engine_loadBundle: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => [number, number];
-    readonly engine_mainThreadBody: (a: number, b: number, c: number) => [number, number];
+    readonly engine_loadBundle: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number];
     readonly engine_matchedStyles: (a: number, b: number) => [number, number, number, number];
-    readonly engine_new: (a: number, b: number, c: number, d: number, e: any) => number;
+    readonly engine_new: (a: number, b: number, c: number, d: number, e: any, f: number, g: number, h: number, i: number, j: number, k: number) => number;
     readonly engine_nextAutoplay: (a: number) => [number, number];
     readonly engine_nextDispatchCall: (a: number) => [number, number];
     readonly engine_nextTick: (a: number) => [number, number];
@@ -223,6 +223,7 @@ export interface InitOutput {
     readonly engine_tick: (a: number, b: number) => [number, number];
     readonly engine_wantsFrame: (a: number) => number;
     readonly engine_wireId: (a: number, b: number) => [number, number, number];
+    readonly warmupEngine: () => void;
     readonly Servo_NumericType_MatchesAngle: (a: number) => number;
     readonly Servo_NumericType_MatchesLength: (a: number) => number;
     readonly Servo_NumericType_MatchesLengthPercentage: (a: number) => number;
@@ -230,10 +231,10 @@ export interface InitOutput {
     readonly Servo_NumericType_MatchesPercentage: (a: number) => number;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
-    readonly __externref_table_alloc: () => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __externref_table_dealloc: (a: number) => void;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
+    readonly __externref_table_alloc: () => number;
     readonly __externref_drop_slice: (a: number, b: number) => void;
     readonly __wbindgen_start: () => void;
 }

@@ -142,7 +142,7 @@ interface Size {
   height: number;
 }
 
-function contentBox(host: HTMLElement): Size {
+function hostMetrics(host: HTMLElement): { box: Size; fontFamily: string } {
   const style = getComputedStyle(host);
   const length = (value: string): number => Number.parseFloat(value) || 0;
   let width = length(style.width);
@@ -153,7 +153,10 @@ function contentBox(host: HTMLElement): Size {
     height -= length(style.borderTopWidth) + length(style.borderBottomWidth)
       + length(style.paddingTop) + length(style.paddingBottom);
   }
-  return { width: Math.max(0, width), height: Math.max(0, height) };
+  return {
+    box: { width: Math.max(0, width), height: Math.max(0, height) },
+    fontFamily: style.fontFamily,
+  };
 }
 
 /** A card rendered into a `LynxViewElement`'s shadow root. */
@@ -189,7 +192,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
   #reportedHeight = '';
   #viewport: Viewport;
   readonly #remeasure = (): void => {
-    this.#resized(contentBox(this.#host));
+    this.#resized(hostMetrics(this.#host).box);
   };
   #loaded = false;
   #started = false;
@@ -238,7 +241,8 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     );
     this.#transformVH = init.transformVH;
     this.#host.style.display = 'flex';
-    this.#viewport = this.#measure(contentBox(this.#host));
+    const initialHost = hostMetrics(this.#host);
+    this.#viewport = this.#measure(initialHost.box);
     this.#scroll = new ScrollDriver(
       this.#shadowRoot,
       this.#viewport.snapRatio,
@@ -442,7 +446,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
           background: port,
           mainThreadModules: this.#moduleUrls(),
           viewport: this.#viewport,
-          hostFontFamily: getComputedStyle(this.#host).fontFamily,
+          hostFontFamily: initialHost.fontFamily,
         }, [port, ...buffersOf(sections)]);
         for (const waiting of this.#beforeStart.splice(0)) this.#post(waiting);
       })

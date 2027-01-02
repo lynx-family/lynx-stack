@@ -158,6 +158,11 @@ impl Document {
   }
 
   #[must_use]
+  pub fn observed_custom_element_event(&self, type_name: &str) -> Option<&'static str> {
+    self.custom_elements_observed_event(type_name).copied()
+  }
+
+  #[must_use]
   pub fn event_walk<'a>(
     &self,
     steps: &'a EventSteps,
@@ -168,38 +173,57 @@ impl Document {
       steps,
       at: 0,
       component_ran_at: None,
-      type_name: self.custom_elements_observed_event(type_name).copied(),
+      type_name: self.observed_custom_element_event(type_name),
       listener_type_name: type_name,
       detail,
     }
   }
 
   pub fn advance_segment(&mut self, walk: &mut EventWalk<'_>) -> Option<SmallVec<[HostStep; 8]>> {
+    self.advance_event_segment(
+      walk.steps,
+      &mut walk.at,
+      &mut walk.component_ran_at,
+      walk.type_name,
+      walk.listener_type_name,
+      walk.detail,
+    )
+  }
+
+  pub fn advance_event_segment(
+    &mut self,
+    steps: &EventSteps,
+    at: &mut usize,
+    component_ran_at: &mut Option<usize>,
+    type_name: Option<&'static str>,
+    listener_type_name: &str,
+    detail: &EventDetail,
+  ) -> Option<SmallVec<[HostStep; 8]>> {
     let mut segment = SmallVec::new();
-    while let Some(&step) = walk.steps.steps().get(walk.at) {
+    while let Some(&step) = steps.steps().get(*at) {
       if self.get(step.node).is_none() || self.get(step.target).is_none() {
-        walk.at += 1;
+        *at += 1;
         continue;
       }
-      if walk.component_ran_at != Some(walk.at)
-        && let Some(type_name) = walk.type_name
-        && let Some((element, handler)) = self.component_at(walk.steps, type_name, step)
+      if *component_ran_at != Some(*at)
+        && let Some(type_name) = type_name
+        && let Some((element, handler)) = self.component_at(steps, type_name, step)
       {
         if !segment.is_empty() {
           break;
         }
-        walk.component_ran_at = Some(walk.at);
-        self.deliver_to_component(element, &*handler, type_name, walk.detail, step);
+        *component_ran_at = Some(*at);
+        self.deliver_to_component(element, &*handler, type_name, detail, step);
         continue;
       }
-      if self.listener_runs_at(walk.listener_type_name, step) {
+      if self.listener_runs_at(listener_type_name, step) {
         segment.push(HostStep {
           node: step.node,
           target: step.target,
           capture: step.capture,
         });
       }
-      walk.at += 1;
+      *at += 1;
     }
     (!segment.is_empty()).then_some(segment)
   }

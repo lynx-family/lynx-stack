@@ -13,7 +13,7 @@ import { encode as encodeBundle } from '@lynx-js/web-core/encode';
 
 import { expect, test as base } from '../../fixtures.js';
 import { backgroundWorkers } from './support/background-card.js';
-import { DECODE_WORKER } from './support/client-files.js';
+import { ENGINE_WORKER, MARKUP_ENCODER } from './support/client-files.js';
 import { test } from './support/engine-tap.js';
 import { addView } from './support/view.js';
 
@@ -107,11 +107,18 @@ base(
     await expect(drawn('one')).not.toHaveCount(0);
     await expect(drawn('xml')).toHaveCount(1);
     await expect(drawn('label')).toHaveCount(0);
-    // The views share one decode worker.
+    // No decode worker exists; the views share one engine Worker, which loads the Lynx XML compiler once.
+    const engineWorkers = page.workers().filter((worker) =>
+      ENGINE_WORKER.test(worker.url())
+    );
+    expect(engineWorkers).toHaveLength(1);
     expect(
-      (await page.evaluate(() =>
+      page.workers().some((worker) => worker.url().includes('decode-worker')),
+    ).toBe(false);
+    expect(
+      (await engineWorkers[0]!.evaluate(() =>
         performance.getEntriesByType('resource').map(({ name }) => name)
-      )).filter((name) => DECODE_WORKER.test(name)).length,
+      )).filter((name) => MARKUP_ENCODER.test(name)).length,
     ).toBe(1);
   },
 );

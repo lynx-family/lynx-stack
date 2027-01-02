@@ -48,6 +48,8 @@
 
 use web_core_engine::link::NodeId;
 use web_core_engine::link::layout::{Direction, LaidOutItem, LaidOutRun, LaidOutText, RunRole};
+use web_core_engine::link::stylo::computed_values::direction;
+use web_core_engine::link::stylo::values::computed::TextAlign;
 use web_core_engine::lynx::LynxDocument;
 
 use super::inline_chain;
@@ -87,17 +89,29 @@ fn near(left: f32, right: f32) -> bool {
 }
 
 fn alignment(document: &LynxDocument, host: NodeId) -> Option<(&'static str, f32)> {
-  let value = |property| document.computed_style_text(host, property, true);
+  let style = document.get(host)?.computed_style()?;
   let (left, center, right) = (("left", 0.0), ("center", 0.5), ("right", 1.0));
-  let rtl = value("direction")? == "rtl";
-  match value("text-align")?.as_str() {
-    "left" => Some(left),
-    "center" => Some(center),
-    "right" => Some(right),
-    "start" => Some(if rtl { right } else { left }),
-    "end" => Some(if rtl { left } else { right }),
-    _ => None,
-  }
+  let rtl = style.get_inherited_box().direction == direction::T::Rtl;
+  let value = match style.get_inherited_text().text_align {
+    TextAlign::Left => left,
+    TextAlign::Center => center,
+    TextAlign::Right => right,
+    TextAlign::Start => {
+      if rtl {
+        right
+      } else {
+        left
+      }
+    }
+    TextAlign::End => {
+      if rtl {
+        left
+      } else {
+        right
+      }
+    }
+  };
+  Some(value)
 }
 
 pub(super) fn loose_lines<'t>(

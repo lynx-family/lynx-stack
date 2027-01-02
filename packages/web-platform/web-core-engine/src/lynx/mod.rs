@@ -128,6 +128,7 @@ pub(crate) fn build_document(
   autoplays: Autoplays,
   images: ImageSources,
   targets: ListTargets,
+  extra_ua_sheets: &[&UserAgentStylesheet],
 ) -> LynxDocument {
   let device = Size2D::new(viewport.width, viewport.height);
   let mut document = Document::new(viewport.device(device), PAGE_TAG);
@@ -146,7 +147,15 @@ pub(crate) fn build_document(
   document.define_html_elements();
   text_field::define(&mut document, events.clone());
   overlay::define(&mut document, events.clone());
-  document.add_user_agent_stylesheet(&ua_stylesheet(config));
+  let base_sheet = ua_stylesheet(config);
+  if extra_ua_sheets.is_empty() {
+    document.add_user_agent_stylesheet(&base_sheet);
+  } else {
+    let mut all: SmallVec<[&UserAgentStylesheet; 5]> = SmallVec::new();
+    all.push(&base_sheet);
+    all.extend_from_slice(extra_ua_sheets);
+    document.add_user_agent_stylesheets(&all);
+  }
   document
 }
 
@@ -162,6 +171,11 @@ fn kept_ua_stylesheet(index: usize) -> &'static UserAgentStylesheet {
   static KEPT: [OnceLock<UserAgentStylesheet>; ua_sheet::KEPT.len()] =
     [const { OnceLock::new() }; ua_sheet::KEPT.len()];
   KEPT[index].get_or_init(|| parse_sheet(ua_sheet::KEPT[index]))
+}
+
+pub fn warmup_ua_sheets() {
+  let _ = kept_ua_stylesheet(0);
+  crate::layout_engine::text::measured::warmup_segmenters();
 }
 
 fn parse_sheet(sheet: SheetConfig) -> UserAgentStylesheet {

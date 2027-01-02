@@ -230,8 +230,12 @@ export class Scrollers {
   }
 
   moving(element: HTMLElement): void {
+    if (this.#scrollers.size === 0) return;
+    const parent = element.parentElement;
     for (const [id, scroller] of this.#scrollers) {
-      if (!element.contains(scroller.element)) continue;
+      if (scroller.element === parent || !element.contains(scroller.element)) {
+        continue;
+      }
       scroller.lose();
       this.#lost.add(id);
     }

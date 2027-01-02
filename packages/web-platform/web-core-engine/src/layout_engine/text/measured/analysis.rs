@@ -34,12 +34,37 @@
 //! of the whole text gives.
 
 use core::ops::{Range, RangeInclusive};
+use std::sync::LazyLock;
 
 use icu_properties::CodePointMapData;
 use icu_properties::props::BidiClass;
 use icu_segmenter::options::{LineBreakOptions, LineBreakStrictness, LineBreakWordOption};
-use icu_segmenter::{GraphemeClusterSegmenter, LineSegmenter};
+use icu_segmenter::{
+  GraphemeClusterSegmenter, GraphemeClusterSegmenterBorrowed, LineSegmenter, LineSegmenterBorrowed,
+};
 use unicode_bidi::{BidiInfo, Level};
+
+static GRAPHEME_SEGMENTER: LazyLock<GraphemeClusterSegmenterBorrowed<'static>> =
+  LazyLock::new(GraphemeClusterSegmenter::new);
+
+fn make_line_segmenter(word: LineBreakWordOption) -> LineSegmenterBorrowed<'static> {
+  let mut options = LineBreakOptions::default();
+  options.strictness = Some(LineBreakStrictness::Strict);
+  options.word_option = Some(word);
+  LineSegmenter::new_for_non_complex_scripts(options)
+}
+
+static LINE_SEGMENTER_NORMAL: LazyLock<LineSegmenterBorrowed<'static>> =
+  LazyLock::new(|| make_line_segmenter(LineBreakWordOption::Normal));
+static LINE_SEGMENTER_BREAK_ALL: LazyLock<LineSegmenterBorrowed<'static>> =
+  LazyLock::new(|| make_line_segmenter(LineBreakWordOption::BreakAll));
+static LINE_SEGMENTER_KEEP_ALL: LazyLock<LineSegmenterBorrowed<'static>> =
+  LazyLock::new(|| make_line_segmenter(LineBreakWordOption::KeepAll));
+
+pub fn warmup_segmenters() {
+  let _ = &*GRAPHEME_SEGMENTER;
+  let _ = &*LINE_SEGMENTER_NORMAL;
+}
 
 use super::content::{OBJECT, small};
 use crate::layout_engine::text::paragraph::{
@@ -80,8 +105,18 @@ impl Analysis {
   pub(super) fn of(text: &str, runs: &[BreakRun], direction: BaseDirection) -> Self {
     let (levels, base_level) = levels(text, direction);
     let mut marks = vec![0; text.len() + 1];
-    for byte in GraphemeClusterSegmenter::new().segment_str(text) {
-      marks[byte] = GRAPHEME;
+    if text.is_ascii() {
+      marks.fill(GRAPHEME);
+      let bytes = text.as_bytes();
+      for index in 1..bytes.len() {
+        if bytes[index - 1] == b'\r' && bytes[index] == b'\n' {
+          marks[index] = 0;
+        }
+      }
+    } else {
+      for byte in GRAPHEME_SEGMENTER.segment_str(text) {
+        marks[byte] = GRAPHEME;
+      }
     }
     mark_breaks(text, runs, &mut marks);
     Self {
@@ -200,11 +235,19 @@ fn mark_breaks(text: &str, runs: &[BreakRun], marks: &mut [u8]) {
   if !wraps {
     return;
   }
-  let mut segmented = vec![false; text.len() + 1];
-  segment(text, runs, &mut segmented);
   let chromium = runs
     .iter()
     .all(|run| run.breaking.word_break != WordBreak::BreakAll);
+  let pure_printable_ascii = chromium
+    && text
+      .as_bytes()
+      .iter()
+      .all(|&byte| matches!(byte, b' '..=b'\x7e'));
+  let mut segmented = Vec::new();
+  if !pure_printable_ascii {
+    segmented.resize(text.len() + 1, false);
+    segment(text, runs, &mut segmented);
+  }
 
   let mut runs = runs.iter().peekable();
   let mut before: [Option<char>; 2] = [None; 2];
@@ -229,7 +272,8 @@ fn mark_breaks(text: &str, runs: &[BreakRun], marks: &mut [u8]) {
       let wraps_here = wrapped == TextWrap::Wrap
         || (breaking.text_wrap == TextWrap::Wrap && !matches!(last, ' ' | '\t'));
       let beside_atom = last == OBJECT || character == OBJECT;
-      if wraps_here && pair.unwrap_or(beside_atom || after_break_space || segmented[byte]) {
+      let uax_break = !pure_printable_ascii && segmented[byte];
+      if wraps_here && pair.unwrap_or(beside_atom || after_break_space || uax_break) {
         marks[byte] |= OPPORTUNITY;
       } else if wrapped == TextWrap::Wrap {
         marks[byte] |= match breaking.overflow_wrap {
@@ -268,15 +312,12 @@ fn segment(text: &str, runs: &[BreakRun], segmented: &mut [bool]) {
       .next_back()
       .map_or(0, |(byte, _)| byte);
     let to = end + text[end..].chars().next().map_or(0, char::len_utf8);
-    let mut options = LineBreakOptions::default();
-    options.strictness = Some(LineBreakStrictness::Strict);
-    options.word_option = Some(match word_break {
-      WordBreak::Normal => LineBreakWordOption::Normal,
-      WordBreak::BreakAll => LineBreakWordOption::BreakAll,
-      WordBreak::KeepAll => LineBreakWordOption::KeepAll,
-    });
-    for boundary in LineSegmenter::new_for_non_complex_scripts(options).segment_str(&text[from..to])
-    {
+    let breaker: &LineSegmenterBorrowed<'static> = match word_break {
+      WordBreak::Normal => &LINE_SEGMENTER_NORMAL,
+      WordBreak::BreakAll => &LINE_SEGMENTER_BREAK_ALL,
+      WordBreak::KeepAll => &LINE_SEGMENTER_KEEP_ALL,
+    };
+    for boundary in breaker.segment_str(&text[from..to]) {
       let byte = from + boundary;
       if (start..end).contains(&byte) && byte != from {
         segmented[byte] = true;

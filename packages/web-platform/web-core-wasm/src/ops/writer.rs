@@ -345,9 +345,24 @@ impl OpWriter {
     out.extend_from_slice(&self.utf8);
     out.resize(words * 4 + padded, 0);
     self.ops.clear();
+    if self.ops.capacity() > 4096 {
+      self.ops.shrink_to(2048);
+    }
     self.strings.clear();
+    if self.strings.capacity() > 1024 {
+      self.strings.shrink_to(512);
+    }
     self.utf8.clear();
-    self.slots.fill(NONE);
+    if self.utf8.capacity() > 16384 {
+      self.utf8.shrink_to(8192);
+    }
+    if self.slots.len() > 2048 {
+      self.slots.clear();
+      self.slots.resize(1024, NONE);
+      self.slots.shrink_to_fit();
+    } else {
+      self.slots.fill(NONE);
+    }
     self.sequence = self.sequence.wrapping_add(1);
     out
   }

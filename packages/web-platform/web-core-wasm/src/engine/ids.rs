@@ -4,21 +4,9 @@
 
 //! The node numbers the UI-op stream names document nodes by.
 //!
-//! The document's `NodeId` is 64 bits (an arena key and a generation); the
-//! wire carries 32. A document node gets the next number of a counter the
-//! first time a flush names it (as a platform node, as an inline element
-//! of a text, or as the target of a listener), or when the main thread is asked to
-//! observe it, drawn or not (`Engine::number`). It keeps the number until the
-//! document frees the node, so a node that loses its box and gains it again is
-//! created again under the same number. Numbers are never handed out twice:
-//! the document reuses an arena slot under a new generation, which is a new
-//! `NodeId` and gets a new number, so a late event from the main thread
-//! naming a freed node's number resolves to nothing rather than to its
-//! successor. A freed node's number is released at the end of the flush
-//! that reports the free, after its `Destroy` and the `DisableEvent` of every
-//! name it was listened for, so no op names a number the engine no longer
-//! resolves. A page creating more than four billion nodes over its life
-//! exhausts the counter, which panics rather than reusing a number.
+//! Because wire numbers are handed out densely (`0, 1, 2, ...`), the reverse
+//! lookup (`by_wire`) is a flat `Vec<Option<NodeId>>` indexed by `wire`, giving
+//! O(1) slice access and half the hash-table memory of two `FxHashMap`s.
 
 use rustc_hash::FxHashMap;
 use web_core_engine::link::NodeId;
@@ -28,34 +16,37 @@ use crate::ops::NONE;
 #[derive(Debug, Default)]
 pub(crate) struct WireIds {
   by_node: FxHashMap<NodeId, u32>,
-  by_wire: FxHashMap<u32, NodeId>,
-  next: u32,
+  by_wire: Vec<Option<NodeId>>,
 }
 
 impl WireIds {
+  #[inline]
   pub(crate) fn get(&self, node: NodeId) -> Option<u32> {
     self.by_node.get(&node).copied()
   }
 
   pub(crate) fn assign(&mut self, node: NodeId) -> u32 {
-    if let Some(wire) = self.by_node.get(&node) {
-      return *wire;
+    if let Some(&wire) = self.by_node.get(&node) {
+      return wire;
     }
-    let wire = self.next;
+    let wire =
+      u32::try_from(self.by_wire.len()).expect("the page has used every UI-op node number");
     assert!(wire != NONE, "the page has used every UI-op node number");
-    self.next += 1;
     self.by_node.insert(node, wire);
-    self.by_wire.insert(wire, node);
+    self.by_wire.push(Some(node));
     wire
   }
 
+  #[inline]
   pub(crate) fn node(&self, wire: u32) -> Option<NodeId> {
-    self.by_wire.get(&wire).copied()
+    self.by_wire.get(wire as usize).copied().flatten()
   }
 
   pub(crate) fn release(&mut self, node: NodeId) {
-    if let Some(wire) = self.by_node.remove(&node) {
-      self.by_wire.remove(&wire);
+    if let Some(wire) = self.by_node.remove(&node)
+      && let Some(slot) = self.by_wire.get_mut(wire as usize)
+    {
+      *slot = None;
     }
   }
 }

@@ -32,18 +32,12 @@ fn engine() -> Engine {
 }
 
 #[test]
-fn a_bundle_mounts_its_sheet_and_hands_back_its_scripts() {
+fn a_bundle_mounts_its_sheet() {
   let mut page = Page::new("");
-  let loaded = page
+  page
     .engine
     .load_bundle(&fixtures::sections("basic-class-selector"))
     .expect("a fixture bundle decodes");
-  assert!(loaded.lepus_code["root"].contains("use strict"));
-  assert!(
-    loaded
-      .custom_sections
-      .is_some_and(|sections| sections.is_object())
-  );
 
   let root = ROOT;
   let view = page.el(root, "view", "");
@@ -91,10 +85,9 @@ fn every_fixture_bundle_loads() {
     "config-css-custom-sections",
   ] {
     let mut engine = engine();
-    let loaded = engine
+    engine
       .load_bundle(&fixtures::sections(name))
       .unwrap_or_else(|error| panic!("{name}: {error}"));
-    assert!(!loaded.lepus_code.is_empty(), "{name}");
     assert!(
       engine.flush().is_some(),
       "{name}: the page root's first screen"
@@ -140,7 +133,7 @@ fn a_bundle_loads_only_into_a_fresh_engine() {
   ));
   assert!(matches!(
     self::engine().load_bundle(&BundleSections {
-      lepus_code: Some(b"no map".to_vec()),
+      style_info: Some(b"no archive".to_vec()),
       ..BundleSections::default()
     }),
     Err(BundleError::Decode(_))

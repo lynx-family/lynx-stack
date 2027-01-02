@@ -11,11 +11,12 @@
 //! long as it exists; dropping it leaves the sheet mounted.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc as StdArc, LazyLock};
 
 use cssparser::Parser;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use stylo::author_styles::AuthorStyles;
 use stylo::context::QuirksMode;
 use stylo::device::Device;
@@ -23,7 +24,7 @@ use stylo::font_face::parse_font_face_block;
 use stylo::invalidation::stylesheets::StylesheetInvalidationSet;
 use stylo::media_queries::MediaList;
 use stylo::parser::{Parse, ParserContext};
-use stylo::properties::declaration_block::parse_one_declaration_into;
+use stylo::properties::declaration_block::{parse_one_declaration_into, parse_style_attribute};
 use stylo::properties::{
   Importance, PropertyDeclarationBlock, PropertyId, SourcePropertyDeclaration,
   SourcePropertyDeclarationUpdate,
@@ -230,6 +231,8 @@ pub(crate) enum StyleInvalidation {
   Rematch,
 }
 
+const MAX_INLINE_STYLE_CACHE_ENTRIES: usize = 256;
+
 pub(crate) struct StyleEngine {
   stylist: Stylist,
   device_size: euclid::Size2D<f32, stylo_traits::CSSPixel>,
@@ -239,6 +242,7 @@ pub(crate) struct StyleEngine {
   changed_position_try_names: FxHashSet<Atom>,
   rules_changed: bool,
   output: EngineOutput,
+  inline_style_cache: RefCell<FxHashMap<String, Option<Arc<Locked<PropertyDeclarationBlock>>>>>,
 }
 
 impl std::fmt::Debug for StyleEngine {
@@ -269,6 +273,7 @@ impl StyleEngine {
       changed_position_try_names: FxHashSet::default(),
       rules_changed: false,
       output: EngineOutput::default(),
+      inline_style_cache: RefCell::new(FxHashMap::default()),
     }
   }
 
@@ -311,6 +316,7 @@ impl StyleEngine {
 
   pub(crate) fn set_url_data(&mut self, url_data: UrlExtraData) {
     self.url_data = url_data;
+    self.inline_style_cache.get_mut().clear();
   }
 
   pub(crate) fn url_data(&self) -> UrlExtraData {
@@ -321,6 +327,7 @@ impl StyleEngine {
     &self.stylist
   }
 
+  #[cfg(test)]
   pub(crate) fn shared_lock(&self) -> &SharedRwLock {
     &self.lock
   }
@@ -429,14 +436,54 @@ impl StyleEngine {
     *slot = (!block.is_empty()).then(|| Arc::new(self.lock.wrap(block)));
   }
 
+  pub(crate) fn parse_style_attribute_cached(
+    &self,
+    css: &str,
+  ) -> Option<Arc<Locked<PropertyDeclarationBlock>>> {
+    if css.is_empty() {
+      return None;
+    }
+    if let Some(cached) = self.inline_style_cache.borrow().get(css) {
+      return cached.clone();
+    }
+    let parsed = parse_style_attribute(
+      css,
+      &self.url_data,
+      None,
+      QuirksMode::NoQuirks,
+      CssRuleType::Style,
+    );
+    let wrapped = (!parsed.is_empty()).then(|| Arc::new(self.lock.wrap(parsed)));
+    let mut cache = self.inline_style_cache.borrow_mut();
+    if cache.len() >= MAX_INLINE_STYLE_CACHE_ENTRIES {
+      cache.clear();
+    }
+    cache.insert(css.to_owned(), wrapped.clone());
+    wrapped
+  }
+
   pub(crate) fn build_inline_style_block<'a>(
     &self,
     declarations: impl IntoIterator<Item = (&'a str, &'a str)>,
   ) -> Option<Arc<Locked<PropertyDeclarationBlock>>> {
+    let pairs: smallvec::SmallVec<[(&'a str, &'a str); 8]> = declarations.into_iter().collect();
+    if pairs.is_empty() {
+      return None;
+    }
+    let mut key = String::with_capacity(pairs.len() * 20);
+    for &(property, value) in &pairs {
+      key.push_str(property);
+      key.push('\0');
+      key.push_str(value);
+      key.push('\n');
+    }
+    if let Some(cached) = self.inline_style_cache.borrow().get(&key) {
+      return cached.clone();
+    }
     let context = self.parser_context(CssRuleType::Style);
     let mut block = PropertyDeclarationBlock::new();
     let mut source = SourcePropertyDeclaration::default();
-    for (property, value) in declarations {
+    for (property, value) in pairs {
       let mut updates = SourcePropertyDeclarationUpdate::default();
       if value.is_empty() {
         continue;
@@ -466,7 +513,13 @@ impl StyleEngine {
       block.update(source.drain(), Importance::Normal, &mut updates);
     }
 
-    (!block.is_empty()).then(|| Arc::new(self.lock.wrap(block)))
+    let wrapped = (!block.is_empty()).then(|| Arc::new(self.lock.wrap(block)));
+    let mut cache = self.inline_style_cache.borrow_mut();
+    if cache.len() >= MAX_INLINE_STYLE_CACHE_ENTRIES {
+      cache.clear();
+    }
+    cache.insert(key, wrapped.clone());
+    wrapped
   }
 
   #[must_use]
@@ -529,6 +582,17 @@ impl StyleEngine {
 
   pub(crate) fn add_user_agent_stylesheet(&mut self, sheet: &UserAgentStylesheet) {
     self.mount_document_sheet(DocumentStyleSheet(Arc::clone(&sheet.0)), Origin::UserAgent);
+  }
+
+  pub(crate) fn add_user_agent_stylesheets(&mut self, sheets: &[&UserAgentStylesheet]) {
+    if sheets.is_empty() {
+      return;
+    }
+    self.change_document_sheets(Origin::UserAgent, |stylist, guard| {
+      for sheet in sheets {
+        stylist.append_stylesheet(DocumentStyleSheet(Arc::clone(&sheet.0)), guard);
+      }
+    });
   }
 
   fn mount_document_sheet(&mut self, sheet: DocumentStyleSheet, origin: Origin) {
@@ -843,6 +907,10 @@ impl Document {
 
   pub fn add_user_agent_stylesheet(&mut self, sheet: &UserAgentStylesheet) {
     self.change_style_rules(|engine| engine.add_user_agent_stylesheet(sheet));
+  }
+
+  pub fn add_user_agent_stylesheets(&mut self, sheets: &[&UserAgentStylesheet]) {
+    self.change_style_rules(|engine| engine.add_user_agent_stylesheets(sheets));
   }
 
   pub fn append_rules(&mut self, rules: Vec<CssRule>) -> MountedSheet {

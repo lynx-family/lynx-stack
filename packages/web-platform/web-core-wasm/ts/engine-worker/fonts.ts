@@ -55,16 +55,39 @@ const context = new OffscreenCanvas(1, 1).getContext('2d')!;
 
 context.textRendering = 'optimizeLegibility';
 
+/** Fast pre-check before running the adjacent-fullwidth-marks lookaround regex. */
+const HAS_FULLWIDTH_MARK = /[\u2018-\u201d\u3000-\u303f\u30fb\uff00-\uffef]/;
 /** The places between two marks a canvas would set closer. */
 const BETWEEN_MARKS =
   /(?<=[\u2018-\u201d\u3000-\u303f\u30fb\uff00-\uffef])(?=[\u2018-\u201d\u3000-\u303f\u30fb\uff00-\uffef])/g;
 const WORD_JOINER = '\u2060';
+
+const MAX_FONT_BUCKETS = 64;
+const MAX_SEGMENTS_PER_BUCKET = 4096;
 
 const open = new Set<CardFonts>();
 const cardFaces = new Map<string, CardFace>();
 const pageFaces: FontFace[] = [];
 let faceNumber = 0;
 let generation = 0;
+
+let activeFont = '';
+let activeStretch = '';
+let activeGeneration = -1;
+let activeLetterSpacing = Number.NaN;
+let activeRtl: boolean | undefined;
+
+let cacheGeneration = -1;
+const metricCache = new Map<string, [number, number, number]>();
+const advanceCache = new Map<string, Map<string, number>>();
+
+function ensureCacheGeneration(): void {
+  if (cacheGeneration !== generation) {
+    cacheGeneration = generation;
+    metricCache.clear();
+    advanceCache.clear();
+  }
+}
 
 function changed(family: string, except?: CardFonts): void {
   generation += 1;
@@ -104,8 +127,18 @@ export async function pageFontsSettled(): Promise<void> {
 }
 
 function select(font: string, stretch: string): void {
-  context.font = `${font}, "lynx-fonts-${String(generation)}"`;
-  context.fontStretch = stretch as CanvasFontStretch;
+  if (
+    activeFont !== font
+    || activeGeneration !== generation
+  ) {
+    activeFont = font;
+    activeGeneration = generation;
+    context.font = `${font}, "lynx-fonts-${String(generation)}"`;
+  }
+  if (activeStretch !== stretch) {
+    activeStretch = stretch;
+    context.fontStretch = stretch as CanvasFontStretch;
+  }
 }
 
 /** What one engine measures with and declares its card's faces to. */
@@ -129,25 +162,75 @@ export class CardFonts implements FontHost {
     lengths: Uint32Array,
     advances: Float32Array,
   ): void {
-    select(font, stretch);
-    context.letterSpacing = `${String(letterSpacing)}px`;
-    context.direction = rtl ? 'rtl' : 'ltr';
+    ensureCacheGeneration();
+    const bucketKey = `${font}\0${stretch}\0${String(letterSpacing)}\0${
+      rtl ? '1' : '0'
+    }`;
+    let bucket = advanceCache.get(bucketKey);
+    if (bucket === undefined) {
+      if (advanceCache.size >= MAX_FONT_BUCKETS) advanceCache.clear();
+      bucket = new Map();
+      advanceCache.set(bucketKey, bucket);
+    }
+
+    const mayHaveMarks = HAS_FULLWIDTH_MARK.test(text);
+    let contextSelected = false;
     let start = 0;
-    lengths.forEach((length, index) => {
-      const string = text.slice(start, start + length)
-        .replace(BETWEEN_MARKS, WORD_JOINER);
-      advances[index] = context.measureText(string).width;
+    const count = lengths.length;
+    for (let index = 0; index < count; index += 1) {
+      const length = lengths[index]!;
+      const raw = count === 1 && start === 0 && length === text.length
+        ? text
+        : text.slice(start, start + length);
       start += length;
-    });
+      const string = mayHaveMarks
+        ? raw.replace(BETWEEN_MARKS, WORD_JOINER)
+        : raw;
+      let width = bucket.get(string);
+      if (width === undefined) {
+        if (!contextSelected) {
+          contextSelected = true;
+          select(font, stretch);
+          if (activeLetterSpacing !== letterSpacing) {
+            activeLetterSpacing = letterSpacing;
+            context.letterSpacing = `${String(letterSpacing)}px`;
+          }
+          if (activeRtl !== rtl) {
+            activeRtl = rtl;
+            context.direction = rtl ? 'rtl' : 'ltr';
+          }
+        }
+        width = context.measureText(string).width;
+        if (bucket.size < MAX_SEGMENTS_PER_BUCKET) {
+          bucket.set(string, width);
+        }
+      }
+      advances[index] = width;
+    }
   }
 
   metrics(font: string, stretch: string, metrics: Float32Array): void {
-    select(font, stretch);
-    context.letterSpacing = '0px';
-    const measured = context.measureText('x');
-    metrics[0] = Math.round(measured.fontBoundingBoxAscent);
-    metrics[1] = Math.round(measured.fontBoundingBoxDescent);
-    metrics[2] = measured.actualBoundingBoxAscent;
+    ensureCacheGeneration();
+    const key = `${font}\0${stretch}`;
+    let cached = metricCache.get(key);
+    if (cached === undefined) {
+      select(font, stretch);
+      if (activeLetterSpacing !== 0) {
+        activeLetterSpacing = 0;
+        context.letterSpacing = '0px';
+      }
+      const measured = context.measureText('x');
+      cached = [
+        Math.round(measured.fontBoundingBoxAscent),
+        Math.round(measured.fontBoundingBoxDescent),
+        measured.actualBoundingBoxAscent,
+      ];
+      if (metricCache.size >= MAX_FONT_BUCKETS) metricCache.clear();
+      metricCache.set(key, cached);
+    }
+    metrics[0] = cached[0];
+    metrics[1] = cached[1];
+    metrics[2] = cached[2];
   }
 
   declareFace(

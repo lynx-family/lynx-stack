@@ -28,6 +28,8 @@ use web_core_style_info::raw_style_info::{
   DeclarationBlock, OneSimpleSelector, OneSimpleSelectorType, Rule, RulePrelude, RuleType, Selector,
 };
 
+use web_core_engine::lynx::page::PageConfig;
+
 use crate::bundle::web::BundleSections;
 use crate::engine::{FontHost, source_text};
 
@@ -112,25 +114,53 @@ pub(crate) fn sections(name: &str) -> BundleSections {
   split(&page)
 }
 
+fn parse_page_config(text: &str) -> PageConfig {
+  let flag = |key: &str| {
+    let pattern = format!("\"{key}\"");
+    let Some(at) = text.find(&pattern) else {
+      return false;
+    };
+    let rest = text[at + pattern.len()..].trim_start();
+    let Some(rest) = rest.strip_prefix(':') else {
+      return false;
+    };
+    rest.trim_start().starts_with("\"true\"")
+  };
+  PageConfig {
+    default_display_linear: flag("defaultDisplayLinear"),
+    default_overflow_visible: flag("defaultOverflowVisible"),
+    enable_css_selector: flag("enableCSSSelector"),
+    enable_css_inheritance: flag("enableCSSInheritance"),
+  }
+}
+
 fn split(bundle: &[u8]) -> BundleSections {
   let number =
     |bytes: &[u8]| u32::from_le_bytes(bytes[..4].try_into().expect("four bytes of a header"));
   assert!(bundle.starts_with(b"SDRAWROF"), "a web bundle");
-  let mut sections = BundleSections::default();
+  let mut sections = BundleSections {
+    config: PageConfig {
+      default_display_linear: false,
+      default_overflow_visible: false,
+      enable_css_selector: false,
+      enable_css_inheritance: false,
+    },
+    ..BundleSections::default()
+  };
   let mut rest = &bundle[12..];
   while !rest.is_empty() {
     let (label, length) = (number(rest), number(&rest[4..]) as usize);
     let content = rest[8..8 + length].to_vec();
     rest = &rest[8 + length..];
     match label {
-      1 => {}
+      1 | 3 | 4 => {}
       2 => sections.style_info = Some(content),
-      3 => sections.lepus_code = Some(content),
-      4 => sections.custom_sections = Some(content),
       6 => {
         let units = content.as_chunks::<2>().0.iter();
-        let text = char::decode_utf16(units.map(|unit| u16::from_le_bytes(*unit)));
-        sections.config = Some(text.collect::<Result<_, _>>().expect("a JSON text"));
+        let text: String = char::decode_utf16(units.map(|unit| u16::from_le_bytes(*unit)))
+          .collect::<Result<_, _>>()
+          .expect("a JSON text");
+        sections.config = parse_page_config(&text);
       }
       7 => sections.custom_sections_style_info = Some(content),
       _ => panic!("section {label} is in no fixture"),

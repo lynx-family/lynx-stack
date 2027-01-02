@@ -60,6 +60,12 @@ import type {
   CreateCard,
   ProgramMessage,
 } from './card-host.js';
+import {
+  decodeCustomSections,
+  decodeLepusCode,
+  parsePageConfig,
+  placeContainerSources,
+} from './container-sources.js';
 import { reportToField } from './text-field.js';
 import { createContext, engineTime } from './host/context.js';
 import { createI18n } from './i18n.js';
@@ -78,16 +84,6 @@ function viewportArguments(
     viewport.snapRatio,
     viewport.autoHeight,
   ];
-}
-
-/** Whether the page's configuration has `enableJSDataProcessor`, which is on for the string `'true'` alone, as in web-core. */
-function hasJSDataProcessor(config: string | undefined): boolean {
-  if (config === undefined) return false;
-  const { enableJSDataProcessor } = JSON.parse(config) as Record<
-    string,
-    unknown
-  >;
-  return enableJSDataProcessor === 'true';
 }
 
 type Queued = Exclude<
@@ -256,8 +252,19 @@ export const createCard: CreateCard = (scope, cardHost) => {
     requestFrame();
   }
 
-  async function create(viewport: Viewport): Promise<Engine> {
-    const created = await cardHost.createEngine(...viewportArguments(viewport));
+  async function create(
+    viewport: Viewport,
+    hostFontFamily: string,
+    config: ReturnType<typeof parsePageConfig>,
+  ): Promise<Engine> {
+    const created = await cardHost.createEngine(
+      ...viewportArguments(viewport),
+      hostFontFamily,
+      config.defaultDisplayLinear,
+      config.defaultOverflowVisible,
+      config.enableCSSSelector,
+      config.enableCSSInheritance,
+    );
     engine = created;
     context.engine = created;
     context.postFlush = postFlush;
@@ -265,27 +272,43 @@ export const createCard: CreateCard = (scope, cardHost) => {
   }
 
   async function start(message: StartMessage): Promise<void> {
-    const created = await create(message.viewport);
-    await cardHost.pageFontsSettled();
+    const { bundle } = message;
+    const config = parsePageConfig(bundle.config);
+    const pendingEngine = create(
+      message.viewport,
+      message.hostFontFamily,
+      config,
+    );
+    const pendingFonts = cardHost.pageFontsSettled();
+    const pendingModules = cardHost.modulesLoaded();
+    const lepusCode = decodeLepusCode(bundle.lepusCode);
+    const parsedCustom = decodeCustomSections(bundle.customSections);
+    const [created] = await Promise.all([pendingEngine, pendingFonts]);
     if (ended) return;
-    created.setHostFontFamily(message.hostFontFamily);
     created.setProgressTimelines(
       message.timelines.scroll,
       message.timelines.view,
     );
     created.setBaseUrl(message.baseUrl);
-    const { bundle } = message;
     created.loadBundle(
       message.cardUrl,
-      bundle.config,
+      config.defaultDisplayLinear,
+      config.defaultOverflowVisible,
+      config.enableCSSSelector,
+      config.enableCSSInheritance,
       bundle.styleInfo,
       bundle.customSectionsStyleInfo,
-      bundle.lepusCode,
-      bundle.customSections,
+    );
+    placeContainerSources(
+      context.sources,
+      message.cardUrl,
+      config.isLazy,
+      lepusCode,
+      parsedCustom,
     );
     context.fetched.add(message.cardUrl);
     context.baseUrl = message.baseUrl;
-    context.customSections = bundle.customSections;
+    context.customSections = parsedCustom;
     installI18n(message.i18nResources);
     const made = createRealm(scope, cardHost, realmContext, host, {
       cardUrl: message.cardUrl,
@@ -293,9 +316,9 @@ export const createCard: CreateCard = (scope, cardHost) => {
       globalProps: (message.globalProps ?? {}) as Record<string, unknown>,
       initialProcessor: message.processorName ?? '',
       screen: message.screen,
-      enableJSDataProcessor: hasJSDataProcessor(bundle.config),
+      enableJSDataProcessor: config.enableJSDataProcessor,
     });
-    await cardHost.modulesLoaded();
+    await pendingModules;
     if (ended) return;
     realm = made;
     await realm.boot();

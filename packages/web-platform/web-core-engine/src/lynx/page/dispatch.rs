@@ -32,9 +32,7 @@
 //! argument is `undefined`, and the binding puts the JavaScript value in its
 //! place.
 
-use std::borrow::Cow;
-
-use crate::link::event::{EventDetail, EventSteps, EventWalk, HostStep};
+use crate::link::event::{EventDetail, EventSteps, HostStep};
 use crate::link::{Document, NodeId};
 use smallvec::SmallVec;
 
@@ -61,8 +59,6 @@ pub const DISPATCH_BEGIN: u32 = 1;
 const DISPATCH_END: u32 = 2;
 const DISPATCH_GLOBAL: u32 = 4;
 
-type Extras<'a> = &'a [(&'static str, HostArgument<'a>)];
-
 type Arguments<'a> = SmallVec<[HostArgument<'a>; 32]>;
 
 #[derive(Debug)]
@@ -74,21 +70,54 @@ pub struct Dispatch<'a> {
   pub timestamp: f64,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub enum DispatchDetail<'a> {
+#[derive(Clone, Debug)]
+pub enum OwnedExtraValue {
+  Undefined,
+  Null,
+  Boolean(bool),
+  Number(f64),
+  String(Box<str>),
+}
+
+impl<'a> From<HostArgument<'a>> for OwnedExtraValue {
+  fn from(value: HostArgument<'a>) -> Self {
+    match value {
+      HostArgument::Undefined => Self::Undefined,
+      HostArgument::Null => Self::Null,
+      HostArgument::Boolean(flag) => Self::Boolean(flag),
+      HostArgument::Number(number) => Self::Number(number),
+      HostArgument::String(text) => Self::String(text.into()),
+    }
+  }
+}
+
+impl OwnedExtraValue {
+  fn as_host_argument(&self) -> HostArgument<'_> {
+    match self {
+      Self::Undefined => HostArgument::Undefined,
+      Self::Null => HostArgument::Null,
+      Self::Boolean(flag) => HostArgument::Boolean(*flag),
+      Self::Number(number) => HostArgument::Number(*number),
+      Self::String(text) => HostArgument::String(text),
+    }
+  }
+}
+
+#[derive(Clone, Debug)]
+pub enum DispatchDetail {
   Routed {
-    detail: &'a EventDetail,
-    extras: Extras<'a>,
+    detail: EventDetail,
+    extras: Vec<(&'static str, OwnedExtraValue)>,
   },
   Cloned,
 }
 
 #[must_use]
-fn registered_name(name: &str) -> Cow<'_, str> {
+fn registered_name(name: &str) -> Box<str> {
   if name.bytes().any(|byte| byte.is_ascii_uppercase()) {
-    Cow::Owned(name.to_ascii_lowercase())
+    name.to_ascii_lowercase().into_boxed_str()
   } else {
-    Cow::Borrowed(name)
+    name.into()
   }
 }
 
@@ -141,17 +170,28 @@ fn collect_target_pairs(
 }
 
 #[derive(Debug)]
-pub struct DispatchPlan<'a> {
-  steps: EventSteps,
-  name: &'a str,
-  registered: Cow<'a, str>,
-  bubbles: bool,
-  timestamp: f64,
+pub struct Segment<'p> {
+  pub arguments: Arguments<'p>,
+  pub folds_end: bool,
 }
 
-impl<'a> DispatchPlan<'a> {
+#[derive(Debug)]
+pub struct DispatchRun {
+  steps: EventSteps,
+  name: Box<str>,
+  registered: Box<str>,
+  bubbles: bool,
+  timestamp: f64,
+  detail: DispatchDetail,
+  at: usize,
+  component_ran_at: Option<usize>,
+  type_name: Option<&'static str>,
+  opened: bool,
+}
+
+impl DispatchRun {
   #[must_use]
-  pub fn new(document: &Document, event: &Dispatch<'a>) -> Option<Self> {
+  pub fn start(document: &Document, event: &Dispatch<'_>, detail: DispatchDetail) -> Option<Self> {
     let &Dispatch {
       target,
       name,
@@ -168,71 +208,51 @@ impl<'a> DispatchPlan<'a> {
     if !heard {
       return None;
     }
+    let steps = document.event_steps(target, bubbles, composed);
+    let type_name = document.observed_custom_element_event(&registered);
     Some(Self {
-      steps: document.event_steps(target, bubbles, composed),
-      name,
+      steps,
+      name: name.into(),
       registered,
       bubbles,
       timestamp,
+      detail,
+      at: 0,
+      component_ran_at: None,
+      type_name,
+      opened: false,
     })
   }
 
-  #[must_use]
-  pub fn start<'p>(&'p self, document: &Document, detail: DispatchDetail<'p>) -> DispatchRun<'p> {
-    let heard = match detail {
+  pub fn next_segment<'p>(&'p mut self, document: &mut Document) -> Option<Segment<'p>> {
+    let heard = match &self.detail {
       DispatchDetail::Routed { detail, .. } => detail,
       DispatchDetail::Cloned => &EventDetail::None,
     };
-    let walk = document.event_walk(&self.steps, &self.registered, heard);
-    DispatchRun {
-      steps: &self.steps,
-      name: self.name,
-      registered: &self.registered,
-      bubbles: self.bubbles,
-      timestamp: self.timestamp,
-      detail,
-      walk,
-      opened: false,
-    }
-  }
-}
-
-#[derive(Debug)]
-pub struct Segment<'p> {
-  pub arguments: Arguments<'p>,
-  folds_end: bool,
-}
-
-#[derive(Debug)]
-pub struct DispatchRun<'p> {
-  steps: &'p EventSteps,
-  name: &'p str,
-  registered: &'p str,
-  bubbles: bool,
-  timestamp: f64,
-  detail: DispatchDetail<'p>,
-  walk: EventWalk<'p>,
-  opened: bool,
-}
-
-impl<'p> DispatchRun<'p> {
-  pub fn next_segment(&mut self, document: &mut Document) -> Option<Segment<'p>> {
-    let segment = document.advance_segment(&mut self.walk)?;
+    let segment = document.advance_event_segment(
+      &self.steps,
+      &mut self.at,
+      &mut self.component_ran_at,
+      self.type_name,
+      &self.registered,
+      heard,
+    )?;
     Some(self.encode_segment(document, &segment))
   }
 
-  pub fn answer(&mut self, segment: &Segment<'_>, stopped: bool) -> bool {
-    if segment.folds_end {
+  pub fn answer(&mut self, folds_end: bool, stopped: bool) -> bool {
+    if folds_end {
       return true;
     }
     self.opened = true;
     if stopped {
-      self.walk.stop();
+      self.at = self.steps.steps().len();
     }
     false
   }
 
-  pub fn post_call(&self, document: &Document) -> Option<Arguments<'p>> {
+  #[must_use]
+  pub fn post_call(&self, document: &Document) -> Option<Arguments<'_>> {
     let needs_global = self.hears_globally(document);
     if !self.opened && !needs_global {
       return None;
@@ -248,11 +268,11 @@ impl<'p> DispatchRun<'p> {
   }
 
   fn hears_globally(&self, document: &Document) -> bool {
-    hears_globally(document, self.steps, self.registered, self.bubbles)
+    hears_globally(document, &self.steps, &self.registered, self.bubbles)
   }
 
-  fn encode_segment(&self, document: &Document, steps: &[HostStep]) -> Segment<'p> {
-    let folds_end = self.walk.is_exhausted();
+  fn encode_segment(&self, document: &Document, steps: &[HostStep]) -> Segment<'_> {
+    let folds_end = self.at >= self.steps.steps().len();
     let mut mode = 0;
     if !self.opened {
       mode |= DISPATCH_BEGIN;
@@ -269,18 +289,18 @@ impl<'p> DispatchRun<'p> {
     }
   }
 
-  fn encode_for(&self, document: &Document, mode: u32, steps: &[HostStep]) -> Arguments<'p> {
+  fn encode_for(&self, document: &Document, mode: u32, steps: &[HostStep]) -> Arguments<'_> {
     let (targets, detail) = if self.opened {
       (SmallVec::new(), None)
     } else {
       (
-        collect_target_pairs(document, self.steps),
-        Some(self.detail),
+        collect_target_pairs(document, &self.steps),
+        Some(&self.detail),
       )
     };
     encode_segment_call(
       mode,
-      self.name,
+      &self.name,
       self.bubbles,
       self.timestamp,
       &targets,
@@ -297,7 +317,7 @@ fn encode_segment_call<'a>(
   timestamp: f64,
   targets: &[(NodeId, Option<NodeId>)],
   steps: &[HostStep],
-  detail: Option<DispatchDetail<'a>>,
+  detail: Option<&'a DispatchDetail>,
 ) -> Arguments<'a> {
   let mut arguments = Arguments::new();
   arguments.push(HostArgument::Number(f64::from(mode)));
@@ -326,11 +346,11 @@ fn encode_segment_call<'a>(
   if let Some(detail) = detail {
     match detail {
       DispatchDetail::Routed { detail, extras } => {
-        encode_extras(extras, &mut arguments);
+        encode_owned_extras(extras, &mut arguments);
         encode_detail(detail, &mut arguments);
       }
       DispatchDetail::Cloned => {
-        encode_extras(&[], &mut arguments);
+        encode_owned_extras(&[], &mut arguments);
         arguments.push(HostArgument::Number(DETAIL_CLONED));
         arguments.push(HostArgument::Undefined);
       }
@@ -339,15 +359,18 @@ fn encode_segment_call<'a>(
   arguments
 }
 
-fn encode_extras<'a>(extras: Extras<'a>, arguments: &mut Arguments<'a>) {
+fn encode_owned_extras<'a>(
+  extras: &'a [(&'static str, OwnedExtraValue)],
+  arguments: &mut Arguments<'a>,
+) {
   #[expect(
     clippy::cast_precision_loss,
     reason = "a handful of extras, far inside an f64's integers"
   )]
   arguments.push(HostArgument::Number(extras.len() as f64));
-  for &(name, value) in extras {
+  for (name, value) in extras {
     arguments.push(HostArgument::String(name));
-    arguments.push(value);
+    arguments.push(value.as_host_argument());
   }
 }
 

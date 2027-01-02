@@ -416,6 +416,40 @@ impl Document {
     );
 
     let base = self.begin_reactions();
+    if self.animations.is_empty()
+      && self.get(child).and_then(Node::parent_id) == Some(parent)
+      && !self.custom_subtree_may_contain(child)
+      && !self.live(parent).is_slot()
+      && self.live(parent).shadow_root_id().is_none()
+    {
+      let removed_index = self.tree.remove_child(parent, child);
+      let index = match before {
+        None => self.live(parent).child_slots().len(),
+        Some(reference) => self
+          .child_position(parent, reference)
+          .expect("insert_before reference must be a child of parent"),
+      };
+      let parent_slot = self.live_slot(parent);
+      let child_slot = self.live_slot(child);
+      self.tree.insert_child(parent_slot, index, child_slot);
+      if removed_index != index {
+        if self
+          .live(parent)
+          .selector_flags()
+          .intersects(selectors::matching::ElementSelectorFlags::HAS_EDGE_CHILD_SELECTOR)
+        {
+          self.note_moved_subtree(child);
+        }
+        self.note_child_list_change(parent, removed_index.min(index));
+        self.note_child_removed(parent);
+        self.note_child_inserted(parent, child);
+        self.invalidate_layout(parent);
+        self.invalidate_hoisted_under(child);
+      }
+      self.drain_reactions(base);
+      return;
+    }
+
     self.unlink_from_parent(child);
     let index = match before {
       None => self

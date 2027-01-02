@@ -47,19 +47,19 @@ instance module (`LynxView.ts:23-27`), so the definition does not wait for it.
 
 ## `exports` subpaths
 
-| web-core subpath                                                           | Here                          | Note                                                                                                                                                                                                                 |
-| -------------------------------------------------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.` (`main: ./dist/client/index.js`)                                       | same                          | `main` points at the client entry, as in web-core; `sideEffects: true` as in web-core.                                                                                                                               |
-| `./client`                                                                 | same                          | Defines `<lynx-view-exp>`, inserts the document-level rules (below), exports the same names.                                                                                                                         |
-| `./server`                                                                 | not provided                  | SSR is not built; reserved.                                                                                                                                                                                          |
-| `./encode`                                                                 | not provided                  | Not built yet; reserved.                                                                                                                                                                                             |
-| `./animax`                                                                 | not provided                  | Not decided; reserved.                                                                                                                                                                                               |
-| `./plugins/scroll-view-mouse-drag`                                         | not provided                  | web-core's module loads a plugin of web-elements that attaches to its `scroll-view` element. There is no such element here ("Elements" below); the element's `mouseDragScroll` does that for every scroll container. |
-| `./client.prod.js`, `./client.prod.css`                                    | `./client.prod.js`            | The page's module of the production bundle `dist/client_prod`, with the exports of `./client`. There is no `./client.prod.css`: the package has no style sheet.                                                      |
-| `./cdp`                                                                    | same                          | The session, its 19 methods and its event; an implementation of its own, which reads the engine ("The `./cdp` entry" below).                                                                                         |
-| `./background`, `./decode-worker`, `./decode-worker/client`, `./endpoints` | not provided                  | What this package takes from web-core for its Workers; no subpath of its own.                                                                                                                                        |
-| `./package.json`                                                           | same                          |                                                                                                                                                                                                                      |
-| —                                                                          | `./ui-ops`, `./ui-op-applier` | This package's own modules; web-core has no equivalent.                                                                                                                                                              |
+| web-core subpath                                                    | Here                          | Note                                                                                                                                                                                                                 |
+| ------------------------------------------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.` (`main: ./dist/client/index.js`)                                | same                          | `main` points at the client entry, as in web-core; `sideEffects: true` as in web-core.                                                                                                                               |
+| `./client`                                                          | same                          | Defines `<lynx-view-exp>`, inserts the document-level rules (below), exports the same names.                                                                                                                         |
+| `./server`                                                          | not provided                  | SSR is not built; reserved.                                                                                                                                                                                          |
+| `./encode`                                                          | not provided                  | Not built yet; reserved.                                                                                                                                                                                             |
+| `./animax`                                                          | not provided                  | Not decided; reserved.                                                                                                                                                                                               |
+| `./plugins/scroll-view-mouse-drag`                                  | not provided                  | web-core's module loads a plugin of web-elements that attaches to its `scroll-view` element. There is no such element here ("Elements" below); the element's `mouseDragScroll` does that for every scroll container. |
+| `./client.prod.js`, `./client.prod.css`                             | `./client.prod.js`            | The page's module of the production bundle `dist/client_prod`, with the exports of `./client`. There is no `./client.prod.css`: the package has no style sheet.                                                      |
+| `./cdp`                                                             | same                          | The session, its 19 methods and its event; an implementation of its own, which reads the engine ("The `./cdp` entry" below).                                                                                         |
+| `./background`, `./decode-worker/client`, `./encode`, `./endpoints` | not provided                  | What this package takes from web-core; no subpath of its own.                                                                                                                                                        |
+| `./package.json`                                                    | same                          |                                                                                                                                                                                                                      |
+| —                                                                   | `./ui-ops`, `./ui-op-applier` | This package's own modules; web-core has no equivalent.                                                                                                                                                              |
 
 ## Exports of `./client`
 
@@ -1065,30 +1065,28 @@ edits of the call, is of one moment. The answers are the card's:
   web-core needs it in the page's. A module that fails to load is
   the `error` event of every view waiting for it and ends them; the next view
   asks again, where web-core's page has lost it.
-- **The decode Worker.** Bundles are loaded by the worker of
-  `@lynx-js/web-core/decode-worker`, one for the document, which the first load
-  starts and which stays, as web-core's does (`ts/runtime/resource-loader.ts`).
-  So the request has web-core's `Accept` header, a status other than 200 fails,
-  and the reason in the `error` event is the worker's text. What differs:
+- **Bundle loading (no decode Worker).** Binary `.web.bundle` files are fetched
+  and sliced directly in memory (`ts/runtime/resource-loader.ts`) without a
+  separate decode Worker. The request has web-core's `Accept` header and a status
+  other than 200 fails. What differs from web-core:
   - A card built as JSON (`.json` artifacts) fails: `Cannot post raw sections of
     <url>: it is a JSON artifact, which has no section bytes.`
-  - A Lynx XML card is compiled in the worker and shown, and its scripts run, the
-    main-thread script beside a `<page>` included. One that names a script
-    or a style sheet by URL, or has several scripts of one thread, fails with an
-    error that says it is not supported yet.
+  - A Lynx XML card is compiled lazily inside the shared engine Worker via
+    `@lynx-js/web-core/encode` and shown, and its scripts run, the main-thread
+    script beside a `<page>` included. One that names a script or a style sheet
+    by URL, or has several scripts of one thread, fails with an error that says
+    it is not supported yet.
   - A loaded card is not kept: each view loads its own.
-  - The production bundle has a copy of the worker. It leaves out web-core's
-    client WebAssembly module, which decodes styles into browser CSS. The compiler
-    of Lynx XML and its `.wasm` are files of their own there, requested when such a
-    card comes. A server must answer the `.wasm` as `application/wasm`. The worker
-    an application's bundler makes from `./client` has the client module, unless
-    the bundler replaces it as `rsbuild.config.ts` does.
+  - The production bundle has no decode Worker or web-core client WebAssembly
+    module. The compiler of Lynx XML and its `.wasm` are lazy files of their own,
+    requested by the engine Worker only when a Lynx XML card comes. A server must
+    answer the `.wasm` as `application/wasm`.
 - **How the files are served.** `dist/client_prod` (`./client.prod.js`) is a bundle
   a server gives out as it is. A page loads `static/js/client.js` of it as a module,
   and every other file is found by its place beside that one, so the directory must
   be served whole. `./client` is the same program with one module per source file,
   for an application's own bundler, which then makes these files.
-  Beside the decode Worker, three files are loaded by URL: the engine's Worker
+  Three files are loaded by URL: the engine's Worker
   (`static/js/async/web-core-wasm-engine-worker.js`), and by it the engine's module
   (in `static/wasm/`) and its glue (`static/assets/web_core_wasm.<hash>.js`). Serve
   them so that the browser may store them: `Cache-Control: public, max-age=…`, not

@@ -2,11 +2,11 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// How the page loads a bundle (`ts/runtime/resource-loader.ts`) through the
-// decode worker (`../support/decode-worker.ts`): the request and its `fetch`
-// event, what a load answers for a bundle, for Lynx XML and for what is neither,
-// that a bundle which breaks in a later section gives nothing, and that loads of
-// one URL do not mix.
+// How the page loads a bundle (`ts/runtime/resource-loader.ts`) directly for
+// binary `.web.bundle` archives and via the engine's Worker for buildless Lynx
+// XML: the request and its `fetch` event, what a load answers for a bundle, for
+// Lynx XML and for what is neither, that a bundle which breaks in a later
+// section gives nothing, and that loads of one URL do not mix.
 //
 // What a view makes of a load is in
 // `web-core-e2e/tests/web-core-wasm/bundle.spec.ts`, with the browser's own
@@ -21,11 +21,34 @@ import type {
   LoadedBundle,
 } from '../../ts/runtime/protocol.ts';
 import { bundleSections } from '../support/bundle-sections.ts';
-import {
-  asked,
-  installDecodeWorker,
-  workers,
-} from '../support/decode-worker.ts';
+
+interface Asked {
+  path: string;
+  accept: string | null;
+}
+const asked: Asked[] = [];
+const workers: string[] = [];
+
+class MockEngineXmlWorker extends EventTarget {
+  constructor(url: string | URL) {
+    super();
+    workers.push(String(url));
+  }
+
+  postMessage(data: { compileXml?: number; source?: string }): void {
+    if (data.compileXml === undefined || data.source === undefined) return;
+    const id = data.compileXml;
+    const compiled = encodeLynxXML(data.source);
+    queueMicrotask(() => {
+      const answer = compiled.success
+        ? { compiledXml: id, bytes: Uint8Array.from(compiled.buffer) }
+        : { compiledXml: id, error: compiled.message };
+      this.dispatchEvent(new MessageEvent('message', { data: answer }));
+    });
+  }
+
+  terminate(): void {}
+}
 
 const xml = (color: string, more = ''): string =>
   `<lynx engine-version="4.2"><style>.a { color: ${color} }</style><script thread="main">
@@ -66,7 +89,22 @@ const files: Record<string, BodyInit> = {
 
 const ORIGIN = 'http://cards.example';
 
-installDecodeWorker((path) => files[path]);
+const nativeFetch = globalThis.fetch;
+Object.assign(globalThis, {
+  Worker: MockEngineXmlWorker,
+  fetch: async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(input);
+    if (url.protocol !== 'http:') return nativeFetch(input, init);
+    asked.push({
+      path: url.pathname,
+      accept: new Headers(init?.headers).get('Accept'),
+    });
+    const body = files[url.pathname];
+    return body === undefined
+      ? new Response(null, { status: 404, statusText: 'Not Found' })
+      : new Response(body);
+  },
+});
 const { loadBundle, viewFetchEvent } = await import(
   '../../ts/runtime/resource-loader.ts'
 );
@@ -106,6 +144,7 @@ describe('a bundle', () => {
       path: '/red.web.bundle',
       accept: 'application/octet-stream, application/json',
     }]);
+    expect(workers).toHaveLength(0);
   });
 
   test('is asked for by a fetch event with the same request', async () => {
@@ -273,8 +312,10 @@ describe('the fetch of a background script', () => {
   });
 });
 
-test('every load goes through one worker', async () => {
+test('binary bundles spawn no worker and Lynx XML shares the engine worker', async () => {
   await Promise.all([load('/red.web.bundle'), load('/blue.web.bundle')]);
   await load('/card.xml');
+  await load('/two.xml');
   expect(workers).toHaveLength(1);
+  expect(workers[0]).toContain('engine-worker');
 });

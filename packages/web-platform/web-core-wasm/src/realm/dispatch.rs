@@ -12,38 +12,14 @@
 //! `__WebCoreWasmDispatchEvent` with them, and hands back whether the
 //! propagation was stopped. Between two of those wasm calls the realm runs
 //! listeners, which call host members, so nothing here borrows the document
-//! across a call: every method takes it as an argument, as
-//! `web_core_engine::lynx::page::dispatch::DispatchRun` is written to be driven.
-//!
-//! A `DispatchRun` borrows the `DispatchPlan` it was started from, and the
-//! plan borrows the event's name and detail. All of them live as long as the
-//! dispatch, across many calls into the module, so the open dispatch keeps
-//! them together in `self_cell` cells, each the owner of the next: the event,
-//! the facts read from it, the plan, the run.
-//!
-//! An event's payload is an `EventDetail` (an input event the main thread
-//! reported), an event a component queued (`Components::dispatch_of` gives its
-//! target, name and fields), or a value only JavaScript reads (the entries of an exposure
-//! event). The last is planned as `DispatchDetail::Cloned` with `undefined`
-//! in the value's place: the module holds no JavaScript value, so the binding
-//! puts the value there in each call that opens the event.
-//!
-//! A `longpress` a listener on its path heard takes the place of the `tap` its
-//! press makes, as in native Lynx, where a `global-bindEvent` listener does not
-//! count either. Which `click` ends that press only the page knows, and says so
-//! with the `tap`. `admits_press` puts that beside `long_press_heard`: whether
-//! `next_call` gave the realm listeners for the last `longpress` the page
-//! reported. A press that scrolled a container, or that stopped one, makes
-//! neither a `longpress` nor a `tap`. The page knows it, since the press can
-//! have been that of a view inside this one.
-//!
-//! After the segments run out, the realm is called once more when it still
-//! has the event open or a `global-bindEvent` listener to run (`post_call`).
+//! across a call: every method takes it as an argument, and [`DispatchRun`]
+//! owns its event path, name and detail directly without self-referential
+//! wrappers.
 
 use web_core_engine::link::NodeId;
 use web_core_engine::link::event::EventDetail;
 use web_core_engine::lynx::page::dispatch::{
-  Dispatch, DispatchDetail, DispatchPlan, DispatchRun, Segment,
+  Dispatch, DispatchDetail, DispatchRun, OwnedExtraValue,
 };
 use web_core_engine::lynx::page::value::HostArgument;
 use web_core_engine::lynx::{ComponentEvent, Components, LynxDocument};
@@ -67,104 +43,11 @@ pub(crate) struct Event {
 }
 
 #[derive(Debug)]
-enum Source {
-  Event(Event),
-  Component {
-    event: ComponentEvent,
-    timestamp: f64,
-  },
-}
-
-#[derive(Debug)]
-struct Facts<'a> {
-  dispatch: Dispatch<'a>,
-  detail: Detail<'a>,
-}
-
-#[derive(Debug)]
-enum Detail<'a> {
-  Routed(&'a EventDetail, Vec<(&'static str, HostArgument<'a>)>),
-  Cloned,
-}
-
-impl<'a> Facts<'a> {
-  fn of(source: &'a Source, document: &LynxDocument) -> Option<Self> {
-    match source {
-      Source::Event(event) => Some(Self {
-        dispatch: Dispatch {
-          target: event.target,
-          name: &event.name,
-          bubbles: event.bubbles,
-          composed: true,
-          timestamp: event.timestamp,
-        },
-        detail: match &event.detail {
-          Payload::Routed(detail) => Detail::Routed(detail, Vec::new()),
-          Payload::Fields(detail, fields) => Detail::Routed(detail, fields.to_vec()),
-          Payload::Cloned => Detail::Cloned,
-        },
-      }),
-      Source::Component { event, timestamp } => {
-        let of = Components::dispatch_of(document, event)?;
-        Some(Self {
-          dispatch: Dispatch {
-            target: of.target,
-            name: of.name,
-            bubbles: false,
-            composed: of.composed,
-            timestamp: *timestamp,
-          },
-          detail: Detail::Routed(&EventDetail::None, of.extras.into_vec()),
-        })
-      }
-    }
-  }
-}
-
-self_cell::self_cell!(
-    struct FactsCell {
-        owner: Source,
-        #[covariant]
-        dependent: Facts,
-    }
-    impl {Debug}
-);
-
-#[derive(Debug)]
-struct PlanParts<'a> {
-  plan: DispatchPlan<'a>,
-  detail: DispatchDetail<'a>,
-}
-
-self_cell::self_cell!(
-    struct PlanCell {
-        owner: FactsCell,
-        #[covariant]
-        dependent: PlanParts,
-    }
-    impl {Debug}
-);
-
-#[derive(Debug)]
-struct Open<'p> {
-  run: DispatchRun<'p>,
-  pending: Option<Segment<'p>>,
+struct Entry {
+  run: DispatchRun,
+  pending_folds_end: Option<bool>,
   posted: bool,
   finished: bool,
-}
-
-self_cell::self_cell!(
-    struct OpenDispatch {
-        owner: PlanCell,
-        #[not_covariant]
-        dependent: Open,
-    }
-    impl {Debug}
-);
-
-#[derive(Debug)]
-struct Entry {
-  cell: OpenDispatch,
   long_press: bool,
 }
 
@@ -188,49 +71,80 @@ impl Dispatches {
   }
 
   pub(crate) fn begin(&mut self, document: &LynxDocument, event: Event) -> bool {
-    self.open(document, Source::Event(event))
+    let long_press = matches!(
+      &event,
+      Event { name, detail: Payload::Routed(EventDetail::Press { .. }), .. }
+        if **name == *LONG_PRESS
+    );
+    let dispatch = Dispatch {
+      target: event.target,
+      name: &event.name,
+      bubbles: event.bubbles,
+      composed: true,
+      timestamp: event.timestamp,
+    };
+    let detail = match event.detail {
+      Payload::Routed(detail) => DispatchDetail::Routed {
+        detail,
+        extras: Vec::new(),
+      },
+      Payload::Fields(detail, fields) => DispatchDetail::Routed {
+        detail,
+        extras: fields
+          .into_iter()
+          .map(|(k, v)| (k, OwnedExtraValue::from(v)))
+          .collect(),
+      },
+      Payload::Cloned => DispatchDetail::Cloned,
+    };
+    self.start_run(document, &dispatch, detail, long_press)
   }
 
   pub(crate) fn begin_component(
     &mut self,
     document: &LynxDocument,
-    event: ComponentEvent,
+    event: &ComponentEvent,
     timestamp: f64,
   ) -> bool {
-    self.open(document, Source::Component { event, timestamp })
+    let Some(of) = Components::dispatch_of(document, event) else {
+      return false;
+    };
+    let dispatch = Dispatch {
+      target: of.target,
+      name: of.name,
+      bubbles: false,
+      composed: of.composed,
+      timestamp,
+    };
+    let extras = of
+      .extras
+      .into_iter()
+      .map(|(k, v)| (k, OwnedExtraValue::from(v)))
+      .collect();
+    let detail = DispatchDetail::Routed {
+      detail: EventDetail::None,
+      extras,
+    };
+    self.start_run(document, &dispatch, detail, false)
   }
 
-  fn open(&mut self, document: &LynxDocument, source: Source) -> bool {
-    let long_press = matches!(
-      &source,
-      Source::Event(Event { name, detail: Payload::Routed(EventDetail::Press { .. }), .. })
-        if **name == *LONG_PRESS
-    );
-    let Ok(facts) = FactsCell::try_new(source, |source| Facts::of(source, document).ok_or(()))
-    else {
+  fn start_run(
+    &mut self,
+    document: &LynxDocument,
+    dispatch: &Dispatch<'_>,
+    detail: DispatchDetail,
+    long_press: bool,
+  ) -> bool {
+    let Some(run) = DispatchRun::start(document, dispatch, detail) else {
       return false;
     };
-    let Ok(plan) = PlanCell::try_new(facts, |facts| {
-      let facts = facts.borrow_dependent();
-      let plan = DispatchPlan::new(document, &facts.dispatch).ok_or(())?;
-      let detail = match &facts.detail {
-        Detail::Routed(detail, extras) => DispatchDetail::Routed { detail, extras },
-        Detail::Cloned => DispatchDetail::Cloned,
-      };
-      Ok::<_, ()>(PlanParts { plan, detail })
-    }) else {
-      return false;
-    };
-    let cell = OpenDispatch::new(plan, |plan| {
-      let parts = plan.borrow_dependent();
-      Open {
-        run: parts.plan.start(document, parts.detail),
-        pending: None,
-        posted: false,
-        finished: false,
-      }
+    self.open = Some(Entry {
+      run,
+      pending_folds_end: None,
+      posted: false,
+      finished: false,
+      long_press,
     });
-    self.open = Some(Entry { cell, long_press });
     true
   }
 
@@ -240,36 +154,30 @@ impl Dispatches {
     write: impl FnOnce(&[HostArgument<'_>]) -> R,
   ) -> Option<R> {
     let entry = self.open.as_mut()?;
-    let heard = &mut self.long_press_heard;
-    let long_press = entry.long_press;
-    entry.cell.with_dependent_mut(|_, open| {
-      if open.finished || open.posted {
-        return None;
-      }
-      if let Some(segment) = open.run.next_segment(document) {
-        *heard |= long_press;
-        let answer = write(&segment.arguments);
-        open.pending = Some(segment);
-        return Some(answer);
-      }
-      open.posted = true;
-      let arguments = open.run.post_call(document)?;
-      Some(write(&arguments))
-    })
+    if entry.finished || entry.posted {
+      return None;
+    }
+    if let Some(segment) = entry.run.next_segment(document) {
+      self.long_press_heard |= entry.long_press;
+      let answer = write(&segment.arguments);
+      entry.pending_folds_end = Some(segment.folds_end);
+      return Some(answer);
+    }
+    entry.posted = true;
+    let arguments = entry.run.post_call(document)?;
+    Some(write(&arguments))
   }
 
   pub(crate) fn answer(&mut self, stopped: bool) {
     let Some(entry) = &mut self.open else {
       return;
     };
-    entry.cell.with_dependent_mut(|_, open| {
-      let Some(segment) = open.pending.take() else {
-        return;
-      };
-      if open.run.answer(&segment, stopped) {
-        open.finished = true;
-      }
-    });
+    let Some(folds_end) = entry.pending_folds_end.take() else {
+      return;
+    };
+    if entry.run.answer(folds_end, stopped) {
+      entry.finished = true;
+    }
   }
 
   pub(crate) fn end(&mut self) {

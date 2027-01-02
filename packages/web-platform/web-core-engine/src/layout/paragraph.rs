@@ -37,15 +37,13 @@ use crate::layout::text_families::TextFamilies;
 use crate::tree::document::{DocumentLayoutState, NodeId, NodeSlot, TreeArenas};
 use crate::tree::node::Node;
 
-#[allow(
+#[expect(
   clippy::large_enum_variant,
-  reason = "held boxed, once per paragraph-establishing element; the variants' size \
-              difference costs no other node anything. `allow`, not `expect`: the \
-              difference crosses the lint's threshold on 64-bit targets only"
+  reason = "TextStore itself lives behind Option<Box<TextStore>>, and every Lynx <text> is Block"
 )]
 pub(crate) enum TextStore {
   Block(TextBlockStore),
-  Flow(InlineFlowStore),
+  Flow(Box<InlineFlowStore>),
 }
 
 impl TextStore {
@@ -65,14 +63,14 @@ impl TextStore {
 
   pub(crate) const fn as_flow(&self) -> Option<&InlineFlowStore> {
     match self {
-      Self::Flow(store) => Some(store),
+      Self::Flow(store) => Some(&**store),
       Self::Block(_) => None,
     }
   }
 
   pub(crate) const fn as_flow_mut(&mut self) -> Option<&mut InlineFlowStore> {
     match self {
-      Self::Flow(store) => Some(store),
+      Self::Flow(store) => Some(&mut **store),
       Self::Block(_) => None,
     }
   }

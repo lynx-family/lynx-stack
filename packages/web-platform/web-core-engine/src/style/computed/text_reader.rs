@@ -22,6 +22,8 @@
 //! longhand (whose physical side can be one of those) read as `None`, as do
 //! a shorthand, a custom property and a name `computed_style_text` refuses.
 
+use std::borrow::Cow;
+
 use rustc_hash::FxHashMap;
 use stylo::properties::{ComputedValues, LonghandId, PropertyDeclarationId, PropertyId};
 use stylo::servo_arc::Arc;
@@ -31,6 +33,29 @@ use super::{UsedBoxValue, accepts_position_try};
 use crate::tree::document::{Document, NodeId};
 
 const NO_TEXT: (u32, u32) = (1, 0);
+
+#[derive(Debug)]
+pub struct ResolvedLonghands(Vec<Option<(LonghandId, LonghandEquals)>>);
+
+impl ResolvedLonghands {
+  #[must_use]
+  pub fn new(properties: impl IntoIterator<Item = (&'static str, LonghandEquals)>) -> Self {
+    let longhands = properties
+      .into_iter()
+      .map(|(name, equals)| {
+        let parsed = PropertyId::parse_enabled_for_all_content(name).ok()?;
+        let PropertyDeclarationId::Longhand(longhand) = parsed.as_shorthand().err()? else {
+          return None;
+        };
+        (!longhand.is_logical()
+          && UsedBoxValue::of(longhand).is_none()
+          && !accepts_position_try(longhand))
+        .then_some((longhand, equals))
+      })
+      .collect();
+    Self(longhands)
+  }
+}
 
 fn serialize(style: &ComputedValues, longhand: LonghandId, texts: &mut String) -> (u32, u32) {
   let start = texts.len();
@@ -71,22 +96,25 @@ impl Document {
     &self,
     properties: impl IntoIterator<Item = (&'static str, LonghandEquals)>,
   ) -> ComputedTextReader<'_> {
-    let longhands = properties
-      .into_iter()
-      .map(|(name, equals)| {
-        let parsed = PropertyId::parse_enabled_for_all_content(name).ok()?;
-        let PropertyDeclarationId::Longhand(longhand) = parsed.as_shorthand().err()? else {
-          return None;
-        };
-        (!longhand.is_logical()
-          && UsedBoxValue::of(longhand).is_none()
-          && !accepts_position_try(longhand))
-        .then_some((longhand, equals))
-      })
-      .collect();
+    let resolved = ResolvedLonghands::new(properties);
     ComputedTextReader {
       document: self,
-      longhands,
+      longhands: Cow::Owned(resolved.0),
+      seen: FxHashMap::default(),
+      styles: Vec::new(),
+      spans: FxHashMap::default(),
+      texts: String::new(),
+    }
+  }
+
+  #[must_use]
+  pub fn computed_text_reader_of<'a>(
+    &'a self,
+    resolved: &'a ResolvedLonghands,
+  ) -> ComputedTextReader<'a> {
+    ComputedTextReader {
+      document: self,
+      longhands: Cow::Borrowed(&resolved.0),
       seen: FxHashMap::default(),
       styles: Vec::new(),
       spans: FxHashMap::default(),
@@ -99,7 +127,7 @@ pub type LonghandEquals = fn(&ComputedValues, &ComputedValues) -> bool;
 
 pub struct ComputedTextReader<'a> {
   document: &'a Document,
-  longhands: Vec<Option<(LonghandId, LonghandEquals)>>,
+  longhands: Cow<'a, [Option<(LonghandId, LonghandEquals)>]>,
   seen: FxHashMap<usize, ReadStyle>,
   styles: Vec<Arc<ComputedValues>>,
   spans: FxHashMap<(ReadStyle, usize), (u32, u32)>,
