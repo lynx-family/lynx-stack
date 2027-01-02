@@ -74,6 +74,18 @@ function standardTiming(
   };
 }
 
+/** The requests of the background script that `createBackgroundQueries` answers. */
+type BackgroundQueries = Pick<
+  BackgroundRequests,
+  | 'getFields'
+  | 'getPathInfo'
+  | 'invokeUIMethod'
+  | 'setNativeProps'
+  | 'triggerElementMethod'
+  | 'selectComponent'
+  | 'triggerComponentEvent'
+>;
+
 /** Makes what answers the background script of one card about its elements. */
 export function createBackgroundQueries(
   {
@@ -89,7 +101,7 @@ export function createBackgroundQueries(
     | 'supportsStyleProperty'
   >,
   papi: ElementPapi,
-) {
+): BackgroundQueries {
   const {
     __WebCoreWasmElementByComponentId: elementByComponentId,
     __WebCoreWasmElementByUniqueId: elementByUniqueId,

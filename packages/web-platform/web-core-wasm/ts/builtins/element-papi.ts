@@ -968,7 +968,160 @@ function newEvent(
   };
 }
 
-export type ElementPapi = ReturnType<typeof createElementPapi>;
+/** The members `createElementPapi` returns, in the order of its `return`. */
+export interface ElementPapi {
+  __AddClass: (element: unknown, className: unknown) => void;
+  __AddConfig: (element: unknown, type: string, value: unknown) => void;
+  __AddDataset: (element: unknown, key: unknown, value: unknown) => void;
+  __AddEvent: (
+    element: unknown,
+    eventType: unknown,
+    eventName: unknown,
+    handler: unknown,
+  ) => undefined;
+  __GetEvent: (
+    element: unknown,
+    eventName: unknown,
+    eventType: unknown,
+  ) => unknown;
+  __GetEvents: (element: unknown) => {
+    type: string;
+    name: string;
+    function: unknown;
+  }[];
+  __SetEvents: (
+    element: unknown,
+    events: Iterable<{
+      type: unknown;
+      name: unknown;
+      function: unknown;
+    }>,
+  ) => undefined;
+  __AddEventListener: (
+    element: unknown,
+    eventName: unknown,
+    callback: unknown,
+    options?: ListenerOptions,
+  ) => undefined;
+  __AddInlineStyle: (element: unknown, key: unknown, value: unknown) => void;
+  __AppendElement: (parent: unknown, child: unknown) => object;
+  __CreateComponent: (
+    parentComponentUniqueID: unknown,
+    componentID: unknown,
+    componentCSSID: unknown,
+    entryName?: unknown,
+    name?: unknown,
+  ) => object;
+  __CreateElement: (tag: string, parentComponentUniqueID?: unknown) => object;
+  __CreateFrame: (parentComponentUniqueID?: unknown) => object;
+  __CreateImage: (parentComponentUniqueID?: unknown) => object;
+  __CreateList: (
+    parentComponentUniqueID: unknown,
+    componentAtIndex: unknown,
+    enqueueComponent: unknown,
+  ) => object;
+  __CreatePage: (componentID?: unknown, componentCSSID?: unknown) => object;
+  __CreateRawText: (text: string) => object;
+  __CreateScrollView: (parentComponentUniqueID?: unknown) => object;
+  __CreateText: (parentComponentUniqueID?: unknown) => object;
+  __CreateView: (parentComponentUniqueID?: unknown) => object;
+  __CreateWrapperElement: (parentComponentUniqueID?: unknown) => object;
+  __ElementAnimate: (element: unknown, args: unknown) => undefined;
+  __ElementIsEqual: (left: unknown, right: unknown) => boolean;
+  __FirstElement: (element: unknown) => object | null;
+  __FlushElementTree: (
+    _element?: unknown,
+    options?: {
+      listID?: unknown;
+    } | null,
+  ) => undefined;
+  __GetAttributeByName: (element: unknown, name: unknown) => string | null;
+  __GetAttributeNames: (element: unknown) => string[];
+  __GetAttributes: (element: unknown) => Record<string, string>;
+  __GetChildren: (element: unknown) => object[];
+  __GetClasses: (element: unknown) => string[];
+  __GetComponentID: (element: unknown) => string | undefined;
+  __GetComputedStyleByKey: (element: unknown, key: unknown) => string;
+  __GetConfig: (element: unknown) => Record<string, unknown>;
+  __GetDataByKey: (element: unknown, key: unknown) => unknown;
+  __GetDataset: (element: unknown) => {
+    [k: string]: unknown;
+  };
+  __GetElementConfig: (element: unknown) => Record<string, unknown> | undefined;
+  __GetElementUniqueID: (element: unknown) => number;
+  __GetPageElement: () => object | undefined;
+  __GetParent: (element: unknown) => object | null;
+  __GetTag: (element: unknown) => string;
+  __InsertElementBefore: (
+    parent: unknown,
+    child: unknown,
+    reference?: unknown,
+  ) => object;
+  __InvokeUIMethod: (
+    element: unknown,
+    method: unknown,
+    params: unknown,
+    callback: (result: InvokeResult) => void,
+  ) => undefined;
+  __LastElement: (element: unknown) => object | null;
+  __NextElement: (element: unknown) => object | null;
+  __QuerySelector: (element: unknown, selector: unknown) => object | undefined;
+  __QuerySelectorAll: (element: unknown, selector: unknown) => object[];
+  __RemoveElement: (_parent: unknown, child: unknown) => object;
+  __RemoveEventListener: (
+    element: unknown,
+    eventName: unknown,
+    callback: unknown,
+    options?: ListenerOptions,
+  ) => undefined;
+  __RemoveGestureDetector: () => undefined;
+  __ReplaceElement: (newElement: unknown, oldElement: unknown) => undefined;
+  __ReplaceElements: (
+    parent: unknown,
+    newChildren: unknown,
+    oldChildren?: unknown,
+  ) => undefined;
+  __SwapElement: (childA: unknown, childB: unknown) => undefined;
+  __SetAttribute: (
+    element: unknown,
+    name: unknown,
+    value: unknown,
+  ) => undefined;
+  __SetCSSId: (elements: unknown, cssId: unknown) => undefined;
+  __SetClasses: (element: unknown, classNames: unknown) => undefined;
+  __SetConfig: (element: unknown, config: Record<string, unknown>) => void;
+  __SetDataset: (element: unknown, dataset: unknown) => void;
+  __SetID: (element: unknown, id: unknown) => undefined;
+  __GetID: (element: unknown) => string | null;
+  __SetGestureDetector: () => undefined;
+  __SetInlineStyles: (element: unknown, value: unknown) => undefined;
+  __UpdateComponentID: (element: unknown, componentID: unknown) => void;
+  __UpdateComponentInfo: (
+    element: unknown,
+    info: Record<string, unknown>,
+  ) => void;
+  __UpdateListCallbacks: (
+    list: unknown,
+    componentAtIndex: unknown,
+    enqueueComponent: unknown,
+  ) => undefined;
+  __WebCoreWasmDispatchEvent: (
+    mode: number,
+    eventName: string,
+    bubbles: boolean,
+    timestamp: number,
+    ...rest: unknown[]
+  ) => boolean;
+  __WebCoreWasmElementByComponentId: (id: string) => object | undefined;
+  __WebCoreWasmElementByUniqueId: (uniqueId: number) => object | undefined;
+  __WebCoreWasmQueryElements: (
+    element: object,
+    selector: string,
+    firstOnly: 0 | 1,
+    inclusive: 0 | 1,
+  ) => object[];
+  __WebCoreWasmSendExposureRecords: (changes: ExposureChange[]) => void;
+}
 
 /** The host members the PAPI is written over. */
 export type ElementHost = Pick<
@@ -1008,7 +1161,10 @@ export type ElementHost = Pick<
 >;
 
 /** The Element PAPI of one card, over the card's `scope` and `host`. */
-export function createElementPapi(scope: object, host: ElementHost) {
+export function createElementPapi(
+  scope: object,
+  host: ElementHost,
+): ElementPapi {
   const {
     animateElement,
     attributeNames,
