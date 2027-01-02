@@ -5,45 +5,73 @@
 /** Idempotently remove this registration; does not destroy its page or restore a previous owner. */
 export type Unsubscribe = () => void;
 
+/** Host environment and device metrics reported by Lynx. */
 export interface LynxSystemInfo {
+  /** Host operating system or platform identifier (for example, `'iOS'`, `'Android'`, or `'web'`). */
   platform?: string | undefined;
+  /** Device pixel ratio used to scale logical pixels to physical pixels. */
   pixelRatio?: number | undefined;
+  /** Screen width in physical pixels reported by the host. */
   pixelWidth?: number | undefined;
+  /** Screen height in physical pixels reported by the host. */
   pixelHeight?: number | undefined;
+  /** Lynx SDK version string reported by the host. */
   lynxSdkVersion?: string | undefined;
+  /** Lynx engine version string reported by the host. */
   engineVersion?: string | undefined;
+  /** Host operating system version string. */
   osVersion?: string | undefined;
+  /** JavaScript runtime engine identifier (for example, `'quickjs'`, `'v8'`, or `'jsc'`). */
   runtimeType?: string | undefined;
+  /** Host-provided theme metadata, when available. */
   theme?: Record<string, unknown> | undefined;
   [key: string]: unknown;
 }
 
+/** Options passed to `createPipeline` when starting a host performance pipeline. */
 export interface CreatePipelineOptions {
+  /** Label identifying the operation that started the pipeline (for example, `'updateData'`). */
   pipelineOrigin?: string | undefined;
+  /** Whether the host should collect detailed pipeline timestamps. */
   needTimestamps?: boolean | undefined;
+  /** Optional timing flag requested for binding to the created pipeline when supported by the host (empty strings are ignored). */
   timingFlag?: string | undefined;
+  /** DSL identifier attached to the pipeline metadata. */
   dsl?: string | undefined;
+  /** Pipeline stage name attached to the pipeline metadata. */
   stage?: string | undefined;
 }
 
+/** Host performance pipeline descriptor propagated across updates and flush submissions. */
 export interface PipelineOptions {
+  /** Unique identifier assigned to the pipeline by the host. */
   pipelineID?: string | undefined;
+  /** Label identifying the operation that started the pipeline. */
   pipelineOrigin?: string | undefined;
+  /** Whether detailed pipeline timestamps are requested. */
   needTimestamps?: boolean | undefined;
+  /** DSL identifier attached to the pipeline metadata. */
   dsl?: string | undefined;
+  /** Pipeline stage name attached to the pipeline metadata. */
   stage?: string | undefined;
   [key: string]: unknown;
 }
 
 /** A successfully created host pipeline, with a usable identifier. */
 export interface CreatedPipelineOptions extends PipelineOptions {
+  /** Non-empty unique identifier assigned to the created pipeline. */
   pipelineID: string;
 }
 
+/** Options delivered by the host with a first-screen `onRenderPage` callback on MTS. */
 export interface MTSRenderOptions {
+  /** Optional data processor name associated with the initial render payload. */
   processorName?: string | undefined;
+  /** Whether the host invoked render as part of template preloading. */
   preLoadTemplate?: boolean | undefined;
+  /** Host performance pipeline context associated with the initial render. */
   pipelineOptions?: PipelineOptions | undefined;
+  /** Opaque host page root handle provided on engines that pass it during render. */
   initPage?: unknown;
 }
 
@@ -56,6 +84,7 @@ export interface MTSFlushContext {
   reloadTemplate?: boolean | undefined;
   /** Preserve the host update sequence when forwarding or deferring a flush. */
   nativeUpdateDataOrder?: number | undefined;
+  /** Host performance pipeline context to carry into `flushElementTree`. */
   pipelineOptions?: PipelineOptions | undefined;
 }
 
@@ -66,7 +95,9 @@ export interface MTSFlushContext {
 export interface MTSUpdateOptions extends MTSFlushContext {
   /** Replace current page data rather than merging an incremental update. */
   resetPageData?: boolean | undefined;
+  /** Optional data processor name associated with this update payload. */
   processorName?: string | undefined;
+  /** Whether the host requested lifecycle hooks to run for this update. */
   triggerLifeCycle?: boolean | undefined;
 }
 
@@ -81,27 +112,42 @@ export interface MTSReloadOptions extends MTSUpdateOptions {
   reloadFromJS?: boolean | undefined;
 }
 
+/** Options accepted by `flushElementTree` when submitting the MTS page root. */
 export interface MTSFlushOptions extends MTSFlushContext {
   /** Timing flag associated with the active performance pipeline. */
   timingFlag?: string | undefined;
-  /** Request layout (Native default: true). */
+  /**
+   * Request layout on submission.
+   * @defaultValue `true` (Native default)
+   */
   triggerLayout?: boolean | undefined;
-  /** Request the client OnDataUpdated callback (Native default: false). */
+  /**
+   * Request the client `OnDataUpdated` callback on submission.
+   * @defaultValue `false` (Native default)
+   */
   triggerDataUpdated?: boolean | undefined;
   /** Allow the unified pixel pipeline to skip resolving an empty patch. */
   emptyPatch?: boolean | undefined;
 }
 
+/** Options delivered with a host `onUpdateData` callback on BTS. */
 export interface BTSUpdateOptions {
   /** Replace current page data rather than merging an incremental update. */
   resetPageData?: boolean | undefined;
+  /** Optional data processor name associated with this update payload. */
   processorName?: string | undefined;
 }
 
+/** Options delivered with a host `onReload` callback on BTS. */
 export interface BTSReloadOptions {
+  /** Optional data processor name associated with this reload payload. */
   processorName?: string | undefined;
 }
 
+/**
+ * Synchronous raw event handler registered via {@link BTSPageRuntime.setEventHandler}
+ * for both page events (when `componentId` is omitted) and component events.
+ */
 export type BTSEventHandler<T = unknown> = (
   this: void,
   handlerName: string,
@@ -117,11 +163,22 @@ export interface BTSPageRuntime {
    * @since Lynx 2.14
    */
   isDestroyed(this: void): boolean;
+  /** Read live host environment information for the bound page. */
   getSystemInfo(this: void): Readonly<LynxSystemInfo>;
+  /**
+   * Create a host performance pipeline on BTS without imposing DSL timing stages.
+   * Returns `undefined` when the bound page is destroyed or the host does not
+   * provide a usable non-empty `pipelineID`.
+   */
   createPipeline(
     this: void,
     options?: CreatePipelineOptions,
   ): CreatedPipelineOptions | undefined;
+  /**
+   * Mark a host timing key on BTS; the DSL decides whether a key needs timestamps.
+   * No-ops when the bound page is destroyed, `pipeline` has no non-empty
+   * identifier, `timingKey` is empty, or the host lacks timing support.
+   */
   markTiming(
     this: void,
     pipeline: string | PipelineOptions | undefined,

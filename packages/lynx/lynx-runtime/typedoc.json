@@ -2,8 +2,7 @@
   "entryPoints": [
     "./src/index.ts",
     "./src/mts.ts",
-    "./src/bts.ts",
-    "./src/scope.ts"
+    "./src/bts.ts"
   ],
   "tsconfig": "./tsconfig.build.json"
 }
