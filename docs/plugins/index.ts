@@ -86,7 +86,7 @@ function writeManifest(packages: WorkspacePackage[], site: Site): void {
 const OWN_SIDEBAR_ENTRY = ['testing-library'];
 
 /** The group TypeDoc puts the `@document` pages of a package in. */
-const DOCUMENTS = 'Documents';
+const DOCUMENTS = 'documents';
 
 type SidebarItem =
   | string
@@ -106,7 +106,7 @@ type SidebarItem =
 function sidebarItems(item: SidebarItem, dir: string): SidebarItem[] {
   if (typeof item === 'string') return item === 'index' ? [] : [item];
   if (OWN_SIDEBAR_ENTRY.includes(item.name ?? '')) return [];
-  if (item.name !== DOCUMENTS) {
+  if (item.name?.toLowerCase() !== DOCUMENTS) {
     return [
       item.type === 'dir'
         ? {
@@ -119,17 +119,17 @@ function sidebarItems(item: SidebarItem, dir: string): SidebarItem[] {
         : item,
     ];
   }
-  return readdirSync(join(dir, DOCUMENTS)).filter(file => file !== '_meta.json')
+  return readdirSync(join(dir, item.name)).filter(file => file !== '_meta.json')
     .sort().map(file => ({
       type: 'file',
-      name: `${DOCUMENTS}/${basename(file, extname(file))}`,
+      name: `${item.name}/${basename(file, extname(file))}`,
     }));
 }
 
 /** Whether a sidebar entry is a `@document` page, which comes first. */
 function isDocument(item: SidebarItem): boolean {
   return typeof item !== 'string'
-    && (item.name?.startsWith(`${DOCUMENTS}/`) ?? false);
+    && (item.name?.toLowerCase().startsWith(`${DOCUMENTS}/`) ?? false);
 }
 
 /**
@@ -319,7 +319,9 @@ export function pluginApiReference(site: Site = LYNX_STACK): RspressPlugin[] {
           for (const section of rendered) {
             const dir = join(content, locale, section.out);
             const meta = join(dir, '_meta.json');
-            if (section.router === 'group') {
+            if (
+              section.router === 'group' || section.router === 'react-group'
+            ) {
               writeGroupMeta(dir);
               const items = JSON.parse(
                 readFileSync(meta, 'utf8'),
