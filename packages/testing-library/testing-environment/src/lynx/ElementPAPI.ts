@@ -170,7 +170,8 @@ export const initElementTree = () => {
         || key === 'className'
         || key === 'key'
         || key === 'id'
-        || key === 'ref'
+        // Element Template refs reach PAPI as selector tokens, never as JS refs.
+        || (key === 'ref' && value !== null && typeof value !== 'string')
         || (/^data-/.exec(key))
         || (/^(bind|catch|global-bind|capture-bind|capture-catch)[A-Za-z]/.exec(
           key,
@@ -288,6 +289,7 @@ export const initElementTree = () => {
         // Same as from https://github.com/jsdom/jsdom/blob/6197af431c46b95622eb4ce9d3e4df3010c66984/lib/jsdom/living/nodes/ElementCSSInlineStyle-impl.js#L8
         e.setAttributeNS(null, 'style', styles);
       } else {
+        e.style.cssText = '';
         Object.assign(e.style, styles);
       }
     }
@@ -297,6 +299,11 @@ export const initElementTree = () => {
     }
 
     __SetDataset(e: LynxElement, dataset: any) {
+      for (const key of Object.keys(e.dataset)) {
+        if (dataset == null || !Object.hasOwn(dataset, key)) {
+          delete e.dataset[key];
+        }
+      }
       Object.assign(e.dataset, dataset);
     }
 
