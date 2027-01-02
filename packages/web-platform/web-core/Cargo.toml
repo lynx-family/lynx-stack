@@ -22,4 +22,4 @@ client = ["web-sys"]
 server = []
 
 [dev-dependencies]
-wasm-bindgen-test = "0.3.76"
+wasm-bindgen-test = "0.3.82"
