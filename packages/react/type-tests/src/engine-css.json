@@ -1,0 +1,2592 @@
+{
+  "sha": "68878b83b8783e19dfa255522e4612b7f9459152",
+  "properties": [
+    {
+      "name": "top",
+      "camel": "top",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "auto",
+      "formalSyntax": "<length-percentage> | auto",
+      "keywords": []
+    },
+    {
+      "name": "border-top-color",
+      "camel": "borderTopColor",
+      "type": "color",
+      "shorthand": false,
+      "defaultValue": "black",
+      "formalSyntax": "<color>",
+      "keywords": []
+    },
+    {
+      "name": "background-origin",
+      "camel": "backgroundOrigin",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "border-box",
+      "formalSyntax": "",
+      "keywords": [
+        "border-box",
+        "content-box",
+        "padding-box"
+      ]
+    },
+    {
+      "name": "background-repeat",
+      "camel": "backgroundRepeat",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "no-repeat",
+      "formalSyntax": "",
+      "keywords": [
+        "no-repeat",
+        "repeat-x",
+        "repeat-y",
+        "repeat",
+        "round",
+        "space"
+      ]
+    },
+    {
+      "name": "background-size",
+      "camel": "backgroundSize",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "border",
+      "camel": "border",
+      "type": "complex",
+      "shorthand": true,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "visibility",
+      "camel": "visibility",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "visible",
+      "formalSyntax": "",
+      "keywords": [
+        "hidden",
+        "visible",
+        "none",
+        "collapse"
+      ]
+    },
+    {
+      "name": "border-right",
+      "camel": "borderRight",
+      "type": "complex",
+      "shorthand": true,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "border-left",
+      "camel": "borderLeft",
+      "type": "complex",
+      "shorthand": true,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "border-top",
+      "camel": "borderTop",
+      "type": "complex",
+      "shorthand": true,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "border-bottom",
+      "camel": "borderBottom",
+      "type": "complex",
+      "shorthand": true,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "transition",
+      "camel": "transition",
+      "type": "complex",
+      "shorthand": true,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "border-bottom-color",
+      "camel": "borderBottomColor",
+      "type": "color",
+      "shorthand": false,
+      "defaultValue": "black",
+      "formalSyntax": "<color>",
+      "keywords": []
+    },
+    {
+      "name": "transition-property",
+      "camel": "transitionProperty",
+      "type": "animation-property",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": [
+        "none",
+        "opacity",
+        "scaleX",
+        "scaleY",
+        "scaleXY",
+        "width",
+        "height",
+        "background-color",
+        "visibility",
+        "left",
+        "top",
+        "right",
+        "bottom",
+        "transform",
+        "box-shadow",
+        "all"
+      ]
+    },
+    {
+      "name": "transition-duration",
+      "camel": "transitionDuration",
+      "type": "time",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "transition-delay",
+      "camel": "transitionDelay",
+      "type": "time",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "transition-timing-function",
+      "camel": "transitionTimingFunction",
+      "type": "timing-function",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": [
+        "linear",
+        "ease-in",
+        "ease-out",
+        "ease-in-ease-out",
+        "ease",
+        "ease-in-out",
+        "square-bezier",
+        "cubic-bezier"
+      ]
+    },
+    {
+      "name": "content",
+      "camel": "content",
+      "type": "string",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "border-left-style",
+      "camel": "borderLeftStyle",
+      "type": "border-style",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "<line-style>",
+      "keywords": [
+        "solid",
+        "dashed",
+        "dotted",
+        "double",
+        "groove",
+        "ridge",
+        "inset",
+        "outset",
+        "hidden",
+        "none"
+      ]
+    },
+    {
+      "name": "border-right-style",
+      "camel": "borderRightStyle",
+      "type": "border-style",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "<line-style>",
+      "keywords": [
+        "solid",
+        "dashed",
+        "dotted",
+        "double",
+        "groove",
+        "ridge",
+        "inset",
+        "outset",
+        "hidden",
+        "none"
+      ]
+    },
+    {
+      "name": "border-top-style",
+      "camel": "borderTopStyle",
+      "type": "border-style",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "<line-style>",
+      "keywords": [
+        "solid",
+        "dashed",
+        "dotted",
+        "double",
+        "groove",
+        "ridge",
+        "inset",
+        "outset",
+        "hidden",
+        "none"
+      ]
+    },
+    {
+      "name": "border-bottom-style",
+      "camel": "borderBottomStyle",
+      "type": "border-style",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "<line-style>",
+      "keywords": [
+        "solid",
+        "dashed",
+        "dotted",
+        "double",
+        "groove",
+        "ridge",
+        "inset",
+        "outset",
+        "hidden",
+        "none"
+      ]
+    },
+    {
+      "name": "implicit-animation",
+      "camel": "implicitAnimation",
+      "type": "bool",
+      "shorthand": false,
+      "defaultValue": "true",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "border-radius",
+      "camel": "borderRadius",
+      "type": "complex",
+      "shorthand": true,
+      "defaultValue": "0px",
+      "formalSyntax": "<length-percentage [0,∞]>{1,4} [ / <length-percentage [0,∞]>{1,4} ]?",
+      "keywords": []
+    },
+    {
+      "name": "overflow-x",
+      "camel": "overflowX",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "hidden",
+      "formalSyntax": "<overflow-block>",
+      "keywords": [
+        "hidden",
+        "visible"
+      ]
+    },
+    {
+      "name": "overflow-y",
+      "camel": "overflowY",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "hidden",
+      "formalSyntax": "<overflow-block>",
+      "keywords": [
+        "hidden",
+        "visible"
+      ]
+    },
+    {
+      "name": "word-break",
+      "camel": "wordBreak",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "normal",
+      "formalSyntax": "",
+      "keywords": [
+        "normal",
+        "break-all",
+        "keep-all"
+      ]
+    },
+    {
+      "name": "background-clip",
+      "camel": "backgroundClip",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "border-box",
+      "formalSyntax": "padding-box | border-box | content-box | border-area",
+      "keywords": [
+        "border-box",
+        "content-box",
+        "padding-box",
+        "text",
+        "border-area"
+      ]
+    },
+    {
+      "name": "outline",
+      "camel": "outline",
+      "type": "complex",
+      "shorthand": true,
+      "defaultValue": "medium none black",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "outline-color",
+      "camel": "outlineColor",
+      "type": "color",
+      "shorthand": false,
+      "defaultValue": "black",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "outline-style",
+      "camel": "outlineStyle",
+      "type": "border-style",
+      "shorthand": false,
+      "defaultValue": "black",
+      "formalSyntax": "",
+      "keywords": [
+        "solid",
+        "dashed",
+        "dotted",
+        "double",
+        "groove",
+        "ridge",
+        "inset",
+        "outset",
+        "hidden",
+        "none"
+      ]
+    },
+    {
+      "name": "outline-width",
+      "camel": "outlineWidth",
+      "type": "border-width",
+      "shorthand": false,
+      "defaultValue": "medium",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "vertical-align",
+      "camel": "verticalAlign",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "default",
+      "formalSyntax": "",
+      "keywords": [
+        "baseline",
+        "sub",
+        "super",
+        "top",
+        "text-top",
+        "middle",
+        "bottom",
+        "text-bottom"
+      ]
+    },
+    {
+      "name": "caret-color",
+      "camel": "caretColor",
+      "type": "string",
+      "shorthand": false,
+      "defaultValue": "auto",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "border-top-left-radius",
+      "camel": "borderTopLeftRadius",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "<length-percentage [0,∞]>{1,2}",
+      "keywords": []
+    },
+    {
+      "name": "direction",
+      "camel": "direction",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "normal",
+      "formalSyntax": "normal | lynx-rtl | rtl | ltr",
+      "keywords": [
+        "normal",
+        "lynx-rtl",
+        "rtl",
+        "ltr"
+      ]
+    },
+    {
+      "name": "relative-id",
+      "camel": "relativeId",
+      "type": "number",
+      "shorthand": false,
+      "defaultValue": "-1",
+      "formalSyntax": "<number>",
+      "keywords": []
+    },
+    {
+      "name": "relative-align-top",
+      "camel": "relativeAlignTop",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "-1",
+      "formalSyntax": " none | parent | <number>",
+      "keywords": []
+    },
+    {
+      "name": "relative-align-right",
+      "camel": "relativeAlignRight",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "-1",
+      "formalSyntax": " none | parent | <number>",
+      "keywords": []
+    },
+    {
+      "name": "relative-align-bottom",
+      "camel": "relativeAlignBottom",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "-1",
+      "formalSyntax": " none | parent | <number>",
+      "keywords": []
+    },
+    {
+      "name": "relative-align-left",
+      "camel": "relativeAlignLeft",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "-1",
+      "formalSyntax": " none | parent | <number>",
+      "keywords": []
+    },
+    {
+      "name": "relative-top-of",
+      "camel": "relativeTopOf",
+      "type": "number",
+      "shorthand": false,
+      "defaultValue": "-1",
+      "formalSyntax": " none | <number>",
+      "keywords": []
+    },
+    {
+      "name": "relative-right-of",
+      "camel": "relativeRightOf",
+      "type": "number",
+      "shorthand": false,
+      "defaultValue": "-1",
+      "formalSyntax": " none | <number>",
+      "keywords": []
+    },
+    {
+      "name": "relative-bottom-of",
+      "camel": "relativeBottomOf",
+      "type": "number",
+      "shorthand": false,
+      "defaultValue": "-1",
+      "formalSyntax": " none | <number>",
+      "keywords": []
+    },
+    {
+      "name": "relative-left-of",
+      "camel": "relativeLeftOf",
+      "type": "number",
+      "shorthand": false,
+      "defaultValue": "-1",
+      "formalSyntax": " none | <number>",
+      "keywords": []
+    },
+    {
+      "name": "border-bottom-left-radius",
+      "camel": "borderBottomLeftRadius",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "<length-percentage [0,∞]>{1,2}",
+      "keywords": []
+    },
+    {
+      "name": "relative-layout-once",
+      "camel": "relativeLayoutOnce",
+      "type": "bool",
+      "shorthand": false,
+      "defaultValue": "true",
+      "formalSyntax": " true | false",
+      "keywords": []
+    },
+    {
+      "name": "relative-center",
+      "camel": "relativeCenter",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "none",
+      "formalSyntax": " none | vertical | horizontal | both",
+      "keywords": [
+        "none",
+        "vertical",
+        "horizontal",
+        "both"
+      ]
+    },
+    {
+      "name": "enter-transition-name",
+      "camel": "enterTransitionName",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "exit-transition-name",
+      "camel": "exitTransitionName",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "pause-transition-name",
+      "camel": "pauseTransitionName",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "resume-transition-name",
+      "camel": "resumeTransitionName",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "flex-flow",
+      "camel": "flexFlow",
+      "type": "complex",
+      "shorthand": true,
+      "defaultValue": "row nowrap",
+      "formalSyntax": "[row | row-reverse | column | column-reverse] || [nowrap | wrap | wrap-reverse]",
+      "keywords": []
+    },
+    {
+      "name": "z-index",
+      "camel": "zIndex",
+      "type": "number",
+      "shorthand": false,
+      "defaultValue": "0",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "text-decoration-color",
+      "camel": "textDecorationColor",
+      "type": "color",
+      "shorthand": false,
+      "defaultValue": "black",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "linear-cross-gravity",
+      "camel": "linearCrossGravity",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "none",
+      "formalSyntax": "none | start | end | center | stretch",
+      "keywords": [
+        "none",
+        "start",
+        "end",
+        "center",
+        "stretch"
+      ]
+    },
+    {
+      "name": "border-top-right-radius",
+      "camel": "borderTopRightRadius",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "<length-percentage [0,∞]>{1,2}",
+      "keywords": []
+    },
+    {
+      "name": "margin-inline-start",
+      "camel": "marginInlineStart",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "<length-percentage> | auto",
+      "keywords": []
+    },
+    {
+      "name": "margin-inline-end",
+      "camel": "marginInlineEnd",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "<length-percentage> | auto",
+      "keywords": []
+    },
+    {
+      "name": "padding-inline-start",
+      "camel": "paddingInlineStart",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "<length-percentage [0,∞]>",
+      "keywords": []
+    },
+    {
+      "name": "padding-inline-end",
+      "camel": "paddingInlineEnd",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "<length-percentage [0,∞]>",
+      "keywords": []
+    },
+    {
+      "name": "border-inline-start-color",
+      "camel": "borderInlineStartColor",
+      "type": "color",
+      "shorthand": false,
+      "defaultValue": "black",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "border-inline-end-color",
+      "camel": "borderInlineEndColor",
+      "type": "color",
+      "shorthand": false,
+      "defaultValue": "black",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "border-inline-start-width",
+      "camel": "borderInlineStartWidth",
+      "type": "border-width",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "border-inline-end-width",
+      "camel": "borderInlineEndWidth",
+      "type": "border-width",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "border-inline-start-style",
+      "camel": "borderInlineStartStyle",
+      "type": "border-style",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "border-inline-end-style",
+      "camel": "borderInlineEndStyle",
+      "type": "border-style",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "border-bottom-right-radius",
+      "camel": "borderBottomRightRadius",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "<length-percentage [0,∞]>{1,2}",
+      "keywords": []
+    },
+    {
+      "name": "border-start-start-radius",
+      "camel": "borderStartStartRadius",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "border-end-start-radius",
+      "camel": "borderEndStartRadius",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "border-start-end-radius",
+      "camel": "borderStartEndRadius",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "border-end-end-radius",
+      "camel": "borderEndEndRadius",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "relative-align-inline-start",
+      "camel": "relativeAlignInlineStart",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "-1",
+      "formalSyntax": "none | parent | <number>",
+      "keywords": []
+    },
+    {
+      "name": "relative-align-inline-end",
+      "camel": "relativeAlignInlineEnd",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "-1",
+      "formalSyntax": "none | parent | <number>",
+      "keywords": []
+    },
+    {
+      "name": "relative-inline-start-of",
+      "camel": "relativeInlineStartOf",
+      "type": "number",
+      "shorthand": false,
+      "defaultValue": "-1",
+      "formalSyntax": "none | <number>",
+      "keywords": []
+    },
+    {
+      "name": "relative-inline-end-of",
+      "camel": "relativeInlineEndOf",
+      "type": "number",
+      "shorthand": false,
+      "defaultValue": "-1",
+      "formalSyntax": "none | <number>",
+      "keywords": []
+    },
+    {
+      "name": "inset-inline-start",
+      "camel": "insetInlineStart",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "auto | <length-percentage>",
+      "keywords": []
+    },
+    {
+      "name": "inset-inline-end",
+      "camel": "insetInlineEnd",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "auto | <length-percentage>",
+      "keywords": []
+    },
+    {
+      "name": "border-width",
+      "camel": "borderWidth",
+      "type": "complex",
+      "shorthand": true,
+      "defaultValue": "0px",
+      "formalSyntax": "<line-width>{1,4}",
+      "keywords": []
+    },
+    {
+      "name": "mask-image",
+      "camel": "maskImage",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "grid-template-columns",
+      "camel": "gridTemplateColumns",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "<track-size>+",
+      "keywords": []
+    },
+    {
+      "name": "grid-template-rows",
+      "camel": "gridTemplateRows",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "<track-size>+",
+      "keywords": []
+    },
+    {
+      "name": "grid-auto-columns",
+      "camel": "gridAutoColumns",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "<track-size>+",
+      "keywords": []
+    },
+    {
+      "name": "grid-auto-rows",
+      "camel": "gridAutoRows",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "<track-size>+",
+      "keywords": []
+    },
+    {
+      "name": "grid-column-span",
+      "camel": "gridColumnSpan",
+      "type": "number",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "<number>",
+      "keywords": []
+    },
+    {
+      "name": "grid-row-span",
+      "camel": "gridRowSpan",
+      "type": "number",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "<number>",
+      "keywords": []
+    },
+    {
+      "name": "grid-column-start",
+      "camel": "gridColumnStart",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "<number> | [span && <number>]",
+      "keywords": []
+    },
+    {
+      "name": "grid-column-end",
+      "camel": "gridColumnEnd",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "<number> | [span && <number>]",
+      "keywords": []
+    },
+    {
+      "name": "grid-row-start",
+      "camel": "gridRowStart",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "<number> | [span && <number>]",
+      "keywords": []
+    },
+    {
+      "name": "border-left-width",
+      "camel": "borderLeftWidth",
+      "type": "border-width",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "<line-width>",
+      "keywords": []
+    },
+    {
+      "name": "grid-row-end",
+      "camel": "gridRowEnd",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "<number> | [span && <number>]",
+      "keywords": []
+    },
+    {
+      "name": "grid-column-gap",
+      "camel": "gridColumnGap",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "<length-percentage>",
+      "keywords": []
+    },
+    {
+      "name": "grid-row-gap",
+      "camel": "gridRowGap",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "<length-percentage>",
+      "keywords": []
+    },
+    {
+      "name": "justify-items",
+      "camel": "justifyItems",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "stretch",
+      "formalSyntax": "start | end | center | stretch",
+      "keywords": [
+        "start",
+        "end",
+        "center",
+        "stretch",
+        "auto"
+      ]
+    },
+    {
+      "name": "justify-self",
+      "camel": "justifySelf",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "auto",
+      "formalSyntax": "start | end | center | stretch | auto",
+      "keywords": [
+        "start",
+        "end",
+        "center",
+        "stretch",
+        "auto"
+      ]
+    },
+    {
+      "name": "grid-auto-flow",
+      "camel": "gridAutoFlow",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "row",
+      "formalSyntax": "[ row | column ] || dense",
+      "keywords": [
+        "row",
+        "column",
+        "dense",
+        "row dense",
+        "column dense"
+      ]
+    },
+    {
+      "name": "filter",
+      "camel": "filter",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "list-main-axis-gap",
+      "camel": "listMainAxisGap",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "",
+      "keywords": [
+        "grayscale"
+      ]
+    },
+    {
+      "name": "list-cross-axis-gap",
+      "camel": "listCrossAxisGap",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "linear-direction",
+      "camel": "linearDirection",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "column",
+      "formalSyntax": "column | row | column-reverse | row-reverse | vertical | horizontal | vertical-reverse | horizontal-reverse",
+      "keywords": []
+    },
+    {
+      "name": "border-right-width",
+      "camel": "borderRightWidth",
+      "type": "border-width",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "<line-width>",
+      "keywords": []
+    },
+    {
+      "name": "perspective",
+      "camel": "perspective",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "none",
+      "formalSyntax": "",
+      "keywords": [
+        "number",
+        "vw",
+        "vh",
+        "default",
+        "px"
+      ]
+    },
+    {
+      "name": "cursor",
+      "camel": "cursor",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "default",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "text-indent",
+      "camel": "textIndent",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "clip-path",
+      "camel": "clipPath",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "text-stroke",
+      "camel": "textStroke",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "0px black",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "text-stroke-width",
+      "camel": "textStrokeWidth",
+      "type": "border-width",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "text-stroke-color",
+      "camel": "textStrokeColor",
+      "type": "color",
+      "shorthand": false,
+      "defaultValue": "black",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "-x-auto-font-size",
+      "camel": "XAutoFontSize",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "false",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "-x-auto-font-size-preset-sizes",
+      "camel": "XAutoFontSizePresetSizes",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "mask",
+      "camel": "mask",
+      "type": "complex",
+      "shorthand": true,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "left",
+      "camel": "left",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "auto",
+      "formalSyntax": "<length-percentage> | auto",
+      "keywords": []
+    },
+    {
+      "name": "border-top-width",
+      "camel": "borderTopWidth",
+      "type": "border-width",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "<line-width>",
+      "keywords": []
+    },
+    {
+      "name": "mask-repeat",
+      "camel": "maskRepeat",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "mask-position",
+      "camel": "maskPosition",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "mask-clip",
+      "camel": "maskClip",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "mask-origin",
+      "camel": "maskOrigin",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "mask-size",
+      "camel": "maskSize",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "gap",
+      "camel": "gap",
+      "type": "complex",
+      "shorthand": true,
+      "defaultValue": "0px",
+      "formalSyntax": "<length-percentage>",
+      "keywords": []
+    },
+    {
+      "name": "column-gap",
+      "camel": "columnGap",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "<length-percentage>",
+      "keywords": []
+    },
+    {
+      "name": "row-gap",
+      "camel": "rowGap",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "<length-percentage>",
+      "keywords": []
+    },
+    {
+      "name": "image-rendering",
+      "camel": "imageRendering",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "auto",
+      "formalSyntax": "",
+      "keywords": [
+        "auto",
+        "crisp-edges",
+        "pixelated"
+      ]
+    },
+    {
+      "name": "hyphens",
+      "camel": "hyphens",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "manual",
+      "formalSyntax": "",
+      "keywords": [
+        "none",
+        "manual",
+        "auto"
+      ]
+    },
+    {
+      "name": "border-bottom-width",
+      "camel": "borderBottomWidth",
+      "type": "border-width",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "<line-width>",
+      "keywords": []
+    },
+    {
+      "name": "-x-app-region",
+      "camel": "XAppRegion",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "none",
+      "formalSyntax": "",
+      "keywords": [
+        "none",
+        "drag",
+        "no-drag"
+      ]
+    },
+    {
+      "name": "-x-animation-color-interpolation",
+      "camel": "XAnimationColorInterpolation",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "auto",
+      "formalSyntax": "",
+      "keywords": [
+        "auto",
+        "sRGB",
+        "linearRGB"
+      ]
+    },
+    {
+      "name": "-x-handle-size",
+      "camel": "XHandleSize",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "-x-handle-color",
+      "camel": "XHandleColor",
+      "type": "color",
+      "shorthand": false,
+      "defaultValue": "transparent",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "offset-distance",
+      "camel": "offsetDistance",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "0",
+      "formalSyntax": "<number> | <percentage>",
+      "keywords": []
+    },
+    {
+      "name": "offset-path",
+      "camel": "offsetPath",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "circle() | ellipse() | path() | inset()",
+      "keywords": []
+    },
+    {
+      "name": "offset-rotate",
+      "camel": "offsetRotate",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "auto",
+      "formalSyntax": "[ auto | reverse ] || <angle>",
+      "keywords": []
+    },
+    {
+      "name": "font-variation-settings",
+      "camel": "fontVariationSettings",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "normal",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "font-feature-settings",
+      "camel": "fontFeatureSettings",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "normal",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "font-optical-sizing",
+      "camel": "fontOpticalSizing",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "none",
+      "formalSyntax": "",
+      "keywords": [
+        "none",
+        "auto"
+      ]
+    },
+    {
+      "name": "color",
+      "camel": "color",
+      "type": "color",
+      "shorthand": false,
+      "defaultValue": "black",
+      "formalSyntax": "<color> | <gradient>",
+      "keywords": []
+    },
+    {
+      "name": "-x-placeholder-color",
+      "camel": "XPlaceholderColor",
+      "type": "color",
+      "shorthand": false,
+      "defaultValue": "black",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "-x-placeholder-font-family",
+      "camel": "XPlaceholderFontFamily",
+      "type": "string",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "-x-placeholder-font-size",
+      "camel": "XPlaceholderFontSize",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "medium",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "-x-placeholder-font-weight",
+      "camel": "XPlaceholderFontWeight",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "normal",
+      "formalSyntax": "",
+      "keywords": [
+        "normal",
+        "bold",
+        "100",
+        "200",
+        "300",
+        "400",
+        "500",
+        "600",
+        "700",
+        "800",
+        "900"
+      ]
+    },
+    {
+      "name": "-x-placeholder-font-style",
+      "camel": "XPlaceholderFontStyle",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "normal",
+      "formalSyntax": "",
+      "keywords": [
+        "normal",
+        "italic",
+        "oblique"
+      ]
+    },
+    {
+      "name": "pointer-events",
+      "camel": "pointerEvents",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "auto",
+      "formalSyntax": "auto | none",
+      "keywords": [
+        "auto",
+        "none"
+      ]
+    },
+    {
+      "name": "-x-auto-font-size-line-ranges",
+      "camel": "XAutoFontSizeLineRanges",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "line-range( <number [1,∞]> [ to ( <number [1,∞]> | infinity ) ]? , <length-percentage> [ , <length-percentage> ]? )#",
+      "keywords": []
+    },
+    {
+      "name": "grid-column",
+      "camel": "gridColumn",
+      "type": "complex",
+      "shorthand": true,
+      "defaultValue": "auto",
+      "formalSyntax": "<grid-line> [ / <grid-line> ]?",
+      "keywords": []
+    },
+    {
+      "name": "grid-row",
+      "camel": "gridRow",
+      "type": "complex",
+      "shorthand": true,
+      "defaultValue": "auto",
+      "formalSyntax": "<grid-line> [ / <grid-line> ]?",
+      "keywords": []
+    },
+    {
+      "name": "mask-composite",
+      "camel": "maskComposite",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "add",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "opacity",
+      "camel": "opacity",
+      "type": "number",
+      "shorthand": false,
+      "defaultValue": "1",
+      "formalSyntax": "<number>",
+      "keywords": []
+    },
+    {
+      "name": "-x-caret-gradient",
+      "camel": "XCaretGradient",
+      "type": "string",
+      "shorthand": false,
+      "defaultValue": "none",
+      "formalSyntax": "none | <gradient>",
+      "keywords": []
+    },
+    {
+      "name": "-x-caret-width",
+      "camel": "XCaretWidth",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "-x-caret-height",
+      "camel": "XCaretHeight",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "-x-caret-radius",
+      "camel": "XCaretRadius",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "text-decoration-thickness",
+      "camel": "textDecorationThickness",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "<length>",
+      "keywords": []
+    },
+    {
+      "name": "-x-text-decoration-width",
+      "camel": "XTextDecorationWidth",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "<length>",
+      "keywords": []
+    },
+    {
+      "name": "-x-text-decoration-gap",
+      "camel": "XTextDecorationGap",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "<length>",
+      "keywords": []
+    },
+    {
+      "name": "-x-box-propagate-min-constraints",
+      "camel": "XBoxPropagateMinConstraints",
+      "type": "bool",
+      "shorthand": false,
+      "defaultValue": "false",
+      "formalSyntax": "true | false",
+      "keywords": []
+    },
+    {
+      "name": "-x-box-match-parent-size",
+      "camel": "XBoxMatchParentSize",
+      "type": "bool",
+      "shorthand": false,
+      "defaultValue": "false",
+      "formalSyntax": "true | false",
+      "keywords": []
+    },
+    {
+      "name": "text-spacing-trim",
+      "camel": "textSpacingTrim",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "normal",
+      "formalSyntax": "normal | space-all | space-first | trim-start | trim-both | trim-all | auto",
+      "keywords": [
+        "normal",
+        "space-all",
+        "space-first",
+        "trim-start",
+        "trim-both",
+        "trim-all",
+        "auto"
+      ]
+    },
+    {
+      "name": "display",
+      "camel": "display",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "auto",
+      "formalSyntax": "flex | linear | none | grid | relative | -x-box",
+      "keywords": [
+        "none",
+        "flex",
+        "grid",
+        "linear",
+        "relative",
+        "block",
+        "auto",
+        "-x-box"
+      ]
+    },
+    {
+      "name": "overflow",
+      "camel": "overflow",
+      "type": "complex",
+      "shorthand": true,
+      "defaultValue": "hidden",
+      "formalSyntax": "<overflow-block>{1,2}",
+      "keywords": [
+        "hidden",
+        "visible"
+      ]
+    },
+    {
+      "name": "height",
+      "camel": "height",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "auto",
+      "formalSyntax": "auto | max-content | fit-content | <length-percentage [0,∞]> | fit-content( <length-percentage [0,∞]> )",
+      "keywords": []
+    },
+    {
+      "name": "width",
+      "camel": "width",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "auto",
+      "formalSyntax": "auto | max-content | fit-content | <length-percentage [0,∞]> | fit-content( <length-percentage [0,∞]> )",
+      "keywords": []
+    },
+    {
+      "name": "max-width",
+      "camel": "maxWidth",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "auto",
+      "formalSyntax": "<length-percentage [0,∞]>",
+      "keywords": []
+    },
+    {
+      "name": "min-width",
+      "camel": "minWidth",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "auto",
+      "formalSyntax": "<length-percentage [0,∞]>",
+      "keywords": []
+    },
+    {
+      "name": "right",
+      "camel": "right",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "auto",
+      "formalSyntax": "<length-percentage> | auto",
+      "keywords": []
+    },
+    {
+      "name": "max-height",
+      "camel": "maxHeight",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "auto",
+      "formalSyntax": "<length-percentage [0,∞]>",
+      "keywords": []
+    },
+    {
+      "name": "min-height",
+      "camel": "minHeight",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "auto",
+      "formalSyntax": "<length-percentage [0,∞]>",
+      "keywords": []
+    },
+    {
+      "name": "padding",
+      "camel": "padding",
+      "type": "complex",
+      "shorthand": true,
+      "defaultValue": "0px",
+      "formalSyntax": "<length-percentage [0,∞]>",
+      "keywords": []
+    },
+    {
+      "name": "padding-left",
+      "camel": "paddingLeft",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "<length-percentage [0,∞]>",
+      "keywords": []
+    },
+    {
+      "name": "padding-right",
+      "camel": "paddingRight",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "<length-percentage [0,∞]>",
+      "keywords": []
+    },
+    {
+      "name": "padding-top",
+      "camel": "paddingTop",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "<length-percentage [0,∞]>",
+      "keywords": []
+    },
+    {
+      "name": "padding-bottom",
+      "camel": "paddingBottom",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "<length-percentage [0,∞]>",
+      "keywords": []
+    },
+    {
+      "name": "margin",
+      "camel": "margin",
+      "type": "complex",
+      "shorthand": true,
+      "defaultValue": "0px",
+      "formalSyntax": "<length-percentage> | auto",
+      "keywords": []
+    },
+    {
+      "name": "margin-left",
+      "camel": "marginLeft",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "<length-percentage> | auto",
+      "keywords": []
+    },
+    {
+      "name": "margin-right",
+      "camel": "marginRight",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "<length-percentage> | auto",
+      "keywords": []
+    },
+    {
+      "name": "bottom",
+      "camel": "bottom",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "auto",
+      "formalSyntax": "<length-percentage> | auto",
+      "keywords": []
+    },
+    {
+      "name": "margin-top",
+      "camel": "marginTop",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "<length-percentage> | auto",
+      "keywords": []
+    },
+    {
+      "name": "margin-bottom",
+      "camel": "marginBottom",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "<length-percentage> | auto",
+      "keywords": []
+    },
+    {
+      "name": "white-space",
+      "camel": "whiteSpace",
+      "type": "enum",
+      "shorthand": true,
+      "defaultValue": "normal",
+      "formalSyntax": "normal | nowrap | collapse",
+      "keywords": [
+        "normal",
+        "nowrap",
+        "collapse"
+      ]
+    },
+    {
+      "name": "letter-spacing",
+      "camel": "letterSpacing",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "text-align",
+      "camel": "textAlign",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "start",
+      "formalSyntax": "",
+      "keywords": [
+        "left",
+        "center",
+        "right",
+        "start",
+        "end",
+        "justify"
+      ]
+    },
+    {
+      "name": "line-height",
+      "camel": "lineHeight",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "text-overflow",
+      "camel": "textOverflow",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "clip",
+      "formalSyntax": "",
+      "keywords": [
+        "clip",
+        "ellipsis"
+      ]
+    },
+    {
+      "name": "font-size",
+      "camel": "fontSize",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "medium",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "font-weight",
+      "camel": "fontWeight",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "normal",
+      "formalSyntax": "",
+      "keywords": [
+        "normal",
+        "bold",
+        "100",
+        "200",
+        "300",
+        "400",
+        "500",
+        "600",
+        "700",
+        "800",
+        "900"
+      ]
+    },
+    {
+      "name": "flex",
+      "camel": "flex",
+      "type": "complex",
+      "shorthand": true,
+      "defaultValue": "0",
+      "formalSyntax": "none | [ <number [0,∞]> <number [0,∞]>? || [auto | <length-percentage [0,∞]>] ]",
+      "keywords": []
+    },
+    {
+      "name": "position",
+      "camel": "position",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "relative",
+      "formalSyntax": "absolute | relative | fixed | sticky",
+      "keywords": [
+        "absolute",
+        "relative",
+        "fixed",
+        "sticky"
+      ]
+    },
+    {
+      "name": "flex-grow",
+      "camel": "flexGrow",
+      "type": "number",
+      "shorthand": false,
+      "defaultValue": "0",
+      "formalSyntax": "<number [0,∞]>",
+      "keywords": []
+    },
+    {
+      "name": "flex-shrink",
+      "camel": "flexShrink",
+      "type": "non-negative-number",
+      "shorthand": false,
+      "defaultValue": "1",
+      "formalSyntax": "<number [0,∞]>",
+      "keywords": []
+    },
+    {
+      "name": "flex-basis",
+      "camel": "flexBasis",
+      "type": "length",
+      "shorthand": false,
+      "defaultValue": "auto",
+      "formalSyntax": "auto | <length-percentage [0,∞]>",
+      "keywords": []
+    },
+    {
+      "name": "flex-direction",
+      "camel": "flexDirection",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "row",
+      "formalSyntax": "row | row-reverse | column | column-reverse",
+      "keywords": [
+        "column",
+        "row",
+        "row-reverse",
+        "column-reverse"
+      ]
+    },
+    {
+      "name": "flex-wrap",
+      "camel": "flexWrap",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "nowrap",
+      "formalSyntax": "nowrap | wrap | wrap-reverse",
+      "keywords": [
+        "wrap",
+        "nowrap",
+        "wrap-reverse"
+      ]
+    },
+    {
+      "name": "align-items",
+      "camel": "alignItems",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "stretch",
+      "formalSyntax": "stretch | center | start | end | flex-start | flex-end | baseline | auto",
+      "keywords": [
+        "flex-start",
+        "flex-end",
+        "center",
+        "stretch",
+        "auto",
+        "start",
+        "end",
+        "baseline"
+      ]
+    },
+    {
+      "name": "align-self",
+      "camel": "alignSelf",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "stretch",
+      "formalSyntax": "auto | center | start | end | flex-start | flex-end | baseline | stretch",
+      "keywords": [
+        "flex-start",
+        "flex-end",
+        "center",
+        "stretch",
+        "auto",
+        "start",
+        "end",
+        "baseline"
+      ]
+    },
+    {
+      "name": "align-content",
+      "camel": "alignContent",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "stretch",
+      "formalSyntax": "stretch | start | end | flex-start | flex-end | center | space-between | space-around",
+      "keywords": [
+        "flex-start",
+        "flex-end",
+        "center",
+        "stretch",
+        "space-between",
+        "space-around",
+        "start",
+        "end"
+      ]
+    },
+    {
+      "name": "justify-content",
+      "camel": "justifyContent",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "stretch",
+      "formalSyntax": "stretch | start | end | flex-start | flex-end | center | space-between | space-around | space-evenly",
+      "keywords": [
+        "flex-start",
+        "center",
+        "flex-end",
+        "space-between",
+        "space-around",
+        "space-evenly",
+        "stretch",
+        "start",
+        "end"
+      ]
+    },
+    {
+      "name": "background",
+      "camel": "background",
+      "type": "complex",
+      "shorthand": true,
+      "defaultValue": "transparent, transparent",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "box-sizing",
+      "camel": "boxSizing",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "auto",
+      "formalSyntax": "border-box | content-box",
+      "keywords": [
+        "border-box",
+        "content-box",
+        "auto"
+      ]
+    },
+    {
+      "name": "border-color",
+      "camel": "borderColor",
+      "type": "complex",
+      "shorthand": true,
+      "defaultValue": "black",
+      "formalSyntax": "<color>{1,4}",
+      "keywords": []
+    },
+    {
+      "name": "font-family",
+      "camel": "fontFamily",
+      "type": "string",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "font-style",
+      "camel": "fontStyle",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "normal",
+      "formalSyntax": "",
+      "keywords": [
+        "normal",
+        "italic",
+        "oblique"
+      ]
+    },
+    {
+      "name": "transform",
+      "camel": "transform",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": [
+        "translate",
+        "translateX",
+        "translateY",
+        "translateZ",
+        "translate3d",
+        "translate3D",
+        "rotate",
+        "rotateX",
+        "rotateY",
+        "rotateZ",
+        "scale",
+        "scaleX",
+        "scaleY"
+      ]
+    },
+    {
+      "name": "animation",
+      "camel": "animation",
+      "type": "complex",
+      "shorthand": true,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "animation-name",
+      "camel": "animationName",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "animation-duration",
+      "camel": "animationDuration",
+      "type": "time",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "animation-timing-function",
+      "camel": "animationTimingFunction",
+      "type": "timing-function",
+      "shorthand": false,
+      "defaultValue": "linear",
+      "formalSyntax": "",
+      "keywords": [
+        "linear",
+        "ease-in",
+        "ease-out",
+        "ease-in-ease-out",
+        "ease",
+        "ease-in-out",
+        "square-bezier",
+        "cubic-bezier"
+      ]
+    },
+    {
+      "name": "animation-delay",
+      "camel": "animationDelay",
+      "type": "time",
+      "shorthand": false,
+      "defaultValue": "0s",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "animation-iteration-count",
+      "camel": "animationIterationCount",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "1",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "background-color",
+      "camel": "backgroundColor",
+      "type": "color",
+      "shorthand": false,
+      "defaultValue": "transparent",
+      "formalSyntax": "<color>",
+      "keywords": []
+    },
+    {
+      "name": "animation-direction",
+      "camel": "animationDirection",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "normal",
+      "formalSyntax": "",
+      "keywords": [
+        "normal",
+        "reverse",
+        "alternate",
+        "alternate-reverse"
+      ]
+    },
+    {
+      "name": "animation-fill-mode",
+      "camel": "animationFillMode",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "none",
+      "formalSyntax": "",
+      "keywords": [
+        "none",
+        "forwards",
+        "backwards",
+        "both"
+      ]
+    },
+    {
+      "name": "animation-play-state",
+      "camel": "animationPlayState",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "running",
+      "formalSyntax": "",
+      "keywords": [
+        "paused",
+        "running"
+      ]
+    },
+    {
+      "name": "line-spacing",
+      "camel": "lineSpacing",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "0px",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "border-style",
+      "camel": "borderStyle",
+      "type": "complex",
+      "shorthand": true,
+      "defaultValue": "solid",
+      "formalSyntax": "<line-style>{1,4}",
+      "keywords": [
+        "solid",
+        "dashed",
+        "dotted",
+        "double",
+        "groove",
+        "ridge",
+        "inset",
+        "outset",
+        "hidden",
+        "none"
+      ]
+    },
+    {
+      "name": "order",
+      "camel": "order",
+      "type": "number",
+      "shorthand": false,
+      "defaultValue": "0",
+      "formalSyntax": "<number>",
+      "keywords": []
+    },
+    {
+      "name": "box-shadow",
+      "camel": "boxShadow",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "transform-origin",
+      "camel": "transformOrigin",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": [
+        "left",
+        "right",
+        "top",
+        "bottom",
+        "center"
+      ]
+    },
+    {
+      "name": "linear-orientation",
+      "camel": "linearOrientation",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "vertical",
+      "formalSyntax": "column | row | column-reverse | row-reverse | vertical | horizontal | vertical-reverse | horizontal-reverse",
+      "keywords": [
+        "horizontal",
+        "vertical",
+        "horizontal-reverse",
+        "vertical-reverse",
+        "row",
+        "column",
+        "row-reverse",
+        "column-reverse"
+      ]
+    },
+    {
+      "name": "linear-weight-sum",
+      "camel": "linearWeightSum",
+      "type": "number",
+      "shorthand": false,
+      "defaultValue": "0",
+      "formalSyntax": "<number>",
+      "keywords": []
+    },
+    {
+      "name": "border-left-color",
+      "camel": "borderLeftColor",
+      "type": "color",
+      "shorthand": false,
+      "defaultValue": "black",
+      "formalSyntax": "<color>",
+      "keywords": []
+    },
+    {
+      "name": "linear-weight",
+      "camel": "linearWeight",
+      "type": "number",
+      "shorthand": false,
+      "defaultValue": "0",
+      "formalSyntax": "<number>",
+      "keywords": []
+    },
+    {
+      "name": "linear-gravity",
+      "camel": "linearGravity",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "none",
+      "formalSyntax": "none | start | end | center | space-between | top | bottom | left | right | center-vertical | center-horizontal",
+      "keywords": [
+        "none",
+        "top",
+        "bottom",
+        "left",
+        "right",
+        "center-vertical",
+        "center-horizontal",
+        "space-between",
+        "start",
+        "end",
+        "center"
+      ]
+    },
+    {
+      "name": "linear-layout-gravity",
+      "camel": "linearLayoutGravity",
+      "type": "enum",
+      "shorthand": false,
+      "defaultValue": "none",
+      "formalSyntax": "none | stretch | start | end | center | top | bottom | left | right | center-vertical | center-horizontal | fill-vertical | fill-horizontal",
+      "keywords": [
+        "none",
+        "top",
+        "bottom",
+        "left",
+        "right",
+        "center-vertical",
+        "center-horizontal",
+        "fill-vertical",
+        "fill-horizontal",
+        "center",
+        "stretch",
+        "start",
+        "end"
+      ]
+    },
+    {
+      "name": "layout-animation-create-duration",
+      "camel": "layoutAnimationCreateDuration",
+      "type": "time",
+      "shorthand": false,
+      "defaultValue": "0s",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "layout-animation-create-timing-function",
+      "camel": "layoutAnimationCreateTimingFunction",
+      "type": "timing-function",
+      "shorthand": false,
+      "defaultValue": "linear",
+      "formalSyntax": "",
+      "keywords": [
+        "linear",
+        "ease-in",
+        "ease-out",
+        "ease-in-ease-out",
+        "ease",
+        "ease-in-out",
+        "square-bezier",
+        "cubic-bezier"
+      ]
+    },
+    {
+      "name": "layout-animation-create-delay",
+      "camel": "layoutAnimationCreateDelay",
+      "type": "time",
+      "shorthand": false,
+      "defaultValue": "0s",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "layout-animation-create-property",
+      "camel": "layoutAnimationCreateProperty",
+      "type": "animation-property",
+      "shorthand": false,
+      "defaultValue": "opacity",
+      "formalSyntax": "",
+      "keywords": [
+        "opacity",
+        "scaleX",
+        "scaleY",
+        "scaleXY"
+      ]
+    },
+    {
+      "name": "layout-animation-delete-duration",
+      "camel": "layoutAnimationDeleteDuration",
+      "type": "time",
+      "shorthand": false,
+      "defaultValue": "0s",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "layout-animation-delete-timing-function",
+      "camel": "layoutAnimationDeleteTimingFunction",
+      "type": "timing-function",
+      "shorthand": false,
+      "defaultValue": "linear",
+      "formalSyntax": "",
+      "keywords": [
+        "linear",
+        "ease-in",
+        "ease-out",
+        "ease-in-ease-out",
+        "ease",
+        "ease-in-out",
+        "square-bezier",
+        "cubic-bezier"
+      ]
+    },
+    {
+      "name": "layout-animation-delete-delay",
+      "camel": "layoutAnimationDeleteDelay",
+      "type": "time",
+      "shorthand": false,
+      "defaultValue": "0s",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "border-right-color",
+      "camel": "borderRightColor",
+      "type": "color",
+      "shorthand": false,
+      "defaultValue": "black",
+      "formalSyntax": "<color>",
+      "keywords": []
+    },
+    {
+      "name": "layout-animation-delete-property",
+      "camel": "layoutAnimationDeleteProperty",
+      "type": "animation-property",
+      "shorthand": false,
+      "defaultValue": "opacity",
+      "formalSyntax": "",
+      "keywords": [
+        "opacity",
+        "scaleX",
+        "scaleY",
+        "scaleXY"
+      ]
+    },
+    {
+      "name": "layout-animation-update-duration",
+      "camel": "layoutAnimationUpdateDuration",
+      "type": "time",
+      "shorthand": false,
+      "defaultValue": "0s",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "layout-animation-update-timing-function",
+      "camel": "layoutAnimationUpdateTimingFunction",
+      "type": "timing-function",
+      "shorthand": false,
+      "defaultValue": "linear",
+      "formalSyntax": "",
+      "keywords": [
+        "linear",
+        "ease-in",
+        "ease-out",
+        "ease-in-ease-out",
+        "ease",
+        "ease-in-out",
+        "square-bezier",
+        "cubic-bezier"
+      ]
+    },
+    {
+      "name": "layout-animation-update-delay",
+      "camel": "layoutAnimationUpdateDelay",
+      "type": "time",
+      "shorthand": false,
+      "defaultValue": "0s",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "adapt-font-size",
+      "camel": "adaptFontSize",
+      "type": "string",
+      "shorthand": false,
+      "defaultValue": "0",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "aspect-ratio",
+      "camel": "aspectRatio",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": " <number [0,∞]> [ / <number [0,∞]> ]",
+      "keywords": []
+    },
+    {
+      "name": "text-decoration",
+      "camel": "textDecoration",
+      "type": "complex",
+      "shorthand": true,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": [
+        "none",
+        "underline",
+        "line-through"
+      ]
+    },
+    {
+      "name": "text-shadow",
+      "camel": "textShadow",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    },
+    {
+      "name": "background-image",
+      "camel": "backgroundImage",
+      "type": "complex",
+      "shorthand": false,
+      "defaultValue": "",
+      "formalSyntax": "<bg-image>#",
+      "keywords": []
+    },
+    {
+      "name": "background-position",
+      "camel": "backgroundPosition",
+      "type": "complex",
+      "shorthand": true,
+      "defaultValue": "",
+      "formalSyntax": "",
+      "keywords": []
+    }
+  ]
+}

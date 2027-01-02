@@ -65,6 +65,7 @@ export default defineConfig({
     'packages/genui/reactweb/rstest.config.ts',
     'packages/genui/skill-vanilla-lynx/rstest.config.ts',
     'packages/lynx-xml/rstest.config.ts',
+    'packages/react/type-tests/rstest.config.ts',
     'packages/rspeedy/*/rstest.config.ts',
     'packages/web-platform/*/rstest.config.ts',
     'packages/webpack/*/rstest.config.ts',

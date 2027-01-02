@@ -71,6 +71,8 @@ export default defineConfig({
         'packages/webpack/test-tools/**',
         'packages/testing-library/test-environment/**',
         'packages/react/testing-library/**',
+        // Covered by Rstest; exclude from Vitest's V8 untested-file sweep.
+        'packages/react/type-tests/**',
         'packages/lynx/benchx_cli/**',
         'benchmark/react/**',
       ],
