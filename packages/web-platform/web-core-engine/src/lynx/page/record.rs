@@ -5,7 +5,7 @@
 //! The writer half of the `<utf16Length>:<text>` record format every host
 //! answer with more than one string field uses: an element's attribute names,
 //! its computed style, a list's relevance span and a component method's data.
-//! `splitRecord` of `web-core-wasm-builtins/src/record.ts` is the one reader in
+//! `splitRecord` of `web-core-wasm/ts/builtins/record.ts` is the one reader in
 //! JavaScript, so whatever answers those members writes through this.
 
 use std::fmt::Write as _;

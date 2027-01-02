@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 //
 // The host of the main-thread script realm: every member that
-// `web-core-wasm-builtins/src/native.ts` declares, for the built-ins, and the
+// `ts/builtins/native.ts` declares, for the built-ins, and the
 // entries the program makes into the realm.
 //
 // A member that reads or changes the tree calls the wasm `Engine`'s export of
@@ -32,7 +32,7 @@ import type {
   BackgroundCalls,
   IntersectionEntry,
   WebCoreWasmNative,
-} from '@lynx-js/web-core-wasm-builtins';
+} from '../../builtins/index.js';
 import type {
   BundleSections,
   CardRequests,

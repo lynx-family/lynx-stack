@@ -7,10 +7,13 @@
 // class, one tag or one `react-ref`.
 
 import { beforeEach, describe, expect, it, rstest } from '@rstest/core';
-import type { NodeSelection } from '../src/background-calls.ts';
-import { createBackgroundQueries } from '../src/background-queries.ts';
-import { createElementPapi, type ElementPapi } from '../src/element-papi.ts';
-import type { WebCoreWasmNative } from '../src/native.ts';
+import type { NodeSelection } from '../../ts/builtins/background-calls.ts';
+import { createBackgroundQueries } from '../../ts/builtins/background-queries.ts';
+import {
+  createElementPapi,
+  type ElementPapi,
+} from '../../ts/builtins/element-papi.ts';
+import type { WebCoreWasmNative } from '../../ts/builtins/native.ts';
 
 interface Node {
   tag: string;

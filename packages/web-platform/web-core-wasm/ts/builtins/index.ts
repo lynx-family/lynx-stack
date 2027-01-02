@@ -5,8 +5,8 @@
 // The built-ins of a card's main-thread script, for the runtime that makes the
 // realm of a card. Each `create…` function makes the state of one card.
 //
-// `record.ts` has an entry of its own (`./record`) and is not exported here: a
-// program that only reads records must not get the Element PAPI with it.
+// `record.ts` is imported by its own path and is not exported here: a program
+// that only reads records must not get the Element PAPI with it.
 
 export type {
   BackgroundCalls,

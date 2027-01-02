@@ -6,13 +6,13 @@
 //
 // The engine registers every body and stylesheet of a container at
 // exactly these strings and the realms ask for them by these, so the two
-// halves agree only while the rule does: the runtime that uses this package has
-// the same rows in the unit tests of its engine. Each row keeps the container's `?#` suffix after what it adds, drops a trailing `/`
-// of the container's path, and encodes a section name the way
-// `form_urlencoded` does, with a space as `%20`.
+// halves agree only while the rule does: the engine's half is
+// `src/bundle/section_url.rs`. Each row keeps the container's `?#` suffix after
+// what it adds, drops a trailing `/` of the container's path, and encodes a
+// section name the way `form_urlencoded` does, with a space as `%20`.
 
 import { describe, expect, it } from '@rstest/core';
-import { sectionURL, styleSheetURL } from '../src/section-url.ts';
+import { sectionURL, styleSheetURL } from '../../ts/builtins/section-url.ts';
 
 const BUNDLE = 'https://cdn.test/app/card.web.bundle';
 

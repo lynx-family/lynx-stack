@@ -38,12 +38,12 @@ import type {
   Cloneable,
   LynxCrossThreadEvent,
 } from '@lynx-js/web-core/endpoints';
+import { Rpc } from '@lynx-js/web-worker-rpc';
+
 import type {
   ContextMessage,
   IntersectionObserverPayload,
-} from '@lynx-js/web-core-wasm-builtins';
-import { Rpc } from '@lynx-js/web-worker-rpc';
-
+} from '../builtins/index.js';
 import type { BackgroundThreadCalls } from '../engine-realm/card-host.js';
 import type {
   StartBackgroundMessage,

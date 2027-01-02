@@ -9,7 +9,7 @@
 // call of the script is answered.
 //
 // What a query answers is the built-ins' (`background-queries.test.ts` and
-// `intersection-observer.test.ts` of `web-core-wasm-builtins`). Here one of each
+// `intersection-observer.test.ts` of `tests/builtins/`). Here one of each
 // kind goes the whole way, through the real engine.
 
 import { afterEach, beforeEach, expect, rstest, test } from '@rstest/core';

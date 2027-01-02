@@ -7,8 +7,8 @@
 //
 // `NativeModules` is `undefined` here, as it is on native's main thread and in
 // web-core. `lynx.module(name)`, which native's main thread has off by default
-// and which reads the element's `mainThreadModules`, is not here: the runtime that
-// uses this package adds it to `lynx`.
+// and which reads the element's `mainThreadModules`, is not here: the realm
+// (`ts/engine-realm/realm.ts`) adds it to `lynx`.
 //
 // What this realm tells the background script are calls of the host's functions
 // (`background-calls.ts`), behind the host member `background()`. What that script
@@ -72,7 +72,86 @@ export interface MainThreadParts {
   startup: Startup;
 }
 
-export type MainThreadRuntime = ReturnType<typeof createMainThreadRuntime>;
+/** The members `createMainThreadRuntime` returns, in the order of its `return`. */
+export interface MainThreadRuntime {
+  __WebCoreWasmBackgroundRequests: BackgroundRequests;
+  __WebCoreWasmBoot: () => Promise<void>;
+  __WebCoreWasmDispose: () => void;
+  __WebCoreWasmUpdateData: (
+    data: unknown,
+    processorName: string,
+  ) => Promise<void> | undefined;
+  __WebCoreWasmUpdateGlobalProps: (data: Record<string, unknown>) => void;
+  lynx: {
+    setTimeout: WebCoreWasmNative['setTimeout'];
+    setInterval: WebCoreWasmNative['setInterval'];
+    clearTimeout: WebCoreWasmNative['clearTimeout'];
+    clearInterval: WebCoreWasmNative['clearInterval'];
+    requestAnimationFrame: WebCoreWasmNative['requestAnimationFrame'];
+    cancelAnimationFrame: WebCoreWasmNative['cancelAnimationFrame'];
+    SystemInfo: Readonly<Record<string, unknown>>;
+    __initData: unknown;
+    __globalProps: Record<string, unknown>;
+    performance: {
+      _generatePipelineOptions(): {
+        pipelineID: string;
+        needTimestamps: boolean;
+      };
+      _onPipelineStart: () => undefined;
+      _markTiming: () => undefined;
+      _bindPipelineIdWithTimingFlag: () => undefined;
+      profileStart: () => undefined;
+      profileEnd: () => undefined;
+      profileMark: () => undefined;
+      profileFlowId: () => number;
+      isProfileRecording: () => boolean;
+    };
+    getCoreContext: () => Context['source'] & {
+      dispatchEvent(event: ContextEvent): number;
+      postMessage(data: unknown): void;
+    };
+    getJSContext: () => Context['source'] & {
+      dispatchEvent(event: ContextEvent): number;
+      postMessage(data: unknown): void;
+      receive: (event: ContextEvent) => boolean;
+    };
+    getNative: () => Context['source'];
+    getEngine: () => Context['source'];
+    getCustomSectionSync(key: string): unknown;
+    getDevtool: () => {
+      replaceStyleSheetByIdWithBase64(
+        _cssId: number,
+        base64Bundle: string,
+        entry?: string,
+      ): void;
+    };
+    reportError: (error?: unknown, options?: {
+      level?: string;
+    }) => void;
+    fetchBundle: (url: string) =>
+      & Promise<{
+        url: string;
+        code: number;
+        errorMsg: string;
+      }>
+      & {
+        wait: (seconds: number) => {
+          url: string;
+          code: number;
+          errorMsg: string;
+        };
+      };
+    loadScript: (key: string, options: {
+      bundleName?: string;
+    }) => unknown;
+    stopExposure(
+      options?: {
+        sendEvent?: boolean;
+      } | null,
+    ): void;
+    resumeExposure(): void;
+  };
+}
 
 /**
  * Makes the runtime of one card and assigns its names on the card's `scope`.
@@ -84,7 +163,7 @@ export function createMainThreadRuntime(
     papi,
     startup,
   }: MainThreadParts,
-) {
+): MainThreadRuntime {
   const {
     customSections,
     loadModuleSync,
@@ -506,7 +585,7 @@ export function createMainThreadRuntime(
    * The names a card has as globals of its realm from the start: every Element
    * PAPI member and the Lynx names, as in web-core and on native.
    *
-   * `_I18nResourceTranslation` is assigned by the runtime that uses this package.
+   * `_I18nResourceTranslation` is assigned by `ts/engine-realm/i18n.ts`.
    * `console` is the realm's own.
    */
   for (const [name, member] of Object.entries(papi)) {
