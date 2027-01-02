@@ -1,0 +1,120 @@
+/*
+ * Copyright 2027 The Lynx Authors. All rights reserved.
+ * Licensed under the Apache License Version 2.0 that can be found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+.feed-page {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  background-color: #f4f6f9;
+  padding: 16rpx;
+}
+
+.feed-header {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20rpx 24rpx;
+  margin-bottom: 12rpx;
+  background-color: #111827;
+  border-radius: 16rpx;
+}
+
+.feed-header-title {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.feed-action-btn {
+  padding: 10rpx 20rpx;
+  background-color: #2563eb;
+  border-radius: 10rpx;
+}
+
+.feed-action-text {
+  font-size: 24rpx;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.feed-scroll {
+  display: linear;
+  linear-orientation: vertical;
+  width: 100%;
+  height: 600px;
+}
+
+.feed-card {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 16rpx 20rpx;
+  margin-bottom: 10rpx;
+  background-color: #ffffff;
+  border-radius: 12rpx;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #e5e7eb;
+}
+
+.feed-card-hot {
+  background-color: #eff6ff;
+  border-color: #93c5fd;
+}
+
+.card-badge {
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: 12rpx;
+  margin-right: 16rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.card-badge-text {
+  font-size: 22rpx;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.card-body {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  flex-shrink: 1;
+}
+
+.card-title {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #111827;
+  margin-bottom: 4rpx;
+}
+
+.card-subtitle {
+  font-size: 22rpx;
+  color: #6b7280;
+}
+
+.card-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin-left: 12rpx;
+}
+
+.card-price {
+  font-size: 26rpx;
+  font-weight: 700;
+  color: #059669;
+}
+
+.card-tag {
+  font-size: 20rpx;
+  color: #4b5563;
+  margin-top: 4rpx;
+}

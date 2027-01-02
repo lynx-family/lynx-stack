@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "bench": "vitest bench --config vitest.bench.config.ts",
+    "bench:browser": "node ./bench/compare-reactlynx-browser.mjs",
     "build": "pnpm dlx premove dist && pnpm run --stream \"/^build:.*/\"",
     "build:csr": "node ./scripts/generate-build-command.js",
     "build:external-libs": "rslib --config ./external-libs/greeting/rslib.config.ts",
