@@ -143,3 +143,65 @@ jobs:
         with:
           name: benchmark-react-ptrace-${{ github.sha }}
           path: ./benchmark/react/dist/**/*.ptrace
+  rust-benchmark:
+    permissions: {}
+    timeout-minutes: 45
+    # CodSpeed does not support merge_group, see nodejs-benchmark.
+    if: github.event_name != 'merge_group'
+    runs-on: physical-exclusive
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # The build script of the CSS engine (stylo) runs `python3`.
+      # nodejs-benchmark compiles stylo on this runner after the same step.
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      - name: Setup Rust
+        shell: bash
+        run: |
+          # This runner does not propagate $HOME between steps, which
+          # ./.github/actions/rustup needs, so rustup is installed here.
+          export HOME=/root
+          if ! command -v /root/.cargo/bin/cargo > /dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 --retry 10 --retry-connrefused -fsSL https://sh.rustup.rs \
+              | sh -s -- --default-toolchain none -y
+          fi
+          echo "/root/.cargo/bin" >> "$GITHUB_PATH"
+          export PATH="/root/.cargo/bin:$PATH"
+          toolchain="$(grep -E '^\s*channel\s*=' rust-toolchain.toml | head -n1 | sed -E 's/.*=\s*"([^"]+)".*/\1/')"
+          rustup toolchain install "$toolchain" --profile default
+          rustup target add --toolchain "$toolchain" wasm32-unknown-unknown wasm32-wasip1
+          # cargo-codspeed has the version of the `codspeed` crate that the
+          # benchmarks link.
+          version="$(sed -n '/^name = "codspeed"$/{n;s/^version = "\(.*\)"$/\1/p;}' Cargo.lock)"
+          if [ -z "$version" ]; then
+            echo "::error::Cargo.lock has no version of the codspeed crate"
+            exit 1
+          fi
+          cargo install cargo-codspeed --locked --version "$version"
+      - name: Prepare CodSpeed
+        run: |
+          curl -fsSL https://github.com/CodSpeedHQ/codspeed/releases/download/v4.17.5/codspeed-runner-installer.sh | bash -s -- --quiet
+      # Everything under `codspeed run --mode simulation` executes under
+      # Valgrind, so the benchmarks are built in a step of their own.
+      - name: Build benchmark (simulation)
+        run: |
+          export HOME=/root
+          . "$HOME/.cargo/env"
+          cargo codspeed build -p web-core-engine --features layout-test-utils -m simulation
+      - name: Run benchmark (simulation)
+        run: |
+          export HOME=/root
+          . "$HOME/.cargo/env"
+          codspeed run --mode simulation -- cargo codspeed run -p web-core-engine -m simulation
+      - name: Build benchmark (walltime)
+        run: |
+          export HOME=/root
+          . "$HOME/.cargo/env"
+          cargo codspeed build -p web-core-engine --features layout-test-utils -m walltime
+      - name: Run benchmark (walltime)
+        run: |
+          sync; echo 1 > /proc/sys/vm/drop_caches
+          export HOME=/root
+          . "$HOME/.cargo/env"
+          codspeed run --mode walltime -- cargo codspeed run -p web-core-engine -m walltime

@@ -114,3 +114,14 @@ cargo bench -p web-core-engine --all-features
 
 `layout_benches` measures `layout_engine` without a document, and
 `document_layout_benches` lays a document out.
+
+The job `rust-benchmark` of `.github/workflows/workflow-bench.yml` measures both
+targets with CodSpeed, in the simulation and the walltime mode. It builds them for
+the runner's target and not for wasm32, so the figures show a change between two
+commits and are not the figures of the product's WebAssembly build. To build and run
+them the same way locally, with `cargo-codspeed` installed:
+
+```sh
+cargo codspeed build -p web-core-engine --features layout-test-utils
+cargo codspeed run -p web-core-engine
+```
