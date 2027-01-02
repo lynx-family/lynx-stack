@@ -43,13 +43,20 @@ function registerSingleOwnerSlot<
 }
 
 /**
- * Read a detached copy of the initial page data records and arrays on MTS.
- * Opaque objects remain shared by reference.
- * Updated on first-screen `renderPage` and on `reloadTemplate` updates,
- * and isolated from runtime mutations to `lynx.__initData`.
+ * Read a detached copy of the initial page data on MTS.
+ *
+ * @remarks
+ * Plain records and arrays are copied so the DSL can mutate its own state; opaque
+ * objects remain shared by reference. The baseline is updated on first-screen
+ * {@link onRenderPage} and on template reload ({@link onReload}), and is isolated
+ * from runtime mutations to `lynx.__initData`.
+ *
  * Ensure the MTS runtime is initialized during synchronous bootstrap before the
- * first host input arrives; incremental updates do not change this baseline.
- * Remains readable after destruction.
+ * first host input arrives. Incremental updates do not modify this baseline, and
+ * the snapshot remains readable after page destruction.
+ *
+ * @typeParam T - Expected shape of the initial page data.
+ * @returns A detached copy of the current initial-data baseline.
  */
 export function getInitData<T = Record<string, unknown>>(): T {
   return hostGetInitData(globalThis as unknown as HostGlobalScope);
@@ -64,11 +71,24 @@ export function hostGetInitData<T = Record<string, unknown>>(
 }
 
 /**
- * Borrow the current host `GlobalProps` without copying (defaults to `{}` when unset).
- * Treat the entire value as read-only, including nested objects; Readonly is shallow
- * and no freeze is applied. If a DSL mutates its own root `GlobalProps` object in place
- * (e.g. `Object.assign`), shallow-copy `{ ...getGlobalProps() }` at startup.
- * During and after destruction, read the captured final properties.
+ * Borrow the host-exposed `GlobalProps` object on MTS without copying.
+ *
+ * @remarks
+ * Reads `lynx.__globalProps` exposed by the host (defaulting to `{}` when unset).
+ * Treat the entire returned object as read-only, including nested objects
+ * (`Readonly` is shallow and no freeze is applied). If a DSL mutates its own root
+ * `GlobalProps` object in place (for example via `Object.assign`), shallow-copy
+ * `{ ...getGlobalProps() }` at startup.
+ *
+ * On hosts that deliver `GlobalProps` updates via callbacks without replacing
+ * `lynx.__globalProps` (such as current `@lynx-js/web-core`), read the updated
+ * object passed to {@link onGlobalPropsChanged} rather than expecting
+ * `getGlobalProps()` to reflect subsequent updates. During and after destruction,
+ * this returns the reference captured from `lynx.__globalProps` when destruction
+ * began.
+ *
+ * @typeParam T - Expected shape of `GlobalProps`.
+ * @returns Read-only view of the host-exposed `GlobalProps` object.
  */
 export function getGlobalProps<T = Record<string, unknown>>(): Readonly<T> {
   return hostGetGlobalProps(globalThis as unknown as HostGlobalScope);
@@ -86,9 +106,25 @@ export function hostGetGlobalProps<T = Record<string, unknown>>(
 }
 
 /**
- * Subscribe to first-screen render on MTS.
- * Register synchronously before the first host input.
- * Input is read-only and not replayed. The host submits the first screen on return.
+ * Subscribe to the first-screen render callback on MTS.
+ *
+ * @remarks
+ * Register synchronously during bootstrap before the first host input arrives.
+ * Delivered data is read-only and is not replayed to late subscribers. The host
+ * submits the first-screen element tree automatically when the callback returns.
+ *
+ * @typeParam T - Expected shape of the initial render payload.
+ * @param listener - Callback invoked with the initial render payload and {@link MTSRenderOptions}.
+ * @returns An idempotent {@link Unsubscribe} disposer.
+ *
+ * @example
+ * ```ts
+ * import { onRenderPage } from '@lynx-js/lynx-runtime/mts';
+ *
+ * onRenderPage<{ title: string }>((data, options) => {
+ *   renderInitialTree(data.title, options.initPage);
+ * });
+ * ```
  */
 export function onRenderPage<T = Record<string, unknown>>(
   listener: (data: Readonly<T>, options: Readonly<MTSRenderOptions>) => void,
@@ -112,11 +148,30 @@ export function hostOnRenderPage<T = Record<string, unknown>>(
 }
 
 /**
- * Subscribe to host page data updates and resets on MTS (`!options.reloadTemplate`).
- * `resetPageData` replaces current data rather than merging an incremental update.
- * Preserve these options with the work and pass them to `flushElementTree` when
- * submitting its changes.
- * Register before host input; input is read-only, not replayed, and not automatically merged into DSL state.
+ * Subscribe to host page data updates and resets on MTS.
+ *
+ * @remarks
+ * Fires for non-reload host data updates (`!options.reloadTemplate`). When
+ * `options.resetPageData` is `true`, replace current state rather than merging
+ * an incremental patch. Preserve `options` with the work and pass it to
+ * {@link flushElementTree} when submitting changes, including deferred flushes.
+ *
+ * Register synchronously before host input arrives; payloads are read-only, not
+ * replayed, and not automatically merged into DSL state.
+ *
+ * @typeParam T - Expected shape of the incoming data payload.
+ * @param listener - Callback invoked with the update payload and {@link MTSUpdateOptions}.
+ * @returns An idempotent {@link Unsubscribe} disposer.
+ *
+ * @example
+ * ```ts
+ * import { flushElementTree, onUpdateData } from '@lynx-js/lynx-runtime/mts';
+ *
+ * onUpdateData<{ count: number }>((data, options) => {
+ *   applyState(data, { reset: options.resetPageData });
+ *   flushElementTree(options);
+ * });
+ * ```
  */
 export function onUpdateData<T = Record<string, unknown>>(
   listener: (data: Readonly<T>, options: Readonly<MTSUpdateOptions>) => void,
@@ -140,11 +195,20 @@ export function hostOnUpdateData<T = Record<string, unknown>>(
 }
 
 /**
- * Subscribe to host template reloads on MTS (`options.reloadTemplate === true`).
- * Runtime refreshes `getInitData()` before invoking reload listeners. Preserve
- * these options with the work and pass them to `flushElementTree` when submitting
- * its changes.
- * Reload does not imply page destruction or cleanup of the previous DSL entry.
+ * Subscribe to host template reloads on MTS.
+ *
+ * @remarks
+ * Fires when `options.reloadTemplate === true`. The runtime refreshes
+ * {@link getInitData} before invoking reload listeners. Preserve `options` with
+ * the work and pass it to {@link flushElementTree} when submitting changes.
+ *
+ * A reload does not imply page destruction or automatic cleanup of the previous
+ * DSL entry; retire old registrations manually via their {@link Unsubscribe}
+ * disposers.
+ *
+ * @typeParam T - Expected shape of the reload payload.
+ * @param listener - Callback invoked with the reload payload and {@link MTSReloadOptions}.
+ * @returns An idempotent {@link Unsubscribe} disposer.
  */
 export function onReload<T = Record<string, unknown>>(
   listener: (data: Readonly<T>, options: Readonly<MTSReloadOptions>) => void,
@@ -169,9 +233,15 @@ export function hostOnReload<T = Record<string, unknown>>(
 
 /**
  * Subscribe to host `GlobalProps` updates on MTS.
+ *
+ * @remarks
  * Treat the delivered object as read-only; mutating it affects shared host state.
- * Notifications are not replayed. Pass options to flushElementTree after applying
- * the update, including updates that leave the element tree unchanged.
+ * Earlier notifications are not replayed. Pass `options` to {@link flushElementTree}
+ * after applying the update, even when the element tree itself is unchanged.
+ *
+ * @typeParam T - Expected shape of `GlobalProps`.
+ * @param listener - Callback invoked with updated `GlobalProps` and optional {@link MTSFlushContext}.
+ * @returns An idempotent {@link Unsubscribe} disposer.
  */
 export function onGlobalPropsChanged<T = Record<string, unknown>>(
   listener: (
@@ -204,14 +274,33 @@ export function hostOnGlobalPropsChanged<T = Record<string, unknown>>(
 }
 
 /**
- * Register the synchronous single-owner MTS host `processData` hook.
- * Native consumes its return value immediately; PromiseLike results are rejected.
- * Normalizes Native's absent `TemplateData` (`undefined` / `null`) to `{}` and
- * empty default `processorName` (`""`) to `undefined` across Native and Web.
- * Registering a new processor replaces the previous active processor; unsubscribing
- * the active processor or destroying the page restores the identity processor.
- * Install before the host processes its first input; it cannot retroactively process
- * earlier data. Disposing a replaced registration does not affect the current owner.
+ * Register the synchronous single-owner `processData` hook on MTS.
+ *
+ * @remarks
+ * Native consumes the return value synchronously; `PromiseLike` return values are
+ * rejected at the type level. Across Native and Web, an absent `TemplateData`
+ * (`undefined` or `null`) is normalized to `{}` and an empty default
+ * `processorName` (`""`) is normalized to `undefined`.
+ *
+ * Registering a new processor replaces the previous active processor. Disposing
+ * the active processor or destroying the page restores the identity processor;
+ * disposing a replaced registration is a no-op. Install before the host processes
+ * its first input, as earlier data cannot be reprocessed retroactively.
+ *
+ * @typeParam TInput - Expected shape of raw host input data.
+ * @typeParam TOutput - Shape of the transformed data returned to the host.
+ * @param processor - Synchronous transformation function invoked by the host before dispatching data.
+ * @returns An idempotent {@link Unsubscribe} disposer.
+ *
+ * @example
+ * ```ts
+ * import { setDataProcessor } from '@lynx-js/lynx-runtime/mts';
+ *
+ * const stop = setDataProcessor((raw, processorName) => ({
+ *   ...raw,
+ *   processorName,
+ * }));
+ * ```
  */
 export function setDataProcessor<
   TInput = Record<string, unknown>,
@@ -252,11 +341,20 @@ export function hostSetDataProcessor<
 }
 
 /**
- * Register the synchronous single-owner MTS `getPageData` hook
- * (PromiseLike results are rejected),
- * invoked by Native `GetCurrentData` / `GetPageDataByKey` to query the DSL's current state.
- * Install before host queries. Latest registration wins; disposing the active getter
- * restores null, not the previous getter. Does not create or maintain DSL state.
+ * Register the synchronous single-owner `getPageData` hook on MTS.
+ *
+ * @remarks
+ * Invoked by Native `GetCurrentData` / `GetPageDataByKey` to query the DSL's
+ * current state synchronously (`PromiseLike` results are rejected at the type
+ * level). Install before host queries occur.
+ *
+ * The latest registration wins; disposing the active getter restores `null`
+ * rather than the previous getter. The runtime does not create or maintain DSL
+ * state on its own.
+ *
+ * @typeParam T - Shape of the page data snapshot returned to the host.
+ * @param getter - Synchronous callback returning the current data snapshot or `null`.
+ * @returns An idempotent {@link Unsubscribe} disposer.
  */
 export function setPageDataGetter<T = Record<string, unknown>>(
   getter: (keys?: string[]) => (T & { then?: never }) | null,

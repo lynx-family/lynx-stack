@@ -313,40 +313,47 @@ export function getAliveMTSState(host: HostGlobalScope): MTSHostState {
 }
 
 /**
- * True once the MTS host destruction signal (`lynx.getNative()` `__DestroyLifetime`)
- * is observed, before DSL teardown callbacks run.
+ * Report whether the MTS host destruction signal has been observed.
  *
  * @remarks
- * Observing MTS destruction requires `lynx.getNative()` (**Lynx SDK 3.4+** on Native
- * and Web). On older hosts without `lynx.getNative()` (**Lynx SDK 2.14–3.3** or
- * earlier `web-core`), `isDestroyed()` remains `false`; a `false` return value means
- * destruction has not been observed rather than guaranteeing host liveness.
+ * Becomes `true` once the host's `__DestroyLifetime` signal on `lynx.getNative()`
+ * is observed, before DSL {@link onDestroy} callbacks run.
  *
- * @since Lynx 3.4 (always `false` when host lacks `lynx.getNative()`)
+ * Observing MTS destruction requires `lynx.getNative()` (**Lynx SDK 3.4+** on
+ * Native; **`@lynx-js/web-core` 0.29.0+** on Web). On older hosts without
+ * `lynx.getNative()` (**Lynx SDK 2.14–3.3** or earlier `@lynx-js/web-core`),
+ * `isDestroyed()` remains `false`; a `false` return value means destruction has
+ * not been observed rather than guaranteeing host liveness.
+ *
+ * @returns `true` once MTS destruction has been observed; otherwise `false`.
+ * @since Lynx 3.4 (Native); `@lynx-js/web-core` 0.29.0 (Web)
  */
 export function isDestroyed(): boolean {
   return isMTSHostDestroyed(globalThis as unknown as HostGlobalScope);
 }
 
 /**
- * Subscribe to MTS page destruction (`__DestroyLifetime` on `lynx.getNative()`).
+ * Subscribe to MTS page destruction.
  *
  * @remarks
- * Host destruction notifications on MTS require `lynx.getNative()` (**Lynx SDK 3.4+**
- * on Native and Web). On **Lynx SDK 2.14–3.3** or earlier `web-core` without
- * `lynx.getNative()`, calling `onDestroy` safely degrades to a no-op and returns an
- * idempotent `Unsubscribe` function without throwing, because the single-page context
- * is torn down as a whole without an MTS destroy event.
+ * Listens for `__DestroyLifetime` on `lynx.getNative()`, which requires
+ * **Lynx SDK 3.4+** on Native and **`@lynx-js/web-core` 0.29.0+** on Web. On
+ * **Lynx SDK 2.14–3.3** or earlier `@lynx-js/web-core` without
+ * `lynx.getNative()`, calling `onDestroy` safely degrades to a no-op and returns
+ * an idempotent {@link Unsubscribe} function without throwing, because the
+ * single-page context is torn down as a whole without an MTS destroy event.
  *
- * Note: `ReloadTemplate` / `ReloadFromJS` (`globalThis.removeComponents` + `onReload`)
- * reuses the same MTS context and does **not** dispatch `__DestroyLifetime`.
- * Runtime objects recreated across reloads or entry re-evaluations must invoke
- * the returned `Unsubscribe` disposer when retiring so listeners do not accumulate
- * until page teardown.
+ * In-place template reloads (`ReloadTemplate` / `ReloadFromJS`, dispatched via
+ * {@link onReload}) reuse the same MTS context and do **not** dispatch
+ * `__DestroyLifetime` (unlike a full host container recreation such as Web
+ * `LynxView.reload()`, which destroys the previous instance). Runtime objects
+ * recreated across in-place reloads or entry re-evaluations must invoke the
+ * returned {@link Unsubscribe} disposer when retiring so listeners do not
+ * accumulate until page teardown.
  *
  * @param listener - Callback invoked synchronously when MTS destruction begins.
- * @returns An idempotent disposer that unsubscribes `listener` (no-op when the host does not emit MTS destroy notifications).
- * @since Lynx 3.4 (safe no-op when host lacks `lynx.getNative()`)
+ * @returns An idempotent {@link Unsubscribe} disposer (no-op when the host does not emit MTS destroy notifications).
+ * @since Lynx 3.4 (Native); `@lynx-js/web-core` 0.29.0 (Web)
  */
 export function onDestroy(listener: () => void): Unsubscribe {
   return hostOnDestroy(globalThis as unknown as HostGlobalScope, listener);

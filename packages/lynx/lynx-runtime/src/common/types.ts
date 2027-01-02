@@ -77,7 +77,10 @@ export interface MTSRenderOptions {
 
 /**
  * Host pass-through context carried from MTS lifecycle callbacks into `flushElementTree`.
- * Keep this context with its work, including when submission is deferred.
+ *
+ * @remarks
+ * Keep this context with its associated work and forward it when submitting,
+ * including when submission is deferred.
  */
 export interface MTSFlushContext {
   /** Preserve the originating host reload context when submitting its changes. */
@@ -89,8 +92,11 @@ export interface MTSFlushContext {
 }
 
 /**
- * Context for one host page data update or reset. Keep this context with its work
- * and pass it to `flushElementTree`, including when submission is deferred.
+ * Context for a host page data update or reset on MTS.
+ *
+ * @remarks
+ * Keep this context with its associated work and pass it to `flushElementTree`,
+ * including when submission is deferred.
  */
 export interface MTSUpdateOptions extends MTSFlushContext {
   /** Replace current page data rather than merging an incremental update. */
@@ -102,8 +108,11 @@ export interface MTSUpdateOptions extends MTSFlushContext {
 }
 
 /**
- * Context for one host template reload on MTS. Keep this context with its work
- * and pass it to `flushElementTree`, including when submission is deferred.
+ * Context for a host template reload on MTS.
+ *
+ * @remarks
+ * Keep this context with its associated work and pass it to `flushElementTree`,
+ * including when submission is deferred.
  */
 export interface MTSReloadOptions extends MTSUpdateOptions {
   /** Reload the template and replace the initial-input baseline. */
@@ -145,8 +154,13 @@ export interface BTSReloadOptions {
 }
 
 /**
- * Synchronous raw event handler registered via {@link BTSPageRuntime.setEventHandler}
- * for both page events (when `componentId` is omitted) and component events.
+ * Synchronous raw event handler registered via {@link BTSPageRuntime.setEventHandler}.
+ *
+ * @typeParam T - Expected event payload type.
+ * @param handlerName - Name of the handler invoked by the host.
+ * @param data - Event payload delivered by the host.
+ * @param componentId - Component identifier for component events, or `undefined` for page-level events.
+ * @returns Optional synchronous return value passed back to the host.
  */
 export type BTSEventHandler<T = unknown> = (
   this: void,
@@ -155,29 +169,51 @@ export type BTSEventHandler<T = unknown> = (
   componentId?: string,
 ) => unknown;
 
-/** Capabilities bound to one host App instance; retain this handle across asynchronous work. */
+/**
+ * Page-scoped BTS runtime capabilities bound to one host App instance.
+ *
+ * @remarks
+ * Obtain via `bindPage()` from `@lynx-js/lynx-runtime/bts` during synchronous
+ * bootstrap and retain this handle across asynchronous work.
+ */
 export interface BTSPageRuntime {
   /**
-   * True from the start of BTS page destruction, including inside teardown callbacks.
+   * Report whether BTS page destruction has started.
    *
+   * @remarks
+   * Returns `true` from the start of BTS page destruction, including inside
+   * {@link BTSPageRuntime.onDestroy} teardown callbacks.
+   *
+   * @returns `true` once destruction has started; otherwise `false`.
    * @since Lynx 2.14
    */
   isDestroyed(this: void): boolean;
-  /** Read live host environment information for the bound page. */
+  /**
+   * Read live host environment information for the bound page.
+   *
+   * @returns Read-only view of the host {@link LynxSystemInfo}.
+   */
   getSystemInfo(this: void): Readonly<LynxSystemInfo>;
   /**
    * Create a host performance pipeline on BTS without imposing DSL timing stages.
-   * Returns `undefined` when the bound page is destroyed or the host does not
-   * provide a usable non-empty `pipelineID`.
+   *
+   * @param options - Optional {@link CreatePipelineOptions} describing the pipeline origin and timing metadata.
+   * @returns The {@link CreatedPipelineOptions} with an assigned `pipelineID`, or `undefined` when the bound page is destroyed or the host does not provide a usable non-empty `pipelineID`.
    */
   createPipeline(
     this: void,
     options?: CreatePipelineOptions,
   ): CreatedPipelineOptions | undefined;
   /**
-   * Mark a host timing key on BTS; the DSL decides whether a key needs timestamps.
-   * No-ops when the bound page is destroyed, `pipeline` has no non-empty
-   * identifier, `timingKey` is empty, or the host lacks timing support.
+   * Mark a host performance timing key on BTS.
+   *
+   * @remarks
+   * The DSL decides whether a key requires timestamps. No-ops when the bound page
+   * is destroyed, `pipeline` does not resolve to a non-empty `pipelineID`,
+   * `timingKey` is empty, or the host lacks timing support.
+   *
+   * @param pipeline - A `pipelineID` string, a {@link PipelineOptions} object containing `pipelineID`, or `undefined`.
+   * @param timingKey - Non-empty timing milestone name recorded on the pipeline.
    */
   markTiming(
     this: void,
@@ -185,24 +221,48 @@ export interface BTSPageRuntime {
     timingKey: string,
   ): void;
   /**
-   * Detached records and arrays for mutable DSL state; opaque values remain shared.
-   * Overlays the current round's processed initial or `onReload` `TemplateData`
-   * onto the template's static `_params.initData` (`encoded_data`), replacing
-   * previous dynamic keys across reloads while preserving static template keys.
-   * Incremental updates do not change this baseline. Remains readable after destruction.
+   * Read a detached copy of the bound page's initial data baseline.
+   *
+   * @remarks
+   * Plain records and arrays are copied for mutable DSL state; opaque objects
+   * remain shared by reference. Overlays the current round's processed initial or
+   * {@link BTSPageRuntime.onReload} `TemplateData` onto the template's static
+   * `_params.initData` (`encoded_data`), replacing previous dynamic keys across
+   * reloads while preserving static template keys.
+   *
+   * Incremental updates do not change this baseline, and the snapshot remains
+   * readable after page destruction.
+   *
+   * @typeParam T - Expected shape of the initial page data.
+   * @returns A detached copy of the current initial-data baseline.
    */
   getInitData<T = Record<string, unknown>>(this: void): T;
   /**
-   * Borrow the bound page's current host GlobalProps without copying
-   * (defaults to `{}` when the host has not injected GlobalProps).
-   * Treat the entire value as read-only, including nested objects; Readonly is
-   * shallow and no freeze is applied. If a DSL mutates its own root GlobalProps
-   * object in place (e.g. via `Object.assign`), shallow-copy
-   * `{ ...page.getGlobalProps() }` during bootstrap.
+   * Borrow the bound page's current host `GlobalProps` without copying.
+   *
+   * @remarks
+   * Defaults to `{}` when the host has not injected `GlobalProps`. Treat the entire
+   * value as read-only, including nested objects (`Readonly` is shallow and no
+   * freeze is applied). If a DSL mutates its own root `GlobalProps` object in place
+   * (for example via `Object.assign`), shallow-copy `{ ...page.getGlobalProps() }`
+   * during bootstrap.
+   *
    * Tracked automatically from `bindPage()` and remains readable after destruction.
+   *
+   * @typeParam T - Expected shape of `GlobalProps`.
+   * @returns Read-only view of the current `GlobalProps`.
    */
   getGlobalProps<T = Record<string, unknown>>(this: void): Readonly<T>;
-  /** Subscribe to host GlobalProps updates without replaying earlier notifications. */
+  /**
+   * Subscribe to host `GlobalProps` updates on BTS.
+   *
+   * @remarks
+   * Earlier notifications are not replayed.
+   *
+   * @typeParam T - Expected shape of `GlobalProps`.
+   * @param listener - Callback invoked with the updated read-only `GlobalProps`.
+   * @returns An idempotent {@link Unsubscribe} disposer.
+   */
   onGlobalPropsChanged<T = Record<string, unknown>>(
     this: void,
     listener: (globalProps: Readonly<T>) => void,
@@ -216,36 +276,64 @@ export interface BTSPageRuntime {
    * used by standard Rspeedy/ReactLynx, `@lynx-js/rspeedy` Vanilla, and `.lynxml`
    * on hosts that build LynxML bundles as `REACT_NODIFF`; legacy
    * `PackageInstanceDSL::REACT` bundles skip BTS `updateCardData`).
+   *
    * Payloads are read-only. The DSL owns merge/reset state and rendering;
    * registering a listener does not replay earlier updates.
+   *
+   * @typeParam T - Expected shape of the incoming data payload.
+   * @param listener - Callback invoked with the update payload and {@link BTSUpdateOptions}.
+   * @returns An idempotent {@link Unsubscribe} disposer.
    */
   onUpdateData<T = Record<string, unknown>>(
     this: void,
     listener: (data: Readonly<T>, options: Readonly<BTSUpdateOptions>) => void,
   ): Unsubscribe;
   /**
-   * Subscribe to host template reloads on BTS (`tt.onAppReload`).
-   * Runtime refreshes `getInitData()` by overlaying the reload payload onto
-   * template static `_params.initData` before invoking listeners.
-   * A reload notification alone does not destroy the bound App or retire DSL resources.
+   * Subscribe to host template reloads on BTS.
+   *
+   * @remarks
+   * Subscribes to `tt.onAppReload`. The runtime refreshes
+   * {@link BTSPageRuntime.getInitData} by overlaying the reload payload onto
+   * template static `_params.initData` before invoking listeners. A reload
+   * notification alone does not destroy the bound App or retire DSL resources.
+   *
+   * @typeParam T - Expected shape of the reload payload.
+   * @param listener - Callback invoked with the reload payload and {@link BTSReloadOptions}.
+   * @returns An idempotent {@link Unsubscribe} disposer.
    */
   onReload<T = Record<string, unknown>>(
     this: void,
     listener: (data: Readonly<T>, options: Readonly<BTSReloadOptions>) => void,
   ): Unsubscribe;
   /**
-   * Subscribe to host global events delivered to this page's `GlobalEventEmitter`
-   * (such as client `sendGlobalEvent`, `exposure` / `disexposure`, and
-   * `keyboardstatuschanged`) while the page and emitter are available.
+   * Subscribe to host global events delivered to this page's `GlobalEventEmitter`.
    *
    * @remarks
-   * Resolves `GlobalEventEmitter` from the bound page so asynchronous subscriptions
-   * in a shared `LynxGroup` context remain isolated from peer pages. Shares one host
-   * listener per event `name` on this page, deduplicates identical `(name, listener)`
-   * callbacks, forwards all positional arguments with `undefined` `this`, and removes
-   * all listeners before DSL `onDestroy` callbacks run. Does not replay earlier events
-   * or validate `Args` at runtime; dispose when an owning entry retires across in-place
-   * reloads (`onReload`).
+   * Covers host events such as client `sendGlobalEvent`, `exposure` / `disexposure`,
+   * and `keyboardstatuschanged` while the page and emitter are available. Resolves
+   * `GlobalEventEmitter` from the bound page so asynchronous subscriptions in a
+   * shared `LynxGroup` context remain isolated from peer pages.
+   *
+   * Shares one host listener per event `name` on this page, deduplicates identical
+   * `(name, listener)` callbacks, forwards all positional arguments with `undefined`
+   * `this`, and removes all listeners before DSL {@link BTSPageRuntime.onDestroy}
+   * callbacks run. Does not replay earlier events or validate `Args` at runtime;
+   * dispose when an owning entry retires across in-place reloads
+   * ({@link BTSPageRuntime.onReload}).
+   *
+   * @typeParam Args - Positional argument tuple passed to `listener`.
+   * @param name - Global event name to subscribe to.
+   * @param listener - Callback invoked with the positional event arguments.
+   * @returns An idempotent {@link Unsubscribe} disposer.
+   *
+   * @example
+   * ```ts
+   * const stop = page.onGlobalEvent<
+   *   [status: 'on' | 'off', height: number]
+   * >('keyboardstatuschanged', (status, height) => {
+   *   console.log(status, height);
+   * });
+   * ```
    */
   onGlobalEvent<Args extends unknown[] = unknown[]>(
     this: void,
@@ -254,21 +342,45 @@ export interface BTSPageRuntime {
   ): Unsubscribe;
   /**
    * Claim both raw page and component event slots with one synchronous handler.
-   * Latest registration wins; disposal clears the current handler without restoring
-   * an earlier owner. Page events have no componentId; component events retain it.
-   * Return values and exceptions pass through to the host (synchronous return values
-   * are consumed on Native; Web event RPC is one-way); Promises are not awaited
-   * and false is ordinary data, not cancellation. Register only while the page is alive.
+   *
+   * @remarks
+   * The latest registration wins; disposal clears the current handler without
+   * restoring an earlier owner. Page events have no `componentId`; component
+   * events retain it.
+   *
+   * Return values and exceptions pass through to the host (synchronous return
+   * values are consumed on Native; Web event RPC is one-way). `Promise` results
+   * are not awaited, and `false` is ordinary data rather than cancellation.
+   * Register only while the page is alive.
+   *
+   * @typeParam T - Expected event payload type.
+   * @param handler - Synchronous {@link BTSEventHandler} receiving page and component events.
+   * @returns An idempotent {@link Unsubscribe} disposer.
+   *
+   * @example
+   * ```ts
+   * const stop = page.setEventHandler((handlerName, data, componentId) => {
+   *   console.log(handlerName, data, componentId);
+   * });
+   * ```
    */
   setEventHandler<T = unknown>(
     this: void,
     handler: BTSEventHandler<T>,
   ): Unsubscribe;
   /**
-   * Send to this bound page's MTS; returns no receipt and does not wait for execution.
-   * Requires a live page and its host peer proxy. Install the receiver before sending:
-   * there is no startup queue, retry, RPC, or cross-type ordering guarantee.
-   * T constrains the caller only; it does not validate the peer's payload.
+   * Send a named fire-and-forget message to this bound page's MTS.
+   *
+   * @remarks
+   * Requires a live page and its host peer proxy. This runtime layer adds no
+   * startup queue, retry, RPC receipt, or cross-type ordering guarantee, and
+   * returns without waiting for MTS execution; install the MTS receiver before
+   * sending rather than relying on host-specific buffering. The type parameter
+   * `T` constrains the caller only without validating payloads at runtime.
+   *
+   * @typeParam T - Payload type (`undefined` allows omitting the second argument).
+   * @param type - Channel or event name matched by the MTS receiver.
+   * @param args - Optional second argument (`data`), passed directly as `page.sendMessage(type, data)` and required when `T` does not include `undefined`.
    */
   sendMessage<T = undefined>(
     this: void,
@@ -276,9 +388,20 @@ export interface BTSPageRuntime {
     ...args: undefined extends T ? [data?: T] : [data: T]
   ): void;
   /**
-   * Subscribe to raw payloads from this page's MTS while the page and proxy are available.
-   * Identical callbacks for a type share a registration. Dispose when the owning entry
-   * retires; page destruction also removes listeners. No replay or payload validation.
+   * Subscribe to messages sent from this page's MTS.
+   *
+   * @remarks
+   * Available while the page and host peer proxy are alive. Delivers `event.data`
+   * as provided by the host peer proxy (some hosts, such as Web, may normalize
+   * `null`/`undefined` payloads to `{}`). Identical `(type, listener)` pairs
+   * share a registration. Dispose when the owning entry retires; page destruction
+   * also removes listeners. Missed messages are not replayed by this runtime and
+   * `T` does not validate payloads at runtime.
+   *
+   * @typeParam T - Expected payload type delivered to `listener`.
+   * @param type - Channel or event name to subscribe to.
+   * @param listener - Callback invoked with each payload delivered by the host on `type`.
+   * @returns An idempotent {@link Unsubscribe} disposer.
    */
   onMessage<T = unknown>(
     this: void,
@@ -295,13 +418,16 @@ export interface BTSPageRuntime {
    * Use this hook to deterministically release page-scoped timers, subscriptions,
    * and shared `LynxGroup` background resources when a page instance is destroyed.
    *
-   * Host template reload (`onReload`) does **not** trigger host destruction unless
-   * the DSL explicitly invokes `callDestroyLifetimeFun()` before `reloadCard()`.
-   * Runtime objects recreated across in-place reloads must invoke the returned
-   * `Unsubscribe` disposer when retiring so listeners do not accumulate.
+   * In-place host template reloads ({@link BTSPageRuntime.onReload}) do **not**
+   * trigger host destruction unless the DSL explicitly invokes
+   * `callDestroyLifetimeFun()` before `reloadCard()` (unlike a full host container
+   * recreation such as Web `LynxView.reload()`, which destroys the previous
+   * instance). Runtime objects recreated across in-place reloads must invoke the
+   * returned {@link Unsubscribe} disposer when retiring so listeners do not
+   * accumulate.
    *
    * @param listener - Callback invoked synchronously when BTS page destruction begins.
-   * @returns An idempotent disposer that unsubscribes `listener`.
+   * @returns An idempotent {@link Unsubscribe} disposer.
    * @since Lynx 2.14
    */
   onDestroy(this: void, listener: () => void): Unsubscribe;

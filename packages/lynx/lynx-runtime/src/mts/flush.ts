@@ -7,13 +7,31 @@ import type { HostGlobalScope } from '../common/host-types.js';
 import type { MTSFlushOptions } from '../common/types.js';
 
 /**
- * Submit the page root element tree (`__FlushElementTree`); returning does not imply layout or paint completion.
- * Unlike the 2-arg PAPI `__FlushElementTree(target, options)`, `flushElementTree(options)`
- * flushes the page root only and accepts `MTSFlushOptions` as its first argument.
- * Preserve the originating update/reload/GlobalProps options, even for an empty
- * update. First-screen render is submitted by the host when its callback returns.
- * Requires a live MTS host with __FlushElementTree; throws if destroyed.
- * There is no completion Promise.
+ * Submit the MTS page root element tree to the host.
+ *
+ * @remarks
+ * Wraps the host's `__FlushElementTree` entrypoint for page-root submission only
+ * and accepts {@link MTSFlushOptions} as its sole argument (unlike the two-argument
+ * element PAPI `__FlushElementTree(target, options)`). Returning does not imply
+ * layout or paint completion, and there is no completion `Promise`.
+ *
+ * Preserve the originating update, reload, or `GlobalProps` context options and
+ * pass them here, even for an empty update. First-screen render is submitted by
+ * the host when {@link onRenderPage} returns.
+ *
+ * Requires a live MTS host with `__FlushElementTree`; throws if the host is destroyed.
+ *
+ * @param options - Optional {@link MTSFlushOptions} and pass-through host flush context.
+ *
+ * @example
+ * ```ts
+ * import { flushElementTree, onUpdateData } from '@lynx-js/lynx-runtime/mts';
+ *
+ * onUpdateData((data, options) => {
+ *   patchTree(data);
+ *   flushElementTree({ ...options, timingFlag: 'update_done' });
+ * });
+ * ```
  */
 export function flushElementTree(options?: Readonly<MTSFlushOptions>): void {
   return hostFlushElementTree(
@@ -49,22 +67,34 @@ export function hostFlushElementTree(
 }
 
 /**
- * Request a page-root flush (`flushElementTree()`) in a host animation frame callback.
+ * Schedule a coalesced page-root flush on the next host animation frame.
  *
- * Multiple calls on the same MTS host coalesce until the scheduled callback begins.
- * Calls made during that flush schedule a subsequent callback. Explicit
- * `flushElementTree()` calls remain independent and do not cancel a pending request.
+ * @remarks
+ * Multiple calls on the same MTS host coalesce into a single optionless
+ * {@link flushElementTree} call until the scheduled callback begins. Calls made
+ * during that flush schedule a subsequent callback. Explicit
+ * {@link flushElementTree} calls remain independent and do not cancel a pending
+ * request.
  *
  * Use only for DSL-owned updates that require no host flush options; host updates,
- * reloads, and GlobalProps changes must still submit their originating options via
- * `flushElementTree(options)`.
+ * reloads, and `GlobalProps` changes must still submit their originating options
+ * via {@link flushElementTree}.
  *
  * Pending requests are invalidated on reload and canceled/invalidated on observed
  * host destruction. Requires a live MTS host with global `requestAnimationFrame`
- * and `__FlushElementTree`.
+ * and `__FlushElementTree`. This schedules submission only: it does not defer
+ * element mutations, guarantee a single flush per display frame, or signal
+ * layout/paint completion.
  *
- * This schedules submission only: it does not defer element mutations, guarantee a
- * single flush per display frame, or signal layout/paint completion.
+ * @example
+ * ```ts
+ * import { requestNextFlush } from '@lynx-js/lynx-runtime/mts';
+ *
+ * function scheduleMutation(node: unknown) {
+ *   mutateElement(node);
+ *   requestNextFlush();
+ * }
+ * ```
  */
 export function requestNextFlush(): void {
   return hostRequestNextFlush(globalThis as unknown as HostGlobalScope);

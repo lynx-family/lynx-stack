@@ -70,15 +70,32 @@ export function bindScope(scope: BTSPageScope): BTSPageRuntime {
 }
 
 /**
- * Bind the BTS runtime to the page currently bootstrapping in the host environment
- * and return a page-scoped runtime handle isolated from subsequent `LynxGroup` page loads.
+ * Bind the BTS runtime to the page currently bootstrapping in the host environment.
+ *
+ * @remarks
  * Call `bindPage()` synchronously during page bootstrap and retain the returned
- * `BTSPageRuntime` handle for all subsequent asynchronous work on that page.
- * Repeated binding to the same App returns the same handle, including its destruction
- * state. Binding captures the initial baseline and `GlobalProps`, and tracks
- * reload, `GlobalProps` updates, and destruction; other channels attach lazily on use.
- * Binding alone does not claim the raw event handler.
- * Throws when the host provides no BTS App; it does not create a page.
+ * {@link BTSPageRuntime} handle for all subsequent asynchronous work so it stays
+ * isolated from other pages loaded in the same `LynxGroup`.
+ *
+ * Repeated calls on the same host App return the same handle, including its
+ * destruction state. Binding captures the initial data baseline and `GlobalProps`,
+ * and tracks reload, `GlobalProps` updates, and destruction; other channels attach
+ * lazily on use. Binding alone does not claim the raw event handler.
+ *
+ * Throws if the host provides no BTS App; calling `bindPage()` does not create a page.
+ *
+ * @returns The page-scoped {@link BTSPageRuntime} handle for the bootstrapping page.
+ *
+ * @example
+ * ```ts
+ * import { bindPage } from '@lynx-js/lynx-runtime/bts';
+ *
+ * const page = bindPage();
+ * const stop = page.onUpdateData((data, options) => {
+ *   console.log(data, options.resetPageData);
+ * });
+ * page.onDestroy(() => stop());
+ * ```
  */
 export function bindPage(): BTSPageRuntime {
   return bindScope(resolveCurrentHostScope());

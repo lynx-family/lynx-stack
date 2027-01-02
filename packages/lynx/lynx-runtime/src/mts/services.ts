@@ -37,7 +37,11 @@ function getJSContext(
   return proxy;
 }
 
-/** Read live host environment information without initializing MTS input bindings. */
+/**
+ * Read live host environment information on MTS without initializing MTS input bindings.
+ *
+ * @returns Read-only view of the host {@link LynxSystemInfo}.
+ */
 export function getSystemInfo(): Readonly<LynxSystemInfo> {
   return hostGetSystemInfo(globalThis as unknown as HostGlobalScope);
 }
@@ -53,7 +57,12 @@ export function hostGetSystemInfo(
   return resolveSystemInfo(host);
 }
 
-/** Create a host performance pipeline without imposing DSL timing stages. */
+/**
+ * Create a host performance pipeline on MTS without imposing DSL timing stages.
+ *
+ * @param options - Optional {@link CreatePipelineOptions} describing the pipeline origin and timing metadata.
+ * @returns The {@link CreatedPipelineOptions} with an assigned `pipelineID`, or `undefined` if the host is destroyed or does not provide a usable non-empty `pipelineID`.
+ */
 export function createPipeline(
   options?: CreatePipelineOptions,
 ): CreatedPipelineOptions | undefined {
@@ -69,7 +78,17 @@ export function hostCreatePipeline(
   return createHostPipeline(host.lynx?.performance, options, 'mts');
 }
 
-/** Mark a host timing key; the DSL decides whether a key needs timestamps. */
+/**
+ * Mark a host performance timing key on MTS.
+ *
+ * @remarks
+ * The DSL decides whether a key requires timestamps. No-ops when the host is
+ * destroyed, `pipeline` does not resolve to a non-empty `pipelineID`,
+ * `timingKey` is empty, or the host lacks timing support.
+ *
+ * @param pipeline - A `pipelineID` string, a {@link PipelineOptions} object containing `pipelineID`, or `undefined`.
+ * @param timingKey - Non-empty timing milestone name recorded on the pipeline.
+ */
 export function markTiming(
   pipeline: string | PipelineOptions | undefined,
   timingKey: string,
@@ -92,10 +111,26 @@ export function hostMarkTiming(
 }
 
 /**
- * Send a named message to this page's BTS without a completion receipt.
- * Requires a live MTS host and peer proxy. Install the receiver first: there is
- * no startup queue, retry, RPC, or cross-type ordering guarantee. Awaiting this
- * void return does not wait for the peer. T does not validate the payload at runtime.
+ * Send a named fire-and-forget message from MTS to this page's BTS.
+ *
+ * @remarks
+ * Requires a live MTS host and its peer proxy. This runtime layer adds no
+ * startup queue, retry, RPC receipt, or cross-type ordering guarantee, and
+ * returns without waiting for BTS execution; install the BTS receiver before
+ * sending rather than relying on host-specific buffering. The type parameter
+ * `T` constrains the caller only without validating payloads at runtime.
+ *
+ * @typeParam T - Payload type (`undefined` allows omitting the second argument).
+ * @param type - Channel or event name matched by the BTS receiver.
+ * @param args - Optional second argument (`data`), passed directly as `sendMessage(type, data)` and required when `T` does not include `undefined`.
+ *
+ * @example
+ * ```ts
+ * import { sendMessage } from '@lynx-js/lynx-runtime/mts';
+ *
+ * sendMessage('ready');
+ * sendMessage<{ count: number }>('sync-state', { count: 1 });
+ * ```
  */
 export function sendMessage<T = undefined>(
   type: string,
@@ -116,10 +151,29 @@ export function hostSendMessage(
 }
 
 /**
- * Subscribe to named messages from this page's BTS, preserving the raw payload.
- * Requires a live host and peer proxy; missed messages are not replayed. Identical
- * callbacks for a type share a registration. Dispose when the owning entry retires;
- * observed page destruction also removes listeners. T is not runtime validation.
+ * Subscribe to named messages sent from this page's BTS.
+ *
+ * @remarks
+ * Delivers `event.data` as provided by the host peer proxy without runtime
+ * validation for `T` (some hosts, such as Web, may normalize `null`/`undefined`
+ * payloads to `{}`). Requires a live MTS host and peer proxy; messages sent
+ * before subscribing are not replayed by this runtime. Identical
+ * `(type, listener)` pairs share a single registration. Dispose when the owning
+ * entry retires; observed page destruction also removes listeners.
+ *
+ * @typeParam T - Expected payload type delivered to `listener`.
+ * @param type - Channel or event name to subscribe to.
+ * @param listener - Callback invoked with each payload delivered by the host on `type`.
+ * @returns An idempotent {@link Unsubscribe} disposer.
+ *
+ * @example
+ * ```ts
+ * import { onMessage } from '@lynx-js/lynx-runtime/mts';
+ *
+ * const stop = onMessage<{ count: number }>('set-count', (payload) => {
+ *   console.log(payload.count);
+ * });
+ * ```
  */
 export function onMessage<T = unknown>(
   type: string,
